@@ -212,9 +212,12 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
   // profilePerAccount: {account_id: profile_id} — last profile used per account
   const [profilePerAccount, setProfilePerAccount] = useState<Record<number, number>>({})
   const [ebLastTo, setEbLastTo] = useState<Record<number, string>>({})   // per account: end date of the last bank fetch
+  // per account: the last source chosen (from the bank or a statement file)
+  const [sourcePerAccount, setSourcePerAccount] = useState<Record<number, 'file' | 'bank'>>({})
   const saveSettings = useImporterSettings('bank_import', s => {
     if (s.account_id && !startAccountId) setAccountId(s.account_id as number)
     if (s.profile_per_account) setProfilePerAccount(s.profile_per_account as Record<number, number>)
+    if (s.source_per_account) setSourcePerAccount(s.source_per_account as Record<number, 'file' | 'bank'>)
     if (s.eb_last_to) setEbLastTo(s.eb_last_to as Record<number, string>)
   })
 
@@ -224,7 +227,15 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
   useEffect(() => {
     if (accountId && profilePerAccount[accountId]) setProfileId(profilePerAccount[accountId])
     else setProfileId(null)
-  }, [accountId])
+  }, [accountId, profilePerAccount])  // eslint-disable-line react-hooks/exhaustive-deps
+  // Picking a profile is remembered for the account straight away, not only after Parse & Match.
+  const chooseProfile = (id: number | null) => {
+    setProfileId(id)
+    if (!accountId || !id) return
+    const newMap = { ...profilePerAccount, [accountId]: id }
+    setProfilePerAccount(newMap)
+    saveSettings({ profile_per_account: newMap })
+  }
   const [parsedRows, setParsedRows] = useState<Record<string, unknown>[]>([])
   const [reviewRows, setReviewRows] = useState<Record<string, unknown>[]>([])
   const [payeeAssign, setPayeeAssign] = useState<Record<number, { payee_name: string; category_id: number | null }>>({})
@@ -235,8 +246,15 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
   // straight from the bank instead of a statement file, with the bank's balance as the statement balance.
   const [savedSource, setSavedSource] = usePersist<'file' | 'bank'>('bank_import_source', 'bank')
   const [sourceOverride, setSourceOverride] = useState<'bank' | null>(startAccountId && startFromBank ? 'bank' : null)
-  const source = sourceOverride ?? savedSource
-  const setSource = (v: 'file' | 'bank') => { setSourceOverride(null); setSavedSource(v) }
+  // Each account opens on the source last used for it; an account never used yet opens on the last source used anywhere.
+  const source = sourceOverride ?? (accountId ? sourcePerAccount[accountId] : undefined) ?? savedSource
+  const setSource = (v: 'file' | 'bank') => {
+    setSourceOverride(null); setSavedSource(v)
+    if (!accountId) return
+    const newMap = { ...sourcePerAccount, [accountId]: v }
+    setSourcePerAccount(newMap)
+    saveSettings({ source_per_account: newMap })
+  }
   const ebConnected = useQuery({ queryKey: ['eb-status', 'lite'], queryFn: () => ebStatus(false) })
   const hasBanks = (ebConnected.data?.connections.length ?? 0) > 0
   const [stmtBalance, setStmtBalance] = useState<number | null>(null)
@@ -250,6 +268,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
   }
   const changeAccount = (id: number) => {
     setAccountId(id || null)
+    setSourceOverride(null)   // the new account opens on its own last source
     if (id) saveSettings({ account_id: id })   // the next visit opens on this account
     clearReview()
     if (notes === autoNote) setNotes('')
@@ -472,7 +491,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
               {!fromBank && (
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Import Profile</label>
-                <Select value={profileId ?? ''} onChange={e => setProfileId(Number(e.target.value))}>
+                <Select value={profileId ?? ''} onChange={e => chooseProfile(Number(e.target.value) || null)}>
                   <option value="">— select profile —</option>
                   {(profiles as Record<string, unknown>[]).map(p => (
                     <option key={p.profile_id as number} value={p.profile_id as number}>{p.profile_name as string}</option>

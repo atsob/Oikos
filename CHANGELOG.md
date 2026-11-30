@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-11-30
+
+### Added
+- **Importers → Bank → Import & Reconcile remembers the source and Import Profile for each account.** An account opens on the source you last used for it (*From the bank* or *Statement file*) and on its last Import Profile, which is now remembered as soon as you pick it, not only after **Parse & Match**. An account you have not imported into yet starts on the source you used last.
+
 ## 2026-11-28
 
 ### Added

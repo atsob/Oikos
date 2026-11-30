@@ -1887,7 +1887,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <code>/importers</code>), and use <i>Activate by linking accounts</i> to link the accounts you want; the application
           then runs in restricted mode and can read only those. Enter the application ID and the .pem file in the tab (the key
           stays on the server), pick the bank, <b>Connect</b>, approve at the bank, and choose the Oikos account for each bank
-          account. In <b>Import &amp; Reconcile</b> (or with <b>Import →</b> next to a linked account in the tab) a linked account then has a <b>Source</b> switch: <i>From the bank</i>
+          account. In <b>Import &amp; Reconcile</b> (or with <b>Import →</b> next to a linked account in the tab) a linked account then has a <b>Source</b> switch (each account opens on the source and the Import Profile you last used for it): <i>From the bank</i>
           fetches the booked transactions between two dates (from a week before the last fetch, so nothing falls between two
           runs) and goes through the usual matching, payee rules and reconciliation, with the bank's balance as the statement
           balance; a counterparty name that is already one of your payees is used as the payee. Rows take the purchase date when the bank gives a plausible one
