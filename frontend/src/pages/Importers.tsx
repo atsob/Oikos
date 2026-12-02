@@ -1,4 +1,11 @@
 import { useState, useRef, useEffect } from 'react'
+import logoIb from '../assets/brokers/ib.png'
+import logoRevolut from '../assets/brokers/revolut.png'
+import logoSaxo from '../assets/brokers/saxo.png'
+import logoCoinbase from '../assets/brokers/coinbase.png'
+import logoCryptocom from '../assets/brokers/cryptocom.png'
+import logoCapitalcom from '../assets/brokers/capitalcom.png'
+import logoFxpro from '../assets/brokers/fxpro.png'
 import { usePersist } from '@/lib/hooks'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -166,15 +173,18 @@ function defaultSelection(records: Record<string, unknown>[], keyField = 'desc')
   return new Set(records.filter(r => r.status === 'new').map(r => String(r[keyField])))
 }
 
-function SubTabs({ tabs, active, onChange }: { tabs: string[]; active: string; onChange: (t: string) => void }) {
+/** A tab with a logo shows the logo instead of its leading emoji (the tab's name, with the emoji, stays its saved key). */
+function SubTabs({ tabs, active, onChange, logos }: { tabs: string[]; active: string; onChange: (t: string) => void; logos?: Record<string, string> }) {
   return (
     <div className="flex gap-1 border-b border-slate-200 mb-4 flex-wrap">
       {tabs.map(t => (
         <button key={t} onClick={() => onChange(t)}
-          className={`px-3 py-1.5 text-sm font-medium rounded-t border-b-2 transition-colors ${active === t
+          className={`px-3 py-1.5 text-sm font-medium rounded-t border-b-2 transition-colors inline-flex items-center gap-1.5 ${active === t
             ? 'border-blue-500 text-blue-700 bg-blue-50'
             : 'border-transparent text-slate-500 hover:text-slate-700'}`}
-        >{t}</button>
+        >{logos?.[t]
+          ? <><img src={logos[t]} alt="" className="w-4 h-4 rounded-sm shrink-0" />{t.replace(/^\S+\s+/, '')}</>
+          : t}</button>
       ))}
     </div>
   )
@@ -2955,12 +2965,15 @@ function SaxoPdfSection({ allAccounts, saxoAccounts }: { allAccounts: Array<{ id
 
 // ── Brokerage → Coinbase ──────────────────────────────────────────────────────
 
+const TEXT_SECURITY = typeof CSS !== 'undefined' && CSS.supports('-webkit-text-security', 'disc')
+
 function CoinbaseTab() {
   const allAccounts = useQuery({ queryKey: ['allAccounts'], queryFn: getAllAccounts })
   const settingsQuery = useQuery({ queryKey: ['coinbaseSettings'], queryFn: coinbaseGetSettings })
 
   const [apiKey, setApiKey] = useState('')
   const [apiSecret, setApiSecret] = useState('')
+  const [showSecret, setShowSecret] = useState(false)
   const [remember, setRemember] = useState(true)
   const [accountId, setAccountId] = useState<number | ''>('')
   const [cashAccountId, setCashAccountId] = useState<number | ''>('')
@@ -3078,7 +3091,17 @@ function CoinbaseTab() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">API Secret (or CDP Private Key PEM)</label>
-              <textarea className="w-full border rounded px-3 py-1.5 text-sm font-mono h-20 resize-none" placeholder="-----BEGIN EC PRIVATE KEY-----…" value={apiSecret} onChange={e => setApiSecret(e.target.value)} />
+              <div className="relative">
+                {/* a textarea has no password type: hide the key's characters, or blur them where the browser can't */}
+                <textarea className={`w-full border rounded px-3 py-1.5 text-sm font-mono h-20 resize-none pr-14 ${!showSecret && apiSecret && !TEXT_SECURITY ? 'blur-sm select-none' : ''}`}
+                  style={!showSecret && TEXT_SECURITY ? { WebkitTextSecurity: 'disc' } as React.CSSProperties : undefined}
+                  spellCheck={false} autoComplete="off"
+                  placeholder="-----BEGIN EC PRIVATE KEY-----…" value={apiSecret} onChange={e => setApiSecret(e.target.value)} />
+                <button type="button" onClick={() => setShowSecret(x => !x)}
+                  className="absolute right-3 top-2 text-xs text-slate-500 hover:text-slate-700">
+                  {showSecret ? 'Hide' : 'Show'}
+                </button>
+              </div>
             </div>
           </div>
           <label className="flex items-center gap-2 text-sm cursor-pointer">
@@ -4408,6 +4431,8 @@ function TransferIssuesTab() {
 
 const BANK_TABS = ['📥 Import & Reconcile', '🏦 Enable Banking', '💚 Revolut Personal', '🐣 Revolut Savings', '⚙️ Import Profiles', '🏷️ Payee Rules', '📋 Import History']
 const BROKERAGE_TABS = ['📊 Interactive Brokers', '💚 Revolut Trading', '📈 Saxo Bank', '₿ Coinbase', '🔷 Crypto.com', '📉 Capital.com', '💱 FXPro']
+const BROKER_LOGOS: Record<string, string> = Object.fromEntries(
+  [logoIb, logoRevolut, logoSaxo, logoCoinbase, logoCryptocom, logoCapitalcom, logoFxpro].map((src, i) => [BROKERAGE_TABS[i], src]))
 const QIF_TABS = ['📁 QIF Importer', '🔁 Transfer Issues']
 
 /** Which importer a register's Import button opens for an account: the importer whose saved settings use that account
@@ -4518,7 +4543,7 @@ export default function Importers() {
         {/* Brokerage section */}
         {!opening && section === 'brokerage' && (
           <>
-            <SubTabs tabs={BROKERAGE_TABS} active={brokerTab} onChange={setBrokerTab} />
+            <SubTabs tabs={BROKERAGE_TABS} active={brokerTab} onChange={setBrokerTab} logos={BROKER_LOGOS} />
             {brokerTab === BROKERAGE_TABS[0] && <IBFlexTab />}
             {brokerTab === BROKERAGE_TABS[1] && <RevolutTradingTab />}
             {brokerTab === BROKERAGE_TABS[2] && <SaxoTab />}
