@@ -988,8 +988,20 @@ def upsert_security(data: dict):
                   Tax_Category, Issuer_Id, Country, Dividend_Paid_As"""
         placeholders = ','.join(['%s'] * len(vals))
         if sid:
+            cur.execute("SELECT Yahoo_Ticker, TV_Symbol, TV_Exchange FROM Securities WHERE Securities_Id=%s", (sid,))
+            old = cur.fetchone()
             set_clause = ', '.join(f"{c.strip()}=%s" for c in cols.split(','))
             cur.execute(f"UPDATE Securities SET {set_clause} WHERE Securities_Id=%s", vals + (sid,))
+            if old:
+                # a changed symbol starts with a clean slate on Market Data → Price Feeds
+                changed = []
+                if (old[0] or None) != _s('yahoo_ticker'):
+                    changed.append('yahoo')
+                if ((old[1] or None), (old[2] or None)) != (_s('tv_symbol'), _s('tv_exchange')):
+                    changed.append('tradingview')
+                if changed:
+                    cur.execute("DELETE FROM Price_Feed_Status WHERE Securities_Id=%s AND Source = ANY(%s)",
+                                (sid, changed))
         else:
             cur.execute(f"INSERT INTO Securities ({cols}) VALUES ({placeholders}) RETURNING Securities_Id", vals)
             sid = cur.fetchone()[0]

@@ -1505,6 +1505,17 @@ def price_feed_pause_after() -> int:
         conn.close()
 
 
+# Price_Feed_Status rows whose feed no longer applies: the security is inactive, or that source's symbol was removed.
+# No download from that source will ever run again for them, so nothing else would clear them.
+PRICE_FEED_STALE_SQL = """
+    DELETE FROM Price_Feed_Status p USING Securities s
+    WHERE s.Securities_Id = p.Securities_Id
+      AND (s.Is_Active IS NOT TRUE
+           OR (p.Source = 'yahoo' AND COALESCE(s.Yahoo_Ticker, '') = '')
+           OR (p.Source = 'tradingview' AND (COALESCE(s.TV_Symbol, '') = '' OR COALESCE(s.TV_Exchange, '') = '')))
+"""
+
+
 def _price_feed_paused(source: str) -> set:
     """Securities ids whose `source` feed is paused right now (failing, and retried less often)."""
     after = price_feed_pause_after()
@@ -1514,6 +1525,9 @@ def _price_feed_paused(source: str) -> set:
     try:
         with conn.cursor() as cur:
             cur.execute("SET LOCAL lock_timeout = '10s'")   # never wait behind a migration: skip the pause instead
+            cur.execute(PRICE_FEED_STALE_SQL)
+            conn.commit()
+            cur.execute("SET LOCAL lock_timeout = '10s'")
             cur.execute("""SELECT Securities_Id FROM Price_Feed_Status
                            WHERE Source = %s AND Fail_Count >= %s
                              AND Last_Failed_At > NOW() - make_interval(hours => %s)""",

@@ -560,7 +560,7 @@ function PriceFeedsTab() {
           ? <>A security whose price download from Yahoo or TradingView fails {priceFeedPauseAfter} time(s) in a row is tried only every 6 hours
             instead of on every price refresh, until a download works (Tools → System → App Settings → Price Feeds).</>
           : <>Securities whose price download failed 3 times in a row. Pausing is off (Tools → System → App Settings → Price Feeds), so they are still tried on every refresh.</>} Usually the symbol is wrong or the security is no longer listed: fix the
-        Yahoo ticker or TradingView symbol in the security's Setup, or set it inactive.
+        Yahoo ticker or TradingView symbol in the security's Setup, remove it, or set the security inactive: the row then clears by itself.
         {data.length > 0 && <> <b>{noPrice ? `${noPrice} with no working source` : 'Every one still gets prices from its other source.'}</b></>}
       </div>
       {data.length === 0 ? (
@@ -597,7 +597,7 @@ function PriceFeedsTab() {
                     </td>
                     <td className="px-3 py-2 text-xs text-slate-500 max-w-xs break-words">{r.last_error ?? ''}</td>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      {isAdmin && (
+                      {isAdmin && r.symbol && (
                         <Button size="sm" variant="secondary" disabled={retry.isPending && retry.variables === r} onClick={() => retry.mutate(r)}>
                           {retry.isPending && retry.variables === r ? 'Trying…' : 'Retry now'}
                         </Button>

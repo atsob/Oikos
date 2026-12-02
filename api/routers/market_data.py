@@ -743,10 +743,17 @@ _FEED_SQL = """
 def get_price_feed_problems():
     """Securities whose price fetch from Yahoo or TradingView has failed several times in a row. They are retried every
     few hours instead of every run, until a fetch succeeds. `other_source_ok`: the other source still has prices."""
-    from data.downloaders import price_feed_pause_after, FEED_RETRY_HOURS
+    from data.downloaders import price_feed_pause_after, FEED_RETRY_HOURS, PRICE_FEED_STALE_SQL
     # with pausing off (0), every feed that failed 3 times in a row is still listed
     after = price_feed_pause_after() or 3
     with get_db() as conn:
+        try:   # drop the feeds that no longer apply (inactive security, symbol removed)
+            with conn.cursor() as cur:
+                cur.execute("SET LOCAL lock_timeout = '5s'")
+                cur.execute(PRICE_FEED_STALE_SQL)
+            conn.commit()
+        except Exception:
+            conn.rollback()
         df = pd.read_sql(_FEED_SQL, conn, params={"after": after, "retry": FEED_RETRY_HOURS})
     for c in ("last_price_date",):
         df[c] = df[c].astype(str).where(df[c].notna(), None)
