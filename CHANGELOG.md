@@ -8,6 +8,8 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Market Data → Price Feeds: securities whose prices fail to download.** A security whose price download from Yahoo or TradingView fails several times in a row (3 by default; Tools → System → App Settings → **Price Feeds**, where 0 turns this off) is now tried only every 6 hours instead of on every price refresh, until a download works again. The new tab lists each one with its symbol, since when it fails, the next try, the last price stored and whether the other source still works; **Retry now** tries it straight away. A refresh in which most securities fail counts against none of them.
 
 ### Fixed
+- **Oikos could hang after an update while prices were downloading.** The price download kept a read open on the securities list for the whole download; an update's start-up then waited for it, and the new price-feed record waited for the update, so every page queued behind them. The download now ends that read before it starts, and the price-feed record gives up after 10 seconds rather than wait.
+- **Cash Register / Cash accounts: the bank balance no longer "differs" because of a scheduled payment marked cleared.** The comparison with the bank's balance counted cleared transactions dated in the next 7 days as already booked; a card payment scheduled for next week and marked cleared ahead of time made the two look €1,590 apart. Only transactions a bank fetch or statement has reconciled count now.
 - **Tools remembers the tool you last opened in each category.** Tools → System reopens on **Scheduled Tasks** if that is where you were, instead of always on App Settings; the same holds for the Database, Market Data & Prices and Logs tools.
 
 ## 2026-11-30

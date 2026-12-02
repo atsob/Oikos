@@ -1513,6 +1513,7 @@ def _price_feed_paused(source: str) -> set:
     conn = get_connection()
     try:
         with conn.cursor() as cur:
+            cur.execute("SET LOCAL lock_timeout = '10s'")   # never wait behind a migration: skip the pause instead
             cur.execute("""SELECT Securities_Id FROM Price_Feed_Status
                            WHERE Source = %s AND Fail_Count >= %s
                              AND Last_Failed_At > NOW() - make_interval(hours => %s)""",
@@ -1538,6 +1539,7 @@ def _price_feed_record(source: str, ok_ids, failed: dict) -> None:
     conn = get_connection()
     try:
         with conn.cursor() as cur:
+            cur.execute("SET LOCAL lock_timeout = '10s'")   # never wait behind a migration: drop this run's record instead
             if ok_ids:
                 cur.execute("DELETE FROM Price_Feed_Status WHERE Source = %s AND Securities_Id = ANY(%s)",
                             (source, list(ok_ids)))
@@ -1632,6 +1634,7 @@ def download_historical_prices_from_yahoo(tsperiod=None, target_sec_id=None, rep
 
         cur.execute(base_query)
         securities = cur.fetchall()
+        conn.commit()   # end the read transaction: it must not hold locks on Securities during the downloads
 
         if not securities:
             logging.warning("No matching securities found with a valid Yahoo Ticker.")
@@ -2623,6 +2626,7 @@ def download_historical_prices_from_tradingview(tsperiod="1m", target_sec_id=Non
 
         cur.execute(query, params)
         securities = cur.fetchall()
+        conn.commit()   # end the read transaction: it must not hold locks on Securities during the downloads
 
         if not securities:
             logging.warning("No securities with TV_Symbol/TV_Exchange found.")
