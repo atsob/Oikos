@@ -2130,6 +2130,52 @@ def _tv_recommend_to_rating(value):
         return None
 
 
+# ── TradingView screener (scanner.tradingview.com) ────────────────────────────
+# The request the tradingview-screener package (MIT, no longer on PyPI or GitHub) sent for
+# Query().select(...).set_tickers(...).get_scanner_data(): the same body and filters, so the results are unchanged.
+_TV_SCAN_URL = 'https://scanner.tradingview.com/global/scan'
+_TV_SCAN_HEADERS = {
+    'accept': 'text/plain, */*; q=0.01',
+    'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
+    'origin': 'https://www.tradingview.com',
+    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
+                  'Chrome/98.0.4758.102 Safari/537.36',
+}
+_TV_SCAN_STOCKS = {
+    'operator': 'and',
+    'operands': [
+        {'operation': {'operator': 'or', 'operands': [
+            {'operation': {'operator': 'and', 'operands': [
+                {'expression': {'left': 'type', 'operation': 'equal', 'right': 'stock'}},
+                {'expression': {'left': 'typespecs', 'operation': 'has', 'right': ['common']}}]}},
+            {'operation': {'operator': 'and', 'operands': [
+                {'expression': {'left': 'type', 'operation': 'equal', 'right': 'stock'}},
+                {'expression': {'left': 'typespecs', 'operation': 'has', 'right': ['preferred']}}]}},
+            {'operation': {'operator': 'and', 'operands': [
+                {'expression': {'left': 'type', 'operation': 'equal', 'right': 'dr'}}]}},
+            {'operation': {'operator': 'and', 'operands': [
+                {'expression': {'left': 'type', 'operation': 'equal', 'right': 'fund'}},
+                {'expression': {'left': 'typespecs', 'operation': 'has_none_of', 'right': ['etf', 'mutual', 'closedend']}}]}},
+        ]}},
+        {'expression': {'left': 'typespecs', 'operation': 'has_none_of', 'right': ['pre-ipo']}},
+    ],
+}
+
+
+def _tv_scan(tickers: list, columns: list) -> pd.DataFrame:
+    """Screener fields for EXCHANGE:SYMBOL tickers (at most 50): a DataFrame with 'ticker' and the columns."""
+    body = {
+        'markets': [], 'symbols': {'tickers': list(tickers)}, 'options': {'lang': 'en'}, 'columns': list(columns),
+        'filter': [{'left': 'is_primary', 'operation': 'equal', 'right': True}], 'filter2': _TV_SCAN_STOCKS,
+        'sort': {'sortBy': 'market_cap_basic', 'sortOrder': 'desc'}, 'range': [0, 50], 'ignore_unknown_fields': False,
+    }
+    r = requests.post(_TV_SCAN_URL, json=body, headers=_TV_SCAN_HEADERS, timeout=20)
+    if not r.ok:
+        raise RuntimeError(f"TradingView screener HTTP {r.status_code}: {r.text[:300]}")
+    rows = r.json().get('data') or []
+    return pd.DataFrame(([row['s'], *row['d']] for row in rows), columns=['ticker', *columns])
+
+
 def download_securities_info_from_tradingview(target_sec_id=None, overwrite=False):
     """Fetch Sector, Industry, Analyst Rating and Target Price from TradingView Screener.
 
@@ -2140,12 +2186,6 @@ def download_securities_info_from_tradingview(target_sec_id=None, overwrite=Fals
     The Recommend.All field (-1 … +1) is mapped to the same rating strings used by
     the Yahoo Finance downloader (strong_buy / buy / hold / underperform / sell).
     """
-    try:
-        from tradingview_screener import Query, Column
-    except ImportError:
-        print("tradingview-screener not installed. Run: pip install tradingview-screener")
-        return
-
     conn = get_connection()
     cur  = conn.cursor()
 
@@ -2195,12 +2235,7 @@ def download_securities_info_from_tradingview(target_sec_id=None, overwrite=Fals
         for i in range(0, len(full_tickers), BATCH):
             batch = full_tickers[i : i + BATCH]
             try:
-                _count, df = (
-                    Query()
-                    .select('name', 'sector', 'industry', 'price_target_average')
-                    .set_tickers(*batch)
-                    .get_scanner_data()
-                )
+                df = _tv_scan(batch, ['name', 'sector', 'industry', 'price_target_average'])
             except Exception as e:
                 print(f"  Screener query error for batch {i//BATCH + 1}: {e}")
                 logging.warning(f"TV screener batch error: {e}")
