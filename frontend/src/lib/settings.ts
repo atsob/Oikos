@@ -22,6 +22,7 @@ export interface AppSettings {
   dashboardAlertGroups: Record<string, boolean> // Dashboard alert groups shown on the Dashboard — a group is shown unless it is set to false here (Telegram has its own list)
   defaultBenchmarkId: number // security id of the benchmark that comparisons (Action backtest) use unless a report picks another — 0 = VWCE
   srAlertMinValue: number // Support / Resistance alerts only for holdings / currency exposure worth at least this many EUR
+  priceFeedPauseAfter: number // failed price downloads in a row (per source) before a security is tried only every 6 hours; 0 = never
   homeCountry: string // ISO alpha-2 country of usage ('' = not set) — which market Market Data → Local Market Watch follows
   reconcileDayWindow: number // Import & Reconcile: a statement row and an app transaction this many days apart can still be a possible duplicate
   reconcileAmountTolPct: number // Import & Reconcile: same name, amount up to this % apart → possible duplicate (0 = off)
@@ -51,6 +52,7 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   srAlertMinValue: 500,
   homeCountry: '',
   reconcileDayWindow: 5,
+  priceFeedPauseAfter: 3,
   reconcileAmountTolPct: 5,
 }
 

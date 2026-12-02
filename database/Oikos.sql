@@ -1338,6 +1338,17 @@ CREATE INDEX IF NOT EXISTS idx_fund_top_holdings_symbol ON Fund_Top_Holdings(Sym
 -- Daily quote fields (day/52-week range, volume, P/E, market cap) for Security
 -- Detail's Overview tab, from yfinance's ticker.info. Kept in its own 1:1
 -- child table rather than bloating Securities.
+-- Price feeds that keep failing (3+ in a row: retried every 6 hours; listed in Market Data → Price Feeds)
+CREATE TABLE IF NOT EXISTS Price_Feed_Status (
+    Securities_Id    INTEGER NOT NULL REFERENCES Securities(Securities_Id) ON DELETE CASCADE,
+    Source           VARCHAR(20) NOT NULL,          -- 'yahoo' | 'tradingview'
+    Fail_Count       INTEGER NOT NULL DEFAULT 0,    -- consecutive failed price fetches
+    First_Failed_At  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    Last_Failed_At   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    Last_Error       TEXT,
+    PRIMARY KEY (Securities_Id, Source)
+);
+
 CREATE TABLE IF NOT EXISTS Securities_Quote (
     Securities_Id     INTEGER PRIMARY KEY REFERENCES Securities(Securities_Id) ON DELETE CASCADE,
     Prev_Close        NUMERIC(20,8),

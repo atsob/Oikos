@@ -67,7 +67,7 @@ RULES: list[Rule] = [
     _r("GET", r"^/api/static-data/(payees|categories)/\d+/(top-categories|transactions)$"),
     _r("GET", r"^/api/static-data/account-interest-rates$", query_account="accounts_id"),
     # Market Data: prices, rates and currencies are everyone's; what is held, and the alerts on it, is the user's own
-    _r("GET", r"^/api/market-data/(currencies|fx-rates|securities|search-ticker|lookup-ticker|price-history|prices-freshness|price-anomalies|watchlist|alerts|shiller-cape|shiller-cape/summary"
+    _r("GET", r"^/api/market-data/(currencies|fx-rates|securities|search-ticker|lookup-ticker|price-history|prices-freshness|price-anomalies|price-feed-problems|watchlist|alerts|shiller-cape|shiller-cape/summary"
               r"|rates|rates/summary|rates/series|rates/tracking|rates/fund-durations|country-cape|technical/levels)$"),
     _r("GET", r"^/api/market-data/currencies/\d+/(history|fx-effect|detail)$"),
     _r("GET", r"^/api/securities/\d+/(transactions|holdings|fund-composition|fund-membership|dividends|corporate-actions|price-anomalies)$"),

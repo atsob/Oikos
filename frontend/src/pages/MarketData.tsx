@@ -10,7 +10,7 @@ import type { ColDef, ICellRendererParams, RowClickedEvent } from 'ag-grid-commu
 import Plot from '@/components/Plot'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import { useRole } from '@/lib/auth'
-import { getCurrencies, getSecurities, getPriceAnomalies, refreshFx, upsertSecurity, upsertCurrency, api, downloadCountryExposure, downloadYahooInfo, downloadYahooDividends, downloadStockSplits, downloadFundComposition, downloadMorningstar, downloadFundamentals, downloadYahooPrices, downloadTvInfo, downloadTvPrices, downloadSolidusBonds, downloadIsin, getWatchlist, upsertWatchlistItem, deleteWatchlistItem, getAlertsDefinitions, saveAlert, toggleAlert, deleteAlert, searchTicker, lookupTicker, getTaxCategoryRules, getIssuers, getShillerCape, getShillerCapeSummary, downloadShillerCape, getCountryCapeRatios, upsertCountryCapeRatio, deleteCountryCapeRatio, downloadCountryCapeRatios, getInterestRates, getInterestRatesSummary, downloadInterestRates, getRateSeriesDefs, saveRateSeries, deleteRateSeries, addRateValue, getRateTracking, saveRateTracking, deleteRateTracking, getRateFundDurations } from '@/lib/api'
+import { getCurrencies, getSecurities, getPriceAnomalies, getPriceFeedProblems, retryPriceFeed, refreshFx, upsertSecurity, upsertCurrency, api, downloadCountryExposure, downloadYahooInfo, downloadYahooDividends, downloadStockSplits, downloadFundComposition, downloadMorningstar, downloadFundamentals, downloadYahooPrices, downloadTvInfo, downloadTvPrices, downloadSolidusBonds, downloadIsin, getWatchlist, upsertWatchlistItem, deleteWatchlistItem, getAlertsDefinitions, saveAlert, toggleAlert, deleteAlert, searchTicker, lookupTicker, getTaxCategoryRules, getIssuers, getShillerCape, getShillerCapeSummary, downloadShillerCape, getCountryCapeRatios, upsertCountryCapeRatio, deleteCountryCapeRatio, downloadCountryCapeRatios, getInterestRates, getInterestRatesSummary, downloadInterestRates, getRateSeriesDefs, saveRateSeries, deleteRateSeries, addRateValue, getRateTracking, saveRateTracking, deleteRateTracking, getRateFundDurations } from '@/lib/api'
 import { PageHeader, Input, Button, Spinner, Card, CardBody, ColHeader, useSortTable, useEscapeKey, ColumnsMenu, CopyToExcelButton, AG_GRID_COLUMN_TYPES, Tooltip } from '@/components/ui'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { MarketWatchTab } from '@/components/MarketWatch'
@@ -51,7 +51,7 @@ function Modal({ title, onClose, children, footer, wide }: { title: string; onCl
   )
 }
 
-const TABS = ['Currencies', 'Securities', 'Rates', 'Downloads', 'Anomalies', 'Watchlist', 'CAPE Ratios', 'Market Watch', 'Local Market Watch', 'Alerts']
+const TABS = ['Currencies', 'Securities', 'Rates', 'Downloads', 'Anomalies', 'Price Feeds', 'Watchlist', 'CAPE Ratios', 'Market Watch', 'Local Market Watch', 'Alerts']
 
 const ANOMALY_COLS: ColDef[] = [
   { field: 'security_name', headerName: 'Security', flex: 2 },
@@ -526,6 +526,94 @@ function CurrenciesTab({ search, onSearchChange }: { search: string; onSearchCha
 
 // ── Downloads tab ─────────────────────────────────────────────────────────────
 const PERIODS = ['1d', '5d', '1mo', '3mo', '6mo', '1y', '2y', '5y', 'max']
+
+// ── Price Feeds: securities whose price fetch keeps failing ───────────────────
+type FeedRow = {
+  securities_id: number; ticker: string; securities_name: string; is_active: boolean; source: 'yahoo' | 'tradingview'
+  symbol: string | null; fail_count: number; first_failed_at: string; last_failed_at: string; next_retry_at: string
+  last_error: string | null; last_price_date: string | null; last_price_source: string | null; other_source_ok: boolean
+}
+const FEED_LABEL: Record<string, string> = { yahoo: 'Yahoo', tradingview: 'TradingView' }
+
+function PriceFeedsTab() {
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const { isAdmin } = useRole()
+  const [{ priceFeedPauseAfter }] = useSettings()
+  const { data = [], isLoading } = useQuery<FeedRow[]>({ queryKey: ['price-feed-problems'], queryFn: getPriceFeedProblems })
+  const [msg, setMsg] = useState<Record<string, string>>({})
+  const retry = useMutation({
+    mutationFn: (r: FeedRow) => retryPriceFeed(r.securities_id, r.source),
+    onSuccess: (res, r) => {
+      setMsg(m => ({ ...m, [`${r.securities_id}-${r.source}`]: res.ok ? 'Prices fetched: the problem is cleared.' : 'Still failing.' }))
+      qc.invalidateQueries({ queryKey: ['price-feed-problems'] })
+    },
+    onError: (e, r) => setMsg(m => ({ ...m, [`${r.securities_id}-${r.source}`]: extractError(e) })),
+  })
+  const when = (iso: string | null) => iso ? new Date(iso).toLocaleString() : '—'
+  if (isLoading) return <div className="flex justify-center py-12"><Spinner /></div>
+  const noPrice = data.filter(r => !r.other_source_ok).length
+  return (
+    <div>
+      <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 text-xs text-slate-600">
+        {priceFeedPauseAfter > 0
+          ? <>A security whose price download from Yahoo or TradingView fails {priceFeedPauseAfter} time(s) in a row is tried only every 6 hours
+            instead of on every price refresh, until a download works (Tools → System → App Settings → Price Feeds).</>
+          : <>Securities whose price download failed 3 times in a row. Pausing is off (Tools → System → App Settings → Price Feeds), so they are still tried on every refresh.</>} Usually the symbol is wrong or the security is no longer listed: fix the
+        Yahoo ticker or TradingView symbol in the security's Setup, or set it inactive.
+        {data.length > 0 && <> <b>{noPrice ? `${noPrice} with no working source` : 'Every one still gets prices from its other source.'}</b></>}
+      </div>
+      {data.length === 0 ? (
+        <div className="py-12 text-center text-sm text-slate-500">No failing price feeds.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-slate-500 border-b border-slate-200">
+              <tr className="text-left">
+                <th className="px-3 py-2">Security</th><th className="px-3 py-2">Source</th><th className="px-3 py-2">Symbol</th>
+                <th className="px-3 py-2">Failing since</th><th className="px-3 py-2 text-right">Failures</th>
+                <th className="px-3 py-2">Next try</th><th className="px-3 py-2">Last price</th><th className="px-3 py-2">Last error</th><th className="px-3 py-2"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map(r => {
+                const k = `${r.securities_id}-${r.source}`
+                return (
+                  <tr key={k} className="border-b border-slate-100 align-top">
+                    <td className="px-3 py-2">
+                      <button onClick={() => navigate(`/securities/${r.securities_id}`)} className="text-blue-600 hover:underline text-left">{r.securities_name}</button>
+                      <div className="text-xs text-slate-500">{r.ticker}{!r.is_active && ' · inactive'}</div>
+                    </td>
+                    <td className="px-3 py-2">{FEED_LABEL[r.source] ?? r.source}</td>
+                    <td className="px-3 py-2 font-mono text-xs">{r.symbol ?? '—'}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{when(r.first_failed_at)}</td>
+                    <td className="px-3 py-2 text-right">{r.fail_count}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{when(r.next_retry_at)}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      {r.last_price_date ?? '—'}{r.last_price_source && <span className="text-xs text-slate-500"> ({r.last_price_source})</span>}
+                      <div className={`text-xs ${r.other_source_ok ? 'text-green-600' : 'text-red-600'}`}>
+                        {r.other_source_ok ? `Other source still works` : 'No working source'}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 text-xs text-slate-500 max-w-xs break-words">{r.last_error ?? ''}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      {isAdmin && (
+                        <Button size="sm" variant="secondary" disabled={retry.isPending && retry.variables === r} onClick={() => retry.mutate(r)}>
+                          {retry.isPending && retry.variables === r ? 'Trying…' : 'Retry now'}
+                        </Button>
+                      )}
+                      {msg[k] && <div className="text-xs text-slate-500 mt-1">{msg[k]}</div>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
 
 function DownloadsTab() {
   const qc = useQueryClient()
@@ -1876,6 +1964,7 @@ export default function MarketData() {
                 </div>
               )
             )}
+            {tab === 'Price Feeds' && <PriceFeedsTab />}
             {tab === 'Watchlist' && <WatchlistTab />}
             {tab === 'CAPE Ratios' && <CapeRatiosTab />}
             {tab === 'Market Watch' && <MarketWatchTab />}

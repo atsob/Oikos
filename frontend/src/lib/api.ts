@@ -380,6 +380,11 @@ export const lookupTicker = (symbol: string) =>
 export const getPriceHistory = (securityId: number, fromDate = '2020-01-01') =>
   api.get('/market-data/price-history', { params: { security_id: securityId, from_date: fromDate } }).then(r => r.data)
 
+export const getPriceFeedProblems = () =>
+  api.get('/market-data/price-feed-problems').then(r => r.data)
+export const retryPriceFeed = (securities_id: number, source: string) =>
+  api.post('/market-data/price-feed-problems/retry', { securities_id, source }).then(r => r.data as { ok: boolean; last_price_date: string | null })
+
 export const getPriceAnomalies = (thresholdPct = 100) =>
   api.get('/market-data/price-anomalies', { params: { threshold_pct: thresholdPct } }).then(r => r.data)
 

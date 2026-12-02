@@ -716,6 +716,74 @@ def get_price_anomalies(threshold_pct: float = Query(100.0)):
     return _df(df)
 
 
+# ── Price feeds that keep failing (data/downloaders.py: _price_feed_record) ─────────────────────────────────────
+
+_FEED_SQL = """
+    SELECT p.Securities_Id AS securities_id, s.Ticker AS ticker, s.Securities_Name AS securities_name,
+           s.Is_Active AS is_active, p.Source AS source,
+           CASE WHEN p.Source = 'yahoo' THEN s.Yahoo_Ticker ELSE s.TV_Exchange || ':' || s.TV_Symbol END AS symbol,
+           p.Fail_Count AS fail_count, p.First_Failed_At AS first_failed_at, p.Last_Failed_At AS last_failed_at,
+           p.Last_Failed_At + make_interval(hours => %(retry)s) AS next_retry_at, p.Last_Error AS last_error,
+           lp.Date AS last_price_date, lp.Source AS last_price_source,
+           -- the other source: configured for this security, not failing too, and a price in the last 7 days
+           lp.Date >= CURRENT_DATE - 7 AND CASE WHEN p.Source = 'yahoo' THEN (COALESCE(s.TV_Symbol, '') <> '' AND COALESCE(s.TV_Exchange, '') <> '')
+                ELSE COALESCE(s.Yahoo_Ticker, '') <> '' END
+             AND NOT EXISTS (SELECT 1 FROM Price_Feed_Status o WHERE o.Securities_Id = p.Securities_Id
+                             AND o.Source <> p.Source AND o.Fail_Count >= %(after)s) AS other_source_ok
+    FROM Price_Feed_Status p
+    JOIN Securities s ON s.Securities_Id = p.Securities_Id
+    LEFT JOIN LATERAL (SELECT h.Date, h.Source FROM Historical_Prices h WHERE h.Securities_Id = p.Securities_Id
+                       ORDER BY h.Date DESC LIMIT 1) lp ON TRUE
+    WHERE p.Fail_Count >= %(after)s
+    ORDER BY other_source_ok, s.Securities_Name, p.Source
+"""
+
+
+@router.get("/price-feed-problems")
+def get_price_feed_problems():
+    """Securities whose price fetch from Yahoo or TradingView has failed several times in a row. They are retried every
+    few hours instead of every run, until a fetch succeeds. `other_source_ok`: the other source still has prices."""
+    from data.downloaders import price_feed_pause_after, FEED_RETRY_HOURS
+    # with pausing off (0), every feed that failed 3 times in a row is still listed
+    after = price_feed_pause_after() or 3
+    with get_db() as conn:
+        df = pd.read_sql(_FEED_SQL, conn, params={"after": after, "retry": FEED_RETRY_HOURS})
+    for c in ("last_price_date",):
+        df[c] = df[c].astype(str).where(df[c].notna(), None)
+    return _df(df)
+
+
+class FeedRetry(BaseModel):
+    securities_id: int
+    source: str
+
+
+@router.post("/price-feed-problems/retry")
+def retry_price_feed(body: FeedRetry):
+    """Fetch this security's prices from that source now. A success clears the problem; a failure keeps it."""
+    if body.source not in ("yahoo", "tradingview"):
+        raise HTTPException(400, "Unknown source")
+    from data.downloaders import (download_historical_prices_from_yahoo, download_historical_prices_from_tradingview,
+                                  _price_feed_record)
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT MAX(Date) FROM Historical_Prices WHERE Securities_Id = %s", (body.securities_id,))
+            before = cur.fetchone()[0]
+    if body.source == "yahoo":
+        download_historical_prices_from_yahoo("5d", target_sec_id=body.securities_id)
+    else:
+        download_historical_prices_from_tradingview("5d", target_sec_id=body.securities_id)
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM Price_Feed_Status WHERE Securities_Id = %s AND Source = %s",
+                        (body.securities_id, body.source))
+            still = cur.fetchone() is not None
+            cur.execute("SELECT MAX(Date) FROM Historical_Prices WHERE Securities_Id = %s", (body.securities_id,))
+            after = cur.fetchone()[0]
+    return {"ok": not still, "last_price_date": str(after) if after else None,
+            "new_prices": bool(after and (not before or after >= before) and not still)}
+
+
 @router.post("/refresh-prices")
 def refresh_prices():
     try:

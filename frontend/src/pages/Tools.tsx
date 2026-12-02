@@ -2519,6 +2519,22 @@ function AppSettingsPanel() {
             </p>
           </div>
 
+          {/* Price feeds */}
+          <div>
+            <h3 className="text-sm font-semibold text-slate-700 mb-3">Price Feeds</h3>
+            <label className="text-xs font-medium text-slate-500 block mb-1">Failed downloads in a row before pausing</label>
+            <input type="number" min={0} max={50} step={1} className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm max-w-xs"
+              value={form.priceFeedPauseAfter} onChange={e => set('priceFeedPauseAfter', Math.min(50, Math.max(0, Math.round(Number(e.target.value) || 0))))} />
+            <p className="mt-2 text-xs text-slate-400">
+              {form.priceFeedPauseAfter > 0
+                ? <>A security whose price download from Yahoo or TradingView fails {form.priceFeedPauseAfter} time(s) in a row is
+                  then tried only every 6 hours instead of on every price refresh, until a download works again. Market Data →
+                  Price Feeds lists them.</>
+                : <>0: a failing security is tried on every price refresh. Market Data → Price Feeds still lists one that failed 3
+                  times in a row.</>}
+            </p>
+          </div>
+
           {/* Import & Reconcile matching */}
           <div>
             <h3 className="text-sm font-semibold text-slate-700 mb-3">Import &amp; Reconcile Matching</h3>
@@ -2927,17 +2943,22 @@ const TOOL_COMPONENTS: Record<string, React.ComponentType> = {
   '📋 Log Viewer': LogViewer,
 }
 
+const TOOL_DEFAULTS: Record<string, string> = {
+  '💾 Database': '💾 Backup & Restore',
+  '⚙️ System': '⚙️ App Settings',
+  '📊 Market Data & Prices': '📥 Fill Missing Prices',
+  '📋 Logs': '📋 Log Viewer',
+}
+
 export default function Tools() {
   const [category, setCategory] = usePersist('tools_category', '💾 Database')
-  const [tool, setTool] = useState<Record<string, string>>({
-    '💾 Database': '💾 Backup & Restore',
-    '⚙️ System': '⚙️ App Settings',
-    '📊 Market Data & Prices': '📥 Fill Missing Prices',
-    '📋 Logs': '📋 Log Viewer',
-  })
+  // The tool last opened in each category is remembered (server-side, like the category), so coming back opens it again.
+  const [tool, setTool] = usePersist<Record<string, string>>('tools_tool', TOOL_DEFAULTS)
 
-  const toolsInCategory = CATEGORIES[category]
-  const currentTool = tool[category]
+  // A category or tool saved before it was renamed or removed falls back to the default.
+  const activeCat = CATEGORIES[category] ? category : '💾 Database'
+  const toolsInCategory = CATEGORIES[activeCat]
+  const currentTool = toolsInCategory.includes(tool[activeCat]) ? tool[activeCat] : TOOL_DEFAULTS[activeCat]
   const ToolComponent = TOOL_COMPONENTS[currentTool]
 
   return (
@@ -2951,7 +2972,7 @@ export default function Tools() {
             <button key={cat}
               className={cn(
                 'px-4 py-1.5 rounded-full text-sm font-medium border transition-colors',
-                category === cat
+                activeCat === cat
                   ? 'bg-blue-600 border-blue-600 text-white'
                   : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50',
               )}
@@ -2968,7 +2989,7 @@ export default function Tools() {
           <div>
             <select
               value={currentTool}
-              onChange={e => setTool(prev => ({ ...prev, [category]: e.target.value }))}
+              onChange={e => setTool({ ...tool, [activeCat]: e.target.value })}
               className="border border-slate-300 rounded-md px-3 py-2 text-sm w-full max-w-sm"
             >
               {toolsInCategory.map(t => <option key={t} value={t}>{t}</option>)}
@@ -2984,7 +3005,7 @@ export default function Tools() {
                     ? 'border-blue-600 text-blue-700'
                     : 'border-transparent text-slate-600 hover:text-slate-800',
                 )}
-                onClick={() => setTool(prev => ({ ...prev, [category]: t }))}>
+                onClick={() => setTool({ ...tool, [activeCat]: t })}>
                 {t}
               </button>
             ))}

@@ -1481,6 +1481,91 @@ def download_securities_fundamentals(target_sec_id=None):
         conn.close()
 
 
+# ── Price feeds that keep failing ─────────────────────────────────────────────
+# A security whose price fetch from one source fails N times in a row (Tools → System → App Settings → Price Feeds,
+# `priceFeedPauseAfter`, 3 by default; 0 = never pause) is retried only every FEED_RETRY_HOURS (instead of every
+# intraday run), and Market Data → Price Feeds lists it. A fetch of that one security (Download, Retry now, or a split
+# re-download) always runs; any successful fetch clears the record.
+FEED_PAUSE_AFTER = 3
+FEED_RETRY_HOURS = 6
+
+
+def price_feed_pause_after() -> int:
+    """Failed downloads in a row before a feed is paused (App Settings); 0 = never pause."""
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT Pref_Value FROM User_Preferences WHERE Pref_Key = 'app-settings'")
+            row = cur.fetchone()
+        v = ((row[0] or {}) if row else {}).get("priceFeedPauseAfter")
+        return max(0, int(v)) if v is not None and str(v).strip() != '' else FEED_PAUSE_AFTER
+    except Exception:
+        return FEED_PAUSE_AFTER
+    finally:
+        conn.close()
+
+
+def _price_feed_paused(source: str) -> set:
+    """Securities ids whose `source` feed is paused right now (failing, and retried less often)."""
+    after = price_feed_pause_after()
+    if after <= 0:
+        return set()
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT Securities_Id FROM Price_Feed_Status
+                           WHERE Source = %s AND Fail_Count >= %s
+                             AND Last_Failed_At > NOW() - make_interval(hours => %s)""",
+                        (source, after, FEED_RETRY_HOURS))
+            return {int(r[0]) for r in cur.fetchall()}
+    except Exception as e:
+        logging.warning(f"Price feed status not read ({source}): {e}")
+        return set()
+    finally:
+        conn.close()
+
+
+def _price_feed_record(source: str, ok_ids, failed: dict) -> None:
+    """Record one run: ok_ids clear their record; failed ({sec_id: error}) add one failure each.
+
+    A run of several securities in which most fail (the source is down, or nothing traded) counts no failures: it says
+    nothing about a single symbol. A run of one security (Retry now) counts."""
+    ok_ids = {int(i) for i in ok_ids}
+    if failed and len(failed) + len(ok_ids) >= 5 and len(failed) > len(ok_ids):
+        logging.warning(f"{source}: {len(failed)} of {len(failed) + len(ok_ids)} price fetches failed — "
+                        f"not counted against the symbols.")
+        failed = {}
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            if ok_ids:
+                cur.execute("DELETE FROM Price_Feed_Status WHERE Source = %s AND Securities_Id = ANY(%s)",
+                            (source, list(ok_ids)))
+            for sid, err in failed.items():
+                cur.execute("""INSERT INTO Price_Feed_Status (Securities_Id, Source, Fail_Count, Last_Error)
+                               VALUES (%s, %s, 1, %s)
+                               ON CONFLICT (Securities_Id, Source) DO UPDATE SET
+                                   Fail_Count = Price_Feed_Status.Fail_Count + 1,
+                                   Last_Failed_At = NOW(), Last_Error = EXCLUDED.Last_Error""",
+                            (int(sid), source, (err or '')[:500]))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        logging.warning(f"Price feed status not recorded ({source}): {e}")
+    finally:
+        conn.close()
+
+
+def _skip_paused(securities: list, source: str, label: str) -> list:
+    """Drop the securities whose `source` feed is paused (scheduled runs only)."""
+    paused = _price_feed_paused(source)
+    kept = [r for r in securities if int(r[0]) not in paused]
+    if len(kept) < len(securities):
+        logging.info(f"{label}: {len(securities) - len(kept)} securities with a failing feed skipped until their next "
+                     f"retry (Market Data → Price Feeds).")
+    return kept
+
+
 def download_historical_prices_from_yahoo(tsperiod=None, target_sec_id=None, replace=False):
     """Download historical security prices from Yahoo Finance.
 
@@ -1551,6 +1636,8 @@ def download_historical_prices_from_yahoo(tsperiod=None, target_sec_id=None, rep
         if not securities:
             logging.warning("No matching securities found with a valid Yahoo Ticker.")
             return
+        if not target_sec_id:
+            securities = _skip_paused(securities, 'yahoo', 'Yahoo prices')
 
         total = len(securities)
         logging.info(f"Fetching Yahoo prices for {total} securities (up to {MAX_WORKERS} in parallel)…")
@@ -1558,21 +1645,27 @@ def download_historical_prices_from_yahoo(tsperiod=None, target_sec_id=None, rep
 
         # ── Parallel fetch ────────────────────────────────────────────────────
         all_rows = []
+        feed_ok, feed_failed = set(), {}
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
             futures = {pool.submit(_fetch, sid, sname, sym, scale): sname
                        for sid, sname, sym, scale in securities}
             for f in as_completed(futures):
                 sec_id, sec_name, symbol, rows, err = f.result()
                 if err:
+                    feed_failed[sec_id] = str(err)
                     logging.warning(f"Price fetch error for {sec_name} ({symbol}): {err}")
                     print(f"  ⚠️ Error fetching {sec_name} ({symbol}): {err}")
                 elif not rows:
+                    feed_failed[sec_id] = f"Yahoo returned no prices for {symbol}"
                     logging.warning(f"No data for {sec_name} ({symbol})")
                     print(f"  ⚠️ No data for {sec_name} ({symbol})")
                 else:
+                    feed_ok.add(sec_id)
                     all_rows.extend(rows)
                     logging.info(f"  ✔ {sec_name}: {len(rows)} rows")
                     print(f"  ✔ {sec_name}: {len(rows)} rows")
+
+        _price_feed_record('yahoo', feed_ok, feed_failed)
 
         # ── Splits: replace the security's history instead of patching its last days ──
         split_sids: dict = {}
@@ -2500,6 +2593,8 @@ def download_historical_prices_from_tradingview(tsperiod="1m", target_sec_id=Non
             logging.warning("No securities with TV_Symbol/TV_Exchange found.")
             print("No securities with TV_Symbol/TV_Exchange found.")
             return
+        if not target_sec_id:
+            securities = _skip_paused(securities, 'tradingview', 'TradingView prices')
 
         total = len(securities)
         logging.info(f"Fetching {n_bars} bars for {total} securities "
@@ -2509,6 +2604,7 @@ def download_historical_prices_from_tradingview(tsperiod="1m", target_sec_id=Non
 
         # ── Parallel fetch ────────────────────────────────────────────────────
         all_rows = []
+        feed_ok, feed_failed = set(), {}
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
             futures = {
                 pool.submit(_fetch, sid, sname, sym, exch, scale): sname
@@ -2517,12 +2613,15 @@ def download_historical_prices_from_tradingview(tsperiod="1m", target_sec_id=Non
             for f in as_completed(futures):
                 sec_id, sec_name, tv_symbol, rows, err = f.result()
                 if err:
+                    feed_failed[sec_id] = err.splitlines()[0]
                     logging.error(f"Failed {tv_symbol}: {err}")
                     print(f"  ⚠️ Failed {tv_symbol}: {err.splitlines()[0]}")
                 elif not rows:
+                    feed_failed[sec_id] = f"TradingView returned no prices for {tv_symbol}"
                     logging.warning(f"No data for {tv_symbol}")
                     print(f"  ⚠️ No data for {tv_symbol}")
                 else:
+                    feed_ok.add(sec_id)
                     all_rows.extend(rows)
                     logging.info(f"  ✔ {sec_name} ({tv_symbol}): {len(rows)} rows")
                     print(f"  ✔ {sec_name} ({tv_symbol}): {len(rows)} rows")
@@ -2539,6 +2638,8 @@ def download_historical_prices_from_tradingview(tsperiod="1m", target_sec_id=Non
                         _tv_inst.ws = None
                 except Exception:
                     pass
+
+        _price_feed_record('tradingview', feed_ok, feed_failed)
 
         # ── Splits: replace the security's history instead of patching its last days ──
         split_sids: dict = {}

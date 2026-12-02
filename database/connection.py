@@ -517,6 +517,17 @@ def _run_startup_migrations():
         # Security Detail Overview tab: cached daily quote fields (day/52-week
         # range, volume, P/E, market cap) from yfinance's ticker.info, kept
         # in their own 1:1 child table rather than bloating Securities.
+        # Price feeds that keep failing: a security with 3+ failed fetches in a row from one source is retried only every
+        # 6 hours (data/downloaders.py), and Market Data → Price Feeds lists it. A successful fetch deletes the row.
+        """CREATE TABLE IF NOT EXISTS Price_Feed_Status (
+               Securities_Id    INTEGER NOT NULL REFERENCES Securities(Securities_Id) ON DELETE CASCADE,
+               Source           VARCHAR(20) NOT NULL,          -- 'yahoo' | 'tradingview'
+               Fail_Count       INTEGER NOT NULL DEFAULT 0,    -- consecutive failed price fetches
+               First_Failed_At  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+               Last_Failed_At   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+               Last_Error       TEXT,
+               PRIMARY KEY (Securities_Id, Source)
+           )""",
         """CREATE TABLE IF NOT EXISTS Securities_Quote (
                Securities_Id     INTEGER PRIMARY KEY REFERENCES Securities(Securities_Id) ON DELETE CASCADE,
                Prev_Close        NUMERIC(20,8),
