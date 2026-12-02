@@ -288,10 +288,15 @@ def fetch_flex_xml(token: str, query_id: str, progress_cb=None) -> str:
     """
     if progress_cb:
         progress_cb("Requesting statement from Interactive Brokers…")
-    ref_code = _request_statement(token, query_id, progress_cb=progress_cb)
-    if progress_cb:
-        progress_cb(f"Queued (ref {ref_code}). Waiting for IB to generate report…")
-    xml_text = _fetch_statement(token, ref_code)
+    try:
+        ref_code = _request_statement(token, query_id, progress_cb=progress_cb)
+        if progress_cb:
+            progress_cb(f"Queued (ref {ref_code}). Waiting for IB to generate report…")
+        xml_text = _fetch_statement(token, ref_code)
+    except requests.RequestException as e:
+        # the request URL in the message carries the Flex token
+        from data.redact import redact_secrets
+        raise ValueError(redact_secrets(e).replace(token, '***') if token else redact_secrets(e)) from None
     if progress_cb:
         progress_cb("Statement received ✓")
     return xml_text

@@ -172,11 +172,15 @@ def _fcf(prev: dict | None = None) -> dict:
 # ── 2. Credit spreads ───────────────────────────────────────────────────────────
 
 def _fred(series_id: str, key: str) -> pd.Series:
-    r = requests.get("https://api.stlouisfed.org/fred/series/observations",
-                     params={"series_id": series_id, "api_key": key, "file_type": "json",
-                             "observation_start": (datetime.now() - pd.Timedelta(days=800)).strftime("%Y-%m-%d")},
-                     timeout=(8, 25))
-    r.raise_for_status()
+    try:
+        r = requests.get("https://api.stlouisfed.org/fred/series/observations",
+                         params={"series_id": series_id, "api_key": key, "file_type": "json",
+                                 "observation_start": (datetime.now() - pd.Timedelta(days=800)).strftime("%Y-%m-%d")},
+                         timeout=(8, 25))
+        r.raise_for_status()
+    except requests.RequestException as e:   # the URL in the message carries the API key
+        from data.redact import redact_secrets
+        raise RuntimeError(redact_secrets(e)) from None
     try:
         data = r.json()
     except ValueError:         # FRED answers 200 with an HTML page during maintenance
