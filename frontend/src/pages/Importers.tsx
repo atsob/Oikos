@@ -6,6 +6,7 @@ import logoCoinbase from '../assets/brokers/coinbase.png'
 import logoCryptocom from '../assets/brokers/cryptocom.png'
 import logoCapitalcom from '../assets/brokers/capitalcom.png'
 import logoFxpro from '../assets/brokers/fxpro.png'
+import logoEnableBanking from '../assets/brokers/enablebanking.png'
 import { usePersist } from '@/lib/hooks'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -4434,6 +4435,7 @@ const BROKERAGE_TABS = ['📊 Interactive Brokers', '💚 Revolut Trading', '�
 const BROKER_LOGOS: Record<string, string> = Object.fromEntries(
   [logoIb, logoRevolut, logoSaxo, logoCoinbase, logoCryptocom, logoCapitalcom, logoFxpro].map((src, i) => [BROKERAGE_TABS[i], src]))
 const QIF_TABS = ['📁 QIF Importer', '🔁 Transfer Issues']
+const BANK_LOGOS: Record<string, string> = { [BANK_TABS[1]]: logoEnableBanking, [BANK_TABS[2]]: logoRevolut, [BANK_TABS[3]]: logoRevolut }
 
 /** Which importer a register's Import button opens for an account: the importer whose saved settings use that account
  *  (Revolut, a broker, Coinbase, …), else Import & Reconcile for a cash account and the last brokerage tab for an investment one. */
@@ -4529,7 +4531,7 @@ export default function Importers() {
         {/* Bank section */}
         {!opening && section === 'bank' && (
           <>
-            <SubTabs tabs={BANK_TABS} active={bankTab} onChange={setBankTab} />
+            <SubTabs tabs={BANK_TABS} active={bankTab} onChange={setBankTab} logos={BANK_LOGOS} />
             {bankTab === BANK_TABS[0] && <ImportReconcileTab key={reconcileStart?.id ?? 0} startAccountId={reconcileStart?.id ?? null} startFromBank={reconcileStart?.fromBank ?? false} />}
             {bankTab === BANK_TABS[1] && <EnableBankingTab onImport={id => { setReconcileStart({ id, fromBank: true }); setBankTab(BANK_TABS[0]) }} />}
             {bankTab === BANK_TABS[2] && <RevolutPersonalTab />}

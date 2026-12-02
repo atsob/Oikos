@@ -5,7 +5,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-03
 
 ### Changed
-- **Importers → Brokerage shows each broker's logo on its tab** instead of an emoji: Interactive Brokers, Revolut Trading, Saxo Bank, Coinbase, Crypto.com, Capital.com and FXPro.
+- **Importers shows each provider's logo on its tab** instead of an emoji: under Brokerage, Interactive Brokers, Revolut Trading, Saxo Bank, Coinbase, Crypto.com, Capital.com and FXPro; under Bank, Enable Banking, Revolut Personal and Revolut Savings.
 
 ## 2026-12-02
 
