@@ -528,6 +528,20 @@ def _run_startup_migrations():
                Last_Error       TEXT,
                PRIMARY KEY (Securities_Id, Source)
            )""",
+        # The broker's own closing price of each held security (IB Flex "Open Positions" mark price), saved on every
+        # Flex fetch. Market Data → Price Feeds compares it with Oikos's price for the same day to catch a security
+        # priced from the wrong exchange.
+        """CREATE TABLE IF NOT EXISTS Broker_Prices (
+               Securities_Id  INTEGER NOT NULL REFERENCES Securities(Securities_Id) ON DELETE CASCADE,
+               Source         VARCHAR(20) NOT NULL,          -- 'ib'
+               Price_Date     DATE NOT NULL,
+               Price          NUMERIC(20,8) NOT NULL,
+               Currency       VARCHAR(10),
+               Exchange       VARCHAR(30),
+               Symbol         VARCHAR(40),
+               Saved_At       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+               PRIMARY KEY (Securities_Id, Source, Price_Date)
+           )""",
         """CREATE TABLE IF NOT EXISTS Securities_Quote (
                Securities_Id     INTEGER PRIMARY KEY REFERENCES Securities(Securities_Id) ON DELETE CASCADE,
                Prev_Close        NUMERIC(20,8),

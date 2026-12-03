@@ -10,12 +10,12 @@ import type { ColDef, ICellRendererParams, RowClickedEvent } from 'ag-grid-commu
 import Plot from '@/components/Plot'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import { useRole } from '@/lib/auth'
-import { getCurrencies, getSecurities, getPriceAnomalies, getPriceFeedProblems, retryPriceFeed, refreshFx, upsertSecurity, upsertCurrency, api, downloadCountryExposure, downloadYahooInfo, downloadYahooDividends, downloadStockSplits, downloadFundComposition, downloadMorningstar, downloadFundamentals, downloadYahooPrices, downloadTvInfo, downloadTvPrices, downloadSolidusBonds, downloadIsin, getWatchlist, upsertWatchlistItem, deleteWatchlistItem, getAlertsDefinitions, saveAlert, toggleAlert, deleteAlert, searchTicker, lookupTicker, getTaxCategoryRules, getIssuers, getShillerCape, getShillerCapeSummary, downloadShillerCape, getCountryCapeRatios, upsertCountryCapeRatio, deleteCountryCapeRatio, downloadCountryCapeRatios, getInterestRates, getInterestRatesSummary, downloadInterestRates, getRateSeriesDefs, saveRateSeries, deleteRateSeries, addRateValue, getRateTracking, saveRateTracking, deleteRateTracking, getRateFundDurations } from '@/lib/api'
+import { getCurrencies, getSecurities, getPriceAnomalies, getPriceFeedProblems, retryPriceFeed, getPriceMismatches, refreshFx, upsertSecurity, upsertCurrency, api, downloadCountryExposure, downloadYahooInfo, downloadYahooDividends, downloadStockSplits, downloadFundComposition, downloadMorningstar, downloadFundamentals, downloadYahooPrices, downloadTvInfo, downloadTvPrices, downloadSolidusBonds, downloadIsin, getWatchlist, upsertWatchlistItem, deleteWatchlistItem, getAlertsDefinitions, saveAlert, toggleAlert, deleteAlert, searchTicker, lookupTicker, getTaxCategoryRules, getIssuers, getShillerCape, getShillerCapeSummary, downloadShillerCape, getCountryCapeRatios, upsertCountryCapeRatio, deleteCountryCapeRatio, downloadCountryCapeRatios, getInterestRates, getInterestRatesSummary, downloadInterestRates, getRateSeriesDefs, saveRateSeries, deleteRateSeries, addRateValue, getRateTracking, saveRateTracking, deleteRateTracking, getRateFundDurations } from '@/lib/api'
 import { PageHeader, Input, Button, Spinner, Card, CardBody, ColHeader, useSortTable, useEscapeKey, ColumnsMenu, CopyToExcelButton, AG_GRID_COLUMN_TYPES, Tooltip } from '@/components/ui'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { MarketWatchTab } from '@/components/MarketWatch'
 import { LocalWatchTab } from '@/components/LocalWatch'
-import { plotLayout, plotAxis, fmtNum, fmtPct, todayLocal } from '@/lib/utils'
+import { plotLayout, plotAxis, fmtNum, fmtPct, todayLocal, fmtDate } from '@/lib/utils'
 import { useTheme } from '@/lib/theme'
 import { Search, Plus, Trash2, Pencil, Save, X, Copy } from 'lucide-react'
 import { SecurityFormFields, EMPTY_SECURITY_FORM } from '@/components/SecurityForm'
@@ -535,6 +535,59 @@ type FeedRow = {
 }
 const FEED_LABEL: Record<string, string> = { yahoo: 'Yahoo', tradingview: 'TradingView' }
 
+// ── Price Feeds: Oikos's close against the broker's own close of the same day ──────────────────
+function BrokerPriceCheck() {
+  const navigate = useNavigate()
+  const { data, isLoading } = useQuery({ queryKey: ['price-mismatches'], queryFn: getPriceMismatches })
+  if (isLoading || !data) return null
+  const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 4 })
+  return (
+    <div className="border-t border-slate-200 mt-2">
+      <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 text-xs text-slate-600">
+        <b>Prices that differ from your broker.</b> Each Interactive Brokers Flex fetch brings IB's own closing price of every
+        position; Oikos compares it with its price for the same day. A gap over {data.tolerance_pct}% usually means the Yahoo
+        ticker or TradingView symbol points at another exchange than IB's: pick the one on IB's exchange in the security's
+        Setup and download its prices again, and the row clears by itself.
+        {data.has_broker_prices
+          ? <> {data.compared} position(s) compared.</>
+          : <> <b>No broker prices yet:</b> add the <b>Open Positions</b> section (with Mark Price, ISIN, Listing Exchange and
+            Report Date) to your IB Flex query, then fetch it in Importers → Brokerage → Interactive Brokers.</>}
+      </div>
+      {data.has_broker_prices && (data.rows.length === 0 ? (
+        <div className="py-8 text-center text-sm text-slate-500">Every compared price matches the broker's.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-slate-500 border-b border-slate-200">
+              <tr className="text-left">
+                <th className="px-3 py-2">Security</th><th className="px-3 py-2">Date</th>
+                <th className="px-3 py-2 text-right">Oikos</th><th className="px-3 py-2 text-right">IB</th>
+                <th className="px-3 py-2 text-right">Gap</th><th className="px-3 py-2">IB exchange</th><th className="px-3 py-2">Oikos sources</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.rows.map(r => (
+                <tr key={`${r.securities_id}-${r.source}`} className="border-b border-slate-100 align-top">
+                  <td className="px-3 py-2">
+                    <button onClick={() => navigate(`/securities/${r.securities_id}`)} className="text-blue-600 hover:underline text-left">{r.securities_name}</button>
+                    <div className="text-xs text-slate-500">{r.ticker}</div>
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap">{fmtDate(r.price_date)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(r.oikos_price)}{r.oikos_source && <div className="text-xs text-slate-500">{r.oikos_source}</div>}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(r.broker_price)} {r.currency ?? ''}</td>
+                  <td className={`px-3 py-2 text-right tabular-nums font-semibold ${Math.abs(r.diff_pct) >= 1 ? 'text-red-600' : 'text-amber-600'}`}>{r.diff_pct > 0 ? '+' : ''}{r.diff_pct.toFixed(2)}%</td>
+                  <td className="px-3 py-2 font-mono text-xs">{[r.broker_exchange, r.broker_symbol].filter(Boolean).join(' · ') || '—'}</td>
+                  <td className="px-3 py-2 font-mono text-xs">{r.yahoo_ticker && <div>Yahoo {r.yahoo_ticker}</div>}{r.tv_symbol && <div>TV {r.tv_symbol}</div>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function PriceFeedsTab() {
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -611,6 +664,7 @@ function PriceFeedsTab() {
           </table>
         </div>
       )}
+      <BrokerPriceCheck />
     </div>
   )
 }

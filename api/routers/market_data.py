@@ -791,6 +791,62 @@ def retry_price_feed(body: FeedRetry):
             "new_prices": bool(after and (not before or after >= before) and not still)}
 
 
+# Oikos's close and the broker's close of the same day differ by more than this when the price comes from another
+# exchange (EGLN from Frankfurt instead of Xetra was 0.09% off); rounding alone stays well under it.
+BROKER_PRICE_TOLERANCE_PCT = 0.05
+
+_BROKER_SQL = """
+    WITH last_day AS (SELECT Source, MAX(Price_Date) AS d FROM Broker_Prices GROUP BY Source),
+    b AS (SELECT DISTINCT ON (bp.Securities_Id, bp.Source) bp.*
+          FROM Broker_Prices bp JOIN last_day l ON l.Source = bp.Source AND bp.Price_Date >= l.d - 10
+          ORDER BY bp.Securities_Id, bp.Source, bp.Price_Date DESC)
+    SELECT s.Securities_Id, s.Securities_Name, s.Ticker, b.Source, b.Price_Date, b.Price AS broker_price,
+           b.Currency AS broker_currency, b.Exchange AS broker_exchange, b.Symbol AS broker_symbol,
+           h.Close AS oikos_price, h.Source AS oikos_source, c.Currencies_ShortName AS currency,
+           s.Yahoo_Ticker, s.TV_Exchange, s.TV_Symbol
+    FROM b JOIN Securities s ON s.Securities_Id = b.Securities_Id
+    LEFT JOIN Historical_Prices h ON h.Securities_Id = b.Securities_Id AND h.Date = b.Price_Date
+    LEFT JOIN Currencies c ON c.Currencies_Id = s.Currencies_Id
+    WHERE s.Is_Active
+"""
+
+
+@router.get("/price-mismatches")
+def get_price_mismatches():
+    """Held securities whose Oikos close differs from the broker's own close of the same day (IB Flex Open Positions).
+    Usually the Yahoo ticker or TradingView symbol points at another exchange than the one the broker uses."""
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM Broker_Prices")
+            have = cur.fetchone()[0] > 0
+        df = pd.read_sql(_BROKER_SQL, conn) if have else pd.DataFrame()
+    rows, compared = [], 0
+    for r in df.to_dict("records"):
+        bp, op = float(r["broker_price"]), r["oikos_price"]
+        if op is None or (isinstance(op, float) and math.isnan(op)) or not float(op):
+            continue
+        if r["broker_currency"] and r["currency"] and r["broker_currency"] != r["currency"]:
+            continue    # the broker holds another currency line of it: not comparable
+        op = float(op)
+        ratio = bp / op
+        if 95 < ratio < 105:        # pence against pounds
+            bp /= 100
+        elif 0.0095 < ratio < 0.0105:
+            bp *= 100
+        compared += 1
+        diff = (op - bp) / bp * 100
+        if abs(diff) <= BROKER_PRICE_TOLERANCE_PCT:
+            continue
+        tv = f"{r['tv_exchange']}:{r['tv_symbol']}" if r["tv_exchange"] and r["tv_symbol"] else None
+        rows.append({"securities_id": int(r["securities_id"]), "securities_name": r["securities_name"], "ticker": r["ticker"],
+                     "source": r["source"], "price_date": str(r["price_date"]), "broker_price": round(bp, 6),
+                     "broker_exchange": r["broker_exchange"], "broker_symbol": r["broker_symbol"], "currency": r["currency"],
+                     "oikos_price": round(op, 6), "oikos_source": r["oikos_source"], "diff_pct": round(diff, 3),
+                     "yahoo_ticker": r["yahoo_ticker"] or None, "tv_symbol": tv})
+    rows.sort(key=lambda x: -abs(x["diff_pct"]))
+    return {"has_broker_prices": have, "compared": compared, "tolerance_pct": BROKER_PRICE_TOLERANCE_PCT, "rows": rows}
+
+
 @router.post("/refresh-prices")
 def refresh_prices():
     try:

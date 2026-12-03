@@ -578,6 +578,7 @@ def download_securities_info_from_yahoo(target_sec_id=None):
         yf_logger = logging.getLogger("yfinance")
         yf_logger.addHandler(crumb_watch)
         try:
+            conn.commit()   # end the read transaction: it must not hold locks on Securities during the downloads
             with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
                 for sec_id, sec_name, symbol in securities:
                     f = pool.submit(_fetch, sec_id, sec_name, symbol)
@@ -918,6 +919,7 @@ def download_dividend_history(target_sec_id=None):
 
         futures = {}
         results = []
+        conn.commit()   # end the read transaction: it must not hold locks on Securities during the downloads
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
             for sec_id, sec_name, symbol, price_scale in securities:
                 f = pool.submit(_fetch, sec_id, sec_name, symbol, float(price_scale or 1))
@@ -1046,6 +1048,7 @@ def download_stock_splits(target_sec_id=None):
         print(f"Downloading stock split history for {total} securities…")
 
         results = []
+        conn.commit()   # end the read transaction: it must not hold locks on Securities during the downloads
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
             futures = {pool.submit(_fetch, sid, sname, sym): sname for sid, sname, sym in securities}
             for f in as_completed(futures):
@@ -1234,6 +1237,7 @@ def download_fund_composition(target_sec_id=None):
         print(f"Downloading fund composition for {total} fund(s)…")
 
         results = []
+        conn.commit()   # end the read transaction: it must not hold locks on Securities during the downloads
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
             futures = {pool.submit(_fetch, sec_id, sec_name, symbol): sec_name
                        for sec_id, sec_name, symbol in funds}
@@ -1431,6 +1435,7 @@ def download_securities_fundamentals(target_sec_id=None):
         print(f"Downloading fundamentals for {total} stock(s)…")
 
         results = []
+        conn.commit()   # end the read transaction: it must not hold locks on Securities during the downloads
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
             futures = {pool.submit(_fetch, sec_id, sec_name, symbol): sec_name
                        for sec_id, sec_name, symbol in stocks}
@@ -1601,8 +1606,8 @@ def download_historical_prices_from_yahoo(tsperiod=None, target_sec_id=None, rep
     cur  = conn.cursor()
     custom_session = get_custom_session()
 
-    if not tsperiod:
-        tsperiod = "1m"
+    # Yahoo's periods are "1mo", "3mo" …; "1m" is a minute interval and returns nothing at all.
+    tsperiod = {"1m": "1mo", "3m": "3mo", "6m": "6mo"}.get(tsperiod or "1mo", tsperiod or "1mo")
 
     def _fetch(sec_id, sec_name, symbol, price_scale):
         """Fetch OHLCV history for one ticker; returns (sec_id, sec_name, symbol, rows, error).
@@ -1614,7 +1619,12 @@ def download_historical_prices_from_yahoo(tsperiod=None, target_sec_id=None, rep
         price, so it's left unscaled.
         """
         try:
-            hist = yf.Ticker(symbol, session=custom_session).history(period=tsperiod)
+            tk = yf.Ticker(symbol, session=custom_session)
+            hist = tk.history(period=tsperiod)
+            # "1d" is empty for a market that has not traded yet today (Korea at night, a fund before its NAV is out):
+            # that is not a failure, so look back a few days before calling it one.
+            if (hist is None or hist.empty) and tsperiod == "1d":
+                hist = tk.history(period="5d")
             if hist is None or hist.empty:
                 return sec_id, sec_name, symbol, [], None
             scale = float(price_scale) if price_scale else 1.0
@@ -2228,6 +2238,7 @@ def download_securities_info_from_tradingview(target_sec_id=None, overwrite=Fals
         sql += " ORDER BY Securities_Name"
         cur.execute(sql, params)
         rows = cur.fetchall()
+        conn.commit()   # end the read transaction: it must not hold locks on Securities during the downloads
 
         if not rows:
             print("No securities require TradingView info update.")

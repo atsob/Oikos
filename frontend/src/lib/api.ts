@@ -385,6 +385,14 @@ export const getPriceFeedProblems = () =>
 export const retryPriceFeed = (securities_id: number, source: string) =>
   api.post('/market-data/price-feed-problems/retry', { securities_id, source }).then(r => r.data as { ok: boolean; last_price_date: string | null })
 
+export type PriceMismatch = {
+  securities_id: number; securities_name: string; ticker: string; source: string; price_date: string
+  broker_price: number; broker_exchange: string | null; broker_symbol: string | null; currency: string | null
+  oikos_price: number; oikos_source: string | null; diff_pct: number; yahoo_ticker: string | null; tv_symbol: string | null
+}
+export const getPriceMismatches = () =>
+  api.get('/market-data/price-mismatches').then(r => r.data as { has_broker_prices: boolean; compared: number; tolerance_pct: number; rows: PriceMismatch[] })
+
 export const getPriceAnomalies = (thresholdPct = 100) =>
   api.get('/market-data/price-anomalies', { params: { threshold_pct: thresholdPct } }).then(r => r.data)
 

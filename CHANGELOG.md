@@ -2,6 +2,18 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-04
+
+### Added
+- **Market Data → Price Feeds: prices that differ from your broker.** Each Interactive Brokers Flex fetch now saves IB's own closing price of every stock and ETF position (the Flex query needs the Open Positions section). Price Feeds lists the securities whose Oikos price for that day differs by more than 0.05%, with both prices, IB's exchange and the symbols Oikos uses: usually a sign that the price comes from another exchange than IB's.
+
+### Fixed
+- **Yahoo price feeds no longer fail for markets that have not traded yet today.** The daily download asked only for today's price, which Korean shares at night or money-market funds before their price is out do not have yet; it now looks back a few days before counting a failure. The manual Yahoo download with its default period also works again.
+- **Long downloads no longer hold up saving a security.** Security info, dividends, splits, fund composition, fundamentals and TradingView info now finish reading the list of securities before they start downloading.
+
+### Changed
+- **The transfer arrows are coloured like the Amount:** red → for money sent to the other account, green ← for money received from it, in the Cash Register, the Investments cash list and the phone list.
+
 ## 2026-12-03
 
 ### Fixed

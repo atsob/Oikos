@@ -20,6 +20,7 @@ import { usePhone } from '@/lib/useMedia'
 import { useRole } from '@/lib/auth'
 import { MoreMenu, Fab } from '@/components/mobile'
 import { TxCards, type TxRow } from '@/components/TxCards'
+import { TransferCell } from '@/components/TransferCell'
 
 const PAGE_SIZE = 200
 const DEFAULT_TO_DATE = '2099-12-31'   // "no upper bound" — includes future-dated/scheduled transactions
@@ -108,7 +109,8 @@ const makeColDefs = (currency: string): ColDef[] => [
   { field: 'category', headerName: 'Category', flex: 1, minWidth: 140, cellRenderer: CategoryCell, cellRendererParams: { currency } },
   { field: 'target_account', headerName: 'Transfer', headerTooltip: '→ money sent to that account · ← money received from it', width: 130, sortable: false,
     tooltipValueGetter: (p: { value?: string; data?: { amount?: number } }) => transferTooltip(p.value, p.data?.amount),
-    valueFormatter: (p: { value?: string; data?: { external_transfer?: boolean; amount?: number } }) => { const t = transferLabel(p.value, p.data?.amount); return p.data?.external_transfer && t ? `🔒 ${t}` : t } },
+    valueFormatter: (p: { value?: string; data?: { external_transfer?: boolean; amount?: number } }) => { const t = transferLabel(p.value, p.data?.amount); return p.data?.external_transfer && t ? `🔒 ${t}` : t },
+    cellRenderer: TransferCell },
   { field: 'memo', headerName: 'Memo', width: 140, sortable: false },
   { field: 'amount', headerName: 'Amount', width: 120, cellRenderer: AmountCell, cellRendererParams: { currency }, type: 'numericColumn' },
   { field: 'running_balance', headerName: 'Balance', width: 120, cellRenderer: BalanceCell, cellRendererParams: { currency }, type: 'numericColumn', sortable: false },

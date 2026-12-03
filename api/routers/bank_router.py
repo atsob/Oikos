@@ -1,6 +1,7 @@
 """Bank Import & Reconciliation API endpoints."""
 from __future__ import annotations
 
+import logging
 import io
 import math
 import pandas as pd
@@ -538,19 +539,28 @@ def ib_flex_fetch(data: dict):
     date_key = f"ib_flex_cache_date_{query_id}"
     xml_key = f"ib_flex_cache_xml_{query_id}"
 
+    def _reference_prices(xml: str) -> int | None:
+        """IB's closing prices for Market Data → Price Feeds; never fails the fetch."""
+        try:
+            from data.ib_flex_connector import save_reference_prices
+            return save_reference_prices(xml)
+        except Exception as e:
+            logging.warning(f"IB reference prices not saved: {e}")
+            return None
+
     if not force_refresh and get_app_setting(date_key) == today_str:
         cached_xml = get_app_setting(xml_key)
         if cached_xml:
-            return {"xml": cached_xml, "cached": True}
+            return {"xml": cached_xml, "cached": True, "reference_prices": _reference_prices(cached_xml)}
 
     try:
         from data.ib_flex_connector import fetch_flex_xml
         xml = fetch_flex_xml(token, query_id)
         save_app_setting(date_key, today_str)
         save_app_setting(xml_key, xml)
-        return {"xml": xml, "cached": False}
     except Exception as e:
         raise HTTPException(500, str(e))
+    return {"xml": xml, "cached": False, "reference_prices": _reference_prices(xml)}
 
 
 @router.post("/ib-flex-parse")

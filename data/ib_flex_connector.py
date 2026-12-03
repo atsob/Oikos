@@ -710,6 +710,64 @@ def parse_flex_xml(xml_text: str) -> tuple[list, list, dict]:
     return all_inv, all_tx, meta
 
 
+def parse_open_positions(xml_text: str) -> list[dict]:
+    """IB's closing (mark) price of each position in the Flex "Open Positions" section, one per security and day.
+    Empty when the Flex query has no Open Positions section. Options, bonds (priced in % of face), FX and cash are left out."""
+    root = ET.fromstring(xml_text)
+    out: dict = {}
+    for el in root.iter("OpenPosition"):
+        if _s(el, "levelOfDetail").upper() == "LOT":
+            continue
+        if _s(el, "assetCategory").upper() not in ("STK", "FUND", "ETF", ""):
+            continue
+        price = _f(el, "markPrice", 0.0)
+        day = _parse_ib_date(_s(el, "reportDate"))
+        if price <= 0 or not day:
+            continue
+        rec = {"symbol": _s(el, "symbol"), "isin": _s(el, "isin"), "name": _s(el, "description"),
+               "exchange": _s(el, "listingExchange"), "currency": _s(el, "currency"), "price": price, "date": day}
+        out[(rec["isin"] or rec["symbol"], day)] = rec
+    return list(out.values())
+
+
+def save_reference_prices(xml_text: str) -> int:
+    """Store IB's closing prices from the Flex XML in Broker_Prices, matched to securities by the saved
+    Interactive Brokers mapping, then ISIN. Returns how many were stored; unmatched positions are skipped."""
+    recs = parse_open_positions(xml_text)
+    if not recs:
+        return 0
+    from database.connection import get_connection as _get_conn
+    from database.queries import get_security_mappings as _get_map
+    mappings = _get_map("Interactive Brokers")
+    conn = _get_conn()
+    saved = 0
+    try:
+        cur = conn.cursor()
+        for r in recs:
+            sec_id = mappings.get(r["isin"]) or mappings.get(r["name"])
+            if not sec_id and r["isin"]:
+                cur.execute("SELECT Securities_Id FROM Securities WHERE ISIN = %s ORDER BY Is_Active DESC LIMIT 1", (r["isin"],))
+                row = cur.fetchone()
+                sec_id = row[0] if row else None
+            if not sec_id:
+                continue
+            cur.execute("""
+                INSERT INTO Broker_Prices (Securities_Id, Source, Price_Date, Price, Currency, Exchange, Symbol)
+                VALUES (%s, 'ib', %s, %s, %s, %s, %s)
+                ON CONFLICT (Securities_Id, Source, Price_Date) DO UPDATE
+                SET Price = EXCLUDED.Price, Currency = EXCLUDED.Currency, Exchange = EXCLUDED.Exchange,
+                    Symbol = EXCLUDED.Symbol, Saved_At = NOW()""",
+                (int(sec_id), r["date"], r["price"], r["currency"] or None, r["exchange"] or None, r["symbol"] or None))
+            saved += 1
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return saved
+
+
 # ---------------------------------------------------------------------------
 # Preview helpers (return DataFrames for the UI review table)
 # ---------------------------------------------------------------------------
