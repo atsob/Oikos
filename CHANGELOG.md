@@ -4,6 +4,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ## 2026-12-03
 
+### Fixed
+- **Cash Register and Investments: the transfer column now shows the direction.** It was headed "Transfer To" even on the leg that received the money. It is now "Transfer", with **→ Account** for money sent to that account and **← Account** for money received from it; hovering the cell says it in words. The phone list shows the same arrows.
+
 ### Changed
 - **Importers shows each provider's logo on its tab** instead of an emoji: under Brokerage, Interactive Brokers, Revolut Trading, Saxo Bank, Coinbase, Crypto.com, Capital.com and FXPro; under Bank, Enable Banking, Revolut Personal and Revolut Savings.
 

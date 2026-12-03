@@ -1,6 +1,6 @@
 import { Spinner, Button } from '@/components/ui'
 import { MobileCard } from '@/components/mobile'
-import { fmtCur, fmtDate, fmtQty } from '@/lib/utils'
+import { fmtCur, fmtDate, fmtQty, transferLabel } from '@/lib/utils'
 
 export type TxRow = Record<string, unknown>
 
@@ -21,7 +21,7 @@ export function TxCards({ rows, currency, loading, hasMore, loadingMore, onMore,
         lastDay = d
         const amount = Number(r.amount ?? 0)
         const splits = Number(r.split_count ?? 0) > 1
-        const title = String(r.payee || r.description || (r.target_account ? `→ ${String(r.target_account)}` : '—'))
+        const title = String(r.payee || r.description || (r.target_account ? transferLabel(r.target_account, amount) : '—'))
         const sub = [splits ? 'Split' : r.category, r.payee && r.description ? r.description : null].filter(Boolean).map(String).join(' · ')
         const state = r.is_draft ? 'Draft' : (!r.cleared && !r.reconciled) ? 'Pending' : r.reconciled ? 'Reconciled' : null
         return (
@@ -29,7 +29,7 @@ export function TxCards({ rows, currency, loading, hasMore, loadingMore, onMore,
             {header}
             <MobileCard
               title={title} subtitle={sub || undefined}
-              meta={<>{r.target_account && r.payee ? <span>→ {String(r.target_account)}</span> : null}{state && <span className={state === 'Pending' ? 'text-amber-600' : state === 'Draft' ? 'text-slate-500' : 'text-blue-600'}>{state}</span>}</>}
+              meta={<>{r.target_account && r.payee ? <span>{transferLabel(r.target_account, amount)}</span> : null}{state && <span className={state === 'Pending' ? 'text-amber-600' : state === 'Draft' ? 'text-slate-500' : 'text-blue-600'}>{state}</span>}</>}
               amount={<span className={amount < 0 ? 'text-red-600' : 'text-green-700'}>{fmtCur(amount, currency)}</span>}
               amountSub={r.running_balance != null ? fmtCur(Number(r.running_balance), currency) : undefined}
               accent={amount < 0 ? 'red' : 'green'}

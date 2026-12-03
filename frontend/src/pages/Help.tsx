@@ -432,10 +432,14 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           saving an empty memo.
         </Note>
         <Note>
+          The <b>Transfer</b> column shows the other account of a transfer with its direction: <b>→ Account</b> when
+          money left this account for it, <b>← Account</b> when money arrived from it. Hover the cell to read it in words.
+        </Note>
+        <Note>
           Select multiple rows with the checkbox column to batch-apply <b>Mark Cleared</b>, <b>Mark Uncleared</b> (which also
           removes Reconciled; a transfer's other leg keeps its own flags), <b>Move to Account…</b> or{' '}
           <b>Delete Selected</b> instead of doing each one individually — including <b>Transfers</b>: deleting
-          either leg of a transfer removes both, and moving one leg keeps the other leg's "Transfer To" pointing
+          either leg of a transfer removes both, and moving one leg keeps the other leg's "Transfer" account pointing
           at the right account (only the leg you selected actually moves accounts). A row that's the cash side
           of an investment transaction is skipped when deleting (with a reason shown) rather than removed —
           delete it from Investments → Transactions instead, since removing it here would orphan the investment

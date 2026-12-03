@@ -15,7 +15,7 @@ import {
 import SaxoMargin from '@/components/SaxoMargin'
 import { PageHeader, Input, Button, Spinner, Card, ColHeader, useSortTablePersisted, SyncBalancesButton, ColumnsMenu, CopyToExcelButton, AccountOptions, BatchAccountPicker, AG_GRID_COLUMN_TYPES } from '@/components/ui'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
-import { fmtEur, fmtCur, fmtDate, fmtNum, fmtQty, todayLocal, toLocalISODate } from '@/lib/utils'
+import { fmtEur, fmtCur, fmtDate, fmtNum, fmtQty, todayLocal, toLocalISODate, transferLabel, transferTooltip } from '@/lib/utils'
 import { Plus, Save, RefreshCw, ArrowLeftRight, ArrowLeft, Search, X, Upload } from 'lucide-react'
 import { InvTransferModal } from '@/components/InvTransferModal'
 import { InvTransactionModal, emptyInvForm, ACTIONS, createInvestment, updateInvestment, deleteInvestment } from '@/components/InvTransactionModal'
@@ -106,7 +106,9 @@ const makeCashCols = (currency: string): ColDef[] => [
   { field: 'payee', headerName: 'Payee', flex: 1, minWidth: 140 },
   { field: 'description', headerName: 'Description', flex: 2, minWidth: 180 },
   { field: 'category', headerName: 'Category', flex: 1, minWidth: 140 },
-  { field: 'target_account', headerName: 'Transfer To', width: 130 },
+  { field: 'target_account', headerName: 'Transfer', headerTooltip: '→ money sent to that account · ← money received from it', width: 130,
+    tooltipValueGetter: (p: { value?: string; data?: { amount?: number } }) => transferTooltip(p.value, p.data?.amount),
+    valueFormatter: (p: { value?: string; data?: { amount?: number } }) => transferLabel(p.value, p.data?.amount) },
   { field: 'memo', headerName: 'Memo', width: 140 },
   { field: 'amount', headerName: 'Amount', width: 120, cellRenderer: CashAmountCell, cellRendererParams: { currency }, type: 'numericColumn', filter: 'agNumberColumnFilter' },
   { field: 'running_balance', headerName: 'Balance', width: 120, cellRenderer: CashBalanceCell, cellRendererParams: { currency }, type: 'numericColumn', filter: 'agNumberColumnFilter' },

@@ -11,7 +11,7 @@ import {
   syncBalances, batchDeleteTransactions, batchMoveTransactions, batchSetCleared,
 } from '@/lib/api'
 import { PageHeader, Select, Input, Button, Spinner, Card, useEscapeKey, SyncBalancesButton, ColumnsMenu, CopyToExcelButton, AccountOptions, BatchAccountPicker } from '@/components/ui'
-import { fmtCur, fmtDate, toLocalISODate } from '@/lib/utils'
+import { fmtCur, fmtDate, toLocalISODate, transferLabel, transferTooltip } from '@/lib/utils'
 import { useBankBalances, bankBalanceLine } from '@/lib/bankBalance'
 import { Plus, Search, X, CheckCheck, ArrowLeft, Upload } from 'lucide-react'
 import { TxModal, useTxModal, today } from '@/components/TxModal'
@@ -106,8 +106,9 @@ const makeColDefs = (currency: string): ColDef[] => [
   { field: 'description', headerName: 'Description', flex: 2, minWidth: 180, maxWidth: 400, tooltipField: 'description',
     valueFormatter: (p: { value?: string; data?: { managed?: boolean } }) => p.data?.managed ? `🔒 ${p.value ?? ''}` : (p.value ?? '') },
   { field: 'category', headerName: 'Category', flex: 1, minWidth: 140, cellRenderer: CategoryCell, cellRendererParams: { currency } },
-  { field: 'target_account', headerName: 'Transfer To', width: 130, sortable: false,
-    valueFormatter: (p: { value?: string; data?: { external_transfer?: boolean } }) => p.data?.external_transfer ? `🔒 ${p.value ?? ''}` : (p.value ?? '') },
+  { field: 'target_account', headerName: 'Transfer', headerTooltip: '→ money sent to that account · ← money received from it', width: 130, sortable: false,
+    tooltipValueGetter: (p: { value?: string; data?: { amount?: number } }) => transferTooltip(p.value, p.data?.amount),
+    valueFormatter: (p: { value?: string; data?: { external_transfer?: boolean; amount?: number } }) => { const t = transferLabel(p.value, p.data?.amount); return p.data?.external_transfer && t ? `🔒 ${t}` : t } },
   { field: 'memo', headerName: 'Memo', width: 140, sortable: false },
   { field: 'amount', headerName: 'Amount', width: 120, cellRenderer: AmountCell, cellRendererParams: { currency }, type: 'numericColumn' },
   { field: 'running_balance', headerName: 'Balance', width: 120, cellRenderer: BalanceCell, cellRendererParams: { currency }, type: 'numericColumn', sortable: false },

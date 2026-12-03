@@ -102,3 +102,14 @@ export function plotAxis(isDark: boolean, overrides: Record<string, unknown> = {
   if (!isDark) return overrides
   return { gridcolor: DARK_GRID, linecolor: DARK_GRID, zerolinecolor: DARK_GRID, color: DARK_TICK, ...overrides }
 }
+
+// The other account of a transfer, with its direction: money leaving this account goes "→ to" it, money arriving
+// came "← from" it. One column serves both legs, so the arrow is what tells them apart.
+export function transferLabel(account: unknown, amount: unknown): string {
+  if (account == null || account === '') return ''
+  return `${Number(amount ?? 0) > 0 ? '←' : '→'} ${String(account)}`
+}
+export function transferTooltip(account: unknown, amount: unknown): string | undefined {
+  if (account == null || account === '') return undefined
+  return `${Number(amount ?? 0) > 0 ? 'Transfer from' : 'Transfer to'} ${String(account)}`
+}
