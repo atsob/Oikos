@@ -56,7 +56,7 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
     mutationFn: ({ key, dismissed }: { key: string; dismissed: boolean }) => dismissSubscription(key, dismissed),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['subscriptions'] }),
   })
-  const setKind = useMutation({
+  const saveKind = useMutation({
     mutationFn: ({ key, kind }: { key: string; kind: 'subscription' | 'bill' | null }) => setSubscriptionKind(key, kind),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['subscriptions'] }),
   })
@@ -191,9 +191,9 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{money(s.yearly, s.currency)}</td>
                       <td className="px-2 py-1.5">
-                        <select className="text-xs border border-slate-200 rounded px-1 py-0.5 bg-transparent" disabled={setKind.isPending}
+                        <select className="text-xs border border-slate-200 rounded px-1 py-0.5 bg-transparent" disabled={saveKind.isPending}
                           value={s.kind_set ? s.kind : 'auto'} title={s.kind_set ? 'Set by you' : `Oikos's choice: ${s.kind === 'bill' ? 'regular bill' : 'subscription'}`}
-                          onChange={e => setKind.mutate({ key: s.key, kind: e.target.value === 'auto' ? null : e.target.value as 'subscription' | 'bill' })}>
+                          onChange={e => saveKind.mutate({ key: s.key, kind: e.target.value === 'auto' ? null : e.target.value as 'subscription' | 'bill' })}>
                           <option value="auto">Auto ({s.kind_set ? '…' : s.kind === 'bill' ? 'bill' : 'subscription'})</option>
                           <option value="subscription">Subscription</option>
                           <option value="bill">Regular bill</option>
