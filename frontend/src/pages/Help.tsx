@@ -559,8 +559,12 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         </P>
         <Note>
           <b>Subscriptions</b> (third tab) finds the payments that come back on a steady rhythm — weekly to yearly — from the same payee
-          and account in the last two years, whether or not a template exists. A <b>subscription</b> charges the same amount each time; a{' '}
-          <b>regular bill</b> (marked <i>varies</i>) changes. The top shows how many are active, what they cost per month and per year in EUR,
+          and account in the last two years, whether or not a template exists. A <b>subscription</b> keeps one price for many charges and
+          changes it only now and then (a price rise, another plan); a <b>regular bill</b> (marked <i>varies</i>) changes most times. Charges within
+          5% of the one before count as the same price, so a subscription billed in another currency stays a subscription. A purchase or tax paid in{' '}
+          <b>instalments</b> — its descriptions end in a counter that rises each month, such as "(3/8)" or "- 07/10" — is a regular bill with an
+          end: the row shows how many are paid and left and the date of the last one, and once the last is paid it counts as ended. Where Oikos gets it
+          wrong, set the <b>Type</b> column yourself; <i>Auto</i> goes back to Oikos's choice. The top shows how many are active, what they cost per month and per year in EUR,
           the quarterly to yearly ones that renew in the next 30 days and the ones whose latest charge went up; the ring splits the monthly cost
           by category. Each row shows the next expected payment (with <i>renews in N days</i> for the yearly ones), the latest amount and what it
           was before a price change. <b>+ Template</b> makes a recurring template from the latest charge, with the rhythm and next date found,

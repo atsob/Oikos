@@ -2,6 +2,7 @@
 from fastapi import APIRouter, HTTPException
 from typing import Optional
 import math
+import re
 import pandas as pd
 from database.connection import get_db, get_connection
 from api.routers.register import _refresh_balance
@@ -607,6 +608,30 @@ def _sub_dismissed() -> set:
         return set()
 
 
+_SUB_KIND_KEY = "subscriptions_kind"   # {key: "subscription" | "bill"} set by hand on the Subscriptions tab
+
+
+def _sub_kinds() -> dict:
+    import json
+    from database.queries import get_app_setting
+    try:
+        return dict(json.loads(get_app_setting(_SUB_KIND_KEY) or "{}"))
+    except Exception:
+        return {}
+
+
+_INSTALMENT_RE = re.compile(r"(?<![\d/])(\d{1,2})\s*/\s*(\d{1,2})\s*\)?\s*$")
+
+
+def _instalment(desc):
+    """(part, parts) from a description ending in an instalment counter such as "(3/8)" or "- 07/10", else None."""
+    m = _INSTALMENT_RE.search((desc or "").strip())
+    if not m:
+        return None
+    k, n = int(m.group(1)), int(m.group(2))
+    return (k, n) if 1 <= k <= n and n >= 2 else None
+
+
 def _sub_period(gaps: list):
     """The period most gaps fall in, if at least 75% of them (and all but one when there are few) do."""
     best = None
@@ -665,17 +690,18 @@ def find_subscriptions(months: int = 25) -> list:
         key = f"{acc_id}:{payee_id}" if payee_id else f"{acc_id}:d:{label.lower()[:40]}"
         g = groups.setdefault(key, {"key": key, "accounts_id": acc_id, "account": acc, "payees_id": payee_id,
                                     "name": label, "currency": ccy, "fx": fx, "tx": []})
-        g["tx"].append((tx_id, d, -amt, category))
+        g["tx"].append((tx_id, d, -amt, category, desc))
 
     today = _dt.date.today()
     dismissed = _sub_dismissed()
+    kinds = _sub_kinds()
     out = []
     for g in groups.values():
         tx = g["tx"]
         # Several charges on one day (a refund and re-charge, two items) count once, at their total.
         by_day: dict = {}
-        for tx_id, d, amt, category in tx:
-            e = by_day.setdefault(d, [tx_id, d, 0.0, category])
+        for tx_id, d, amt, category, desc in tx:
+            e = by_day.setdefault(d, [tx_id, d, 0.0, category, desc])
             e[2] += amt
         tx = sorted(by_day.values(), key=lambda e: e[1])
         if len(tx) < 2:
@@ -703,14 +729,26 @@ def find_subscriptions(months: int = 25) -> list:
         # Two charges a year or half-year apart are only a pattern when they are (nearly) the same amount.
         if len(run) == 2 and abs(amounts[1] - amounts[0]) > max(0.01, amounts[0] * 0.05):
             continue
-        spread = (max(amounts[-6:]) - min(amounts[-6:])) / median
-        last_id, last_date, last_amt, _ = run[-1]
+        # A subscription keeps one price for many charges and changes it now and then (a price rise, another plan);
+        # a bill's amount moves most of the time. Charges within 5% of the one before count as the same price,
+        # which also absorbs the exchange-rate wobble of a subscription billed in another currency.
+        changes = sum(1 for i in range(1, len(amounts)) if abs(amounts[i] - amounts[i - 1]) > max(0.01, amounts[i - 1] * 0.05))
+        fixed = changes <= max(1, len(amounts) // 4)
+        last_id, last_date, last_amt = run[-1][0], run[-1][1], run[-1][2]
+        # An instalment plan (a purchase or a tax paid in parts) ends its description with a counter that rises
+        # charge by charge — "(3/8)", "- 07/10" — and stops at its last part: a regular bill with an end, not a subscription.
+        counters = [_instalment(e[4]) for e in run[-3:]]
+        plan = None
+        if counters[-1] and all(c for c in counters) and all(counters[i][0] > counters[i - 1][0] for i in range(1, len(counters))):
+            k, n = counters[-1]
+            plan = {"paid": k, "of": n, "left": n - k,
+                    "ends": str(last_date + _dt.timedelta(days=round(pdays * (n - k))))}
         next_date = last_date + _dt.timedelta(days=round(pdays))
         overdue_days = (today - next_date).days
-        active = overdue_days <= max(10, min(pdays * 0.5, 45))
+        active = overdue_days <= max(10, min(pdays * 0.5, 45)) and not (plan and plan["left"] <= 0)   # a plan fully paid has ended
         prev_amt = run[-2][2]
         price_change = None
-        if spread <= 0.35 and abs(last_amt - prev_amt) > max(0.01, prev_amt * 0.01):
+        if fixed and abs(last_amt - prev_amt) > max(0.01, prev_amt * 0.03):
             price_change = {"from": round(prev_amt, 2), "to": round(last_amt, 2), "date": str(last_date)}
         cats = [e[3] for e in run if e[3]]
         monthly = last_amt * 30.44 / pdays
@@ -719,13 +757,14 @@ def find_subscriptions(months: int = 25) -> list:
             "key": g["key"], "name": g["name"], "account": g["account"], "accounts_id": g["accounts_id"],
             "payees_id": g["payees_id"], "category": max(set(cats), key=cats.count) if cats else None,
             "periodicity": pname, "currency": g["currency"],
-            "amount": round(last_amt, 2), "amount_varies": spread > 0.1,
+            "amount": round(last_amt, 2), "amount_varies": not fixed,
             "monthly": round(monthly, 2), "yearly": round(monthly * 12, 2),
             "monthly_eur": round(monthly * g["fx"], 2), "yearly_eur": round(monthly * 12 * g["fx"], 2),
             "charges": len(run), "first_date": str(run[0][1]), "last_date": str(last_date),
             "last_transaction_id": last_id, "next_date": str(next_date),
             "days_to_next": (next_date - today).days, "active": active,
-            "kind": "subscription" if spread <= 0.1 else "bill",
+            "kind": kinds.get(g["key"]) or ("subscription" if fixed and not plan else "bill"), "kind_set": g["key"] in kinds,
+            "instalments": plan,
             "price_change": price_change, "template": tpl, "dismissed": g["key"] in dismissed,
         })
     out.sort(key=lambda r: (not r["active"], -r["yearly_eur"]))
@@ -748,6 +787,23 @@ def dismiss_subscription(data: dict):
     keys = _sub_dismissed()
     (keys.add if data.get("dismissed", True) else keys.discard)(key)
     save_app_setting(_SUB_DISMISSED_KEY, json.dumps(sorted(keys)))
+    return {"ok": True}
+
+
+@router.post("/subscriptions/kind")
+def set_subscription_kind(data: dict):
+    """Call a found payment a subscription or a regular bill by hand (kind = subscription | bill), or kind = null to let Oikos decide again."""
+    import json
+    from database.queries import save_app_setting
+    key, kind = str(data.get("key") or ""), data.get("kind")
+    if not key or kind not in ("subscription", "bill", None):
+        raise HTTPException(400, "key and kind (subscription, bill or null) are required")
+    kinds = _sub_kinds()
+    if kind is None:
+        kinds.pop(key, None)
+    else:
+        kinds[key] = kind
+    save_app_setting(_SUB_KIND_KEY, json.dumps(kinds, sort_keys=True))
     return {"ok": True}
 
 

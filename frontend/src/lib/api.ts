@@ -668,7 +668,8 @@ export type Subscription = {
   periodicity: string; currency: string; amount: number; amount_varies: boolean
   monthly: number; yearly: number; monthly_eur: number; yearly_eur: number
   charges: number; first_date: string; last_date: string; last_transaction_id: number
-  next_date: string; days_to_next: number; active: boolean; kind: 'subscription' | 'bill'
+  next_date: string; days_to_next: number; active: boolean; kind: 'subscription' | 'bill'; kind_set: boolean
+  instalments: { paid: number; of: number; left: number; ends: string } | null
   price_change: { from: number; to: number; date: string } | null
   template: { id: number; name: string; periodicity: string; next_date: string } | null
   dismissed: boolean
@@ -679,6 +680,9 @@ export const getSubscriptions = () =>
 
 export const dismissSubscription = (key: string, dismissed: boolean) =>
   api.post('/recurring/subscriptions/dismiss', { key, dismissed }).then(r => r.data)
+
+export const setSubscriptionKind = (key: string, kind: 'subscription' | 'bill' | null) =>
+  api.post('/recurring/subscriptions/kind', { key, kind }).then(r => r.data)
 
 export const createTemplateFromSubscription = (s: Subscription) =>
   api.post('/recurring/subscriptions/template', {

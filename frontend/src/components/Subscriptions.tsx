@@ -5,7 +5,7 @@ import { Badge, Button, Card, CardBody, Input, Spinner, Tooltip } from '@/compon
 import { useTheme } from '@/lib/theme'
 import { usePersist } from '@/lib/hooks'
 import { fmtDate, fmtEur, fmtNum, plotLayout } from '@/lib/utils'
-import { createTemplateFromSubscription, dismissSubscription, getSubscriptions, type Subscription } from '@/lib/api'
+import { createTemplateFromSubscription, dismissSubscription, getSubscriptions, setSubscriptionKind, type Subscription } from '@/lib/api'
 import { Check, EyeOff, Eye, Plus, Search, TrendingUp, TrendingDown } from 'lucide-react'
 
 // Subscriptions and regular bills found in the spending history (server side: find_subscriptions in api/routers/recurring.py).
@@ -29,7 +29,8 @@ function Kpi({ label, value, sub, tip, color }: { label: string; value: string; 
 function NextCell({ s }: { s: Subscription }) {
   const d = s.days_to_next
   let note: React.ReactNode = null
-  if (!s.active) note = <span className="text-slate-400">stopped? last {fmtDate(s.last_date)}</span>
+  if (s.instalments && s.instalments.left <= 0) note = <span className="text-slate-400">all {s.instalments.of} instalments paid</span>
+  else if (!s.active) note = <span className="text-slate-400">stopped? last {fmtDate(s.last_date)}</span>
   else if (d < 0) note = <span className="text-amber-600">expected {-d} day{d === -1 ? '' : 's'} ago</span>
   else if (LONG.has(s.periodicity) && d <= 30) note = <span className="text-amber-600 font-medium">renews in {d} day{d === 1 ? '' : 's'}</span>
   else if (d <= 7) note = <span className="text-slate-500">in {d} day{d === 1 ? '' : 's'}</span>
@@ -53,6 +54,10 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
 
   const dismiss = useMutation({
     mutationFn: ({ key, dismissed }: { key: string; dismissed: boolean }) => dismissSubscription(key, dismissed),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['subscriptions'] }),
+  })
+  const setKind = useMutation({
+    mutationFn: ({ key, kind }: { key: string; kind: 'subscription' | 'bill' | null }) => setSubscriptionKind(key, kind),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['subscriptions'] }),
   })
   const makeTemplate = useMutation({
@@ -96,7 +101,8 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
     <div className="space-y-4">
       <p className="text-sm text-slate-500">
         Payments that come back on a steady rhythm — weekly to yearly — from the same payee and account, found in the last two years of your registers.
-        A <b>subscription</b> charges the same amount each time; a <b>regular bill</b> varies. Transfers, card instalments and investment cash are left out.
+        A <b>subscription</b> keeps one price, changed now and then; a <b>regular bill</b>'s amount changes most times, and a purchase or tax paid in instalments (a description ending in "3/10") is a regular bill that ends —
+        set the Type yourself where Oikos gets it wrong. Transfers, card instalments and investment cash are left out.
         Create a template to have the next one drafted for you, or hide anything that isn't really recurring.
       </p>
 
@@ -155,6 +161,7 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
                   <th className="text-left px-2 py-2">Account</th>
                   <th className="text-right px-2 py-2">Amount</th>
                   <th className="text-right px-2 py-2"><Tooltip text="What it costs over a year at the latest amount, in its own currency.">Per year</Tooltip></th>
+                  <th className="text-left px-2 py-2"><Tooltip text="Subscription: a fixed price that changes now and then. Regular bill: an amount that changes most times. Oikos decides from the charges; pick one to decide yourself (Auto goes back to Oikos's choice).">Type</Tooltip></th>
                   <th className="text-left px-2 py-2">Template</th>
                   <th className="px-2 py-2" />
                 </tr></thead>
@@ -163,9 +170,11 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
                     <tr key={s.key} className={`border-t border-slate-100 ${!s.active || s.dismissed ? 'opacity-60' : ''}`}>
                       <td className="px-2 py-1.5">
                         <div className="font-medium flex items-center gap-1.5">{s.name}
-                          {s.kind === 'bill' && <Badge label="varies" />}
+                          {s.instalments ? <Badge label={`instalment ${s.instalments.paid} of ${s.instalments.of}`} />
+                            : s.amount_varies && <Badge label="varies" />}
                         </div>
-                        <div className="text-xs text-slate-400">{s.category ?? 'Uncategorized'} · {s.charges} charges since {fmtDate(s.first_date)}</div>
+                        <div className="text-xs text-slate-400">{s.category ?? 'Uncategorized'} · {s.charges} charges since {fmtDate(s.first_date)}
+                          {s.instalments && s.instalments.left > 0 && <> · {s.instalments.left} left, last on {fmtDate(s.instalments.ends)}</>}</div>
                       </td>
                       <td className="px-2 py-1.5"><NextCell s={s} /></td>
                       <td className="px-2 py-1.5 text-slate-600">{s.account}</td>
@@ -181,6 +190,15 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
                         )}
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{money(s.yearly, s.currency)}</td>
+                      <td className="px-2 py-1.5">
+                        <select className="text-xs border border-slate-200 rounded px-1 py-0.5 bg-transparent" disabled={setKind.isPending}
+                          value={s.kind_set ? s.kind : 'auto'} title={s.kind_set ? 'Set by you' : `Oikos's choice: ${s.kind === 'bill' ? 'regular bill' : 'subscription'}`}
+                          onChange={e => setKind.mutate({ key: s.key, kind: e.target.value === 'auto' ? null : e.target.value as 'subscription' | 'bill' })}>
+                          <option value="auto">Auto ({s.kind_set ? '…' : s.kind === 'bill' ? 'bill' : 'subscription'})</option>
+                          <option value="subscription">Subscription</option>
+                          <option value="bill">Regular bill</option>
+                        </select>
+                      </td>
                       <td className="px-2 py-1.5">
                         {s.template ? (
                           <button className="text-xs text-green-700 flex items-center gap-1 hover:underline" onClick={() => onOpenTemplate?.(s.template!.id)}
@@ -202,7 +220,7 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
                       </td>
                     </tr>
                   ))}
-                  {!rows.length && <tr><td colSpan={7} className="text-center text-slate-400 py-10 text-sm">No recurring payments match.</td></tr>}
+                  {!rows.length && <tr><td colSpan={8} className="text-center text-slate-400 py-10 text-sm">No recurring payments match.</td></tr>}
                 </tbody>
               </table>
             </div>
