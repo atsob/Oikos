@@ -26,3 +26,5 @@ exchange_calendars>=4.13.0
 xlrd>=2.0.1
 mcp[cli]>=1.0.0
 openpyxl>=3.1
+# opentelemetry-api 1.46.0 broke get_logger() for FastAPI's built-in telemetry (every request failed with a TypeError); 1.46.1 fixed it
+opentelemetry-api!=1.46.0
