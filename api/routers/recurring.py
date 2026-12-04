@@ -580,3 +580,190 @@ def delete_draft(tx_id: int):
         raise HTTPException(500, str(e))
     finally:
         conn.close()
+
+
+# ── Subscription finder ───────────────────────────────────────────────────────
+# Looks through two years of spending for payees charged on a steady rhythm (weekly … yearly) from the
+# same account, so subscriptions and regular bills show up without a template having to exist first.
+
+_SUB_PERIODS = [  # (periodicity as Recurring_Templates names it, nominal days, accepted gap range)
+    ("Weekly", 7, (5, 9)),
+    ("Bi-Weekly", 14, (12, 17)),
+    ("Monthly", 30.44, (25, 36)),
+    ("Bi-Monthly", 60.87, (54, 68)),
+    ("Quarterly", 91.31, (80, 102)),
+    ("Semi-Annual", 182.62, (165, 200)),
+    ("Annual", 365.25, (335, 395)),
+]
+_SUB_DISMISSED_KEY = "subscriptions_dismissed"
+
+
+def _sub_dismissed() -> set:
+    import json
+    from database.queries import get_app_setting
+    try:
+        return set(json.loads(get_app_setting(_SUB_DISMISSED_KEY) or "[]"))
+    except Exception:
+        return set()
+
+
+def _sub_period(gaps: list):
+    """The period most gaps fall in, if at least 75% of them (and all but one when there are few) do."""
+    best = None
+    for name, days, (lo, hi) in _SUB_PERIODS:
+        hits = sum(1 for g in gaps if lo <= g <= hi)
+        if hits and hits >= max(1, len(gaps) - 1) and hits / len(gaps) >= 0.75 and (best is None or hits > best[2]):
+            best = (name, days, hits)
+    return best
+
+
+def find_subscriptions(months: int = 25) -> list:
+    """Recurring outgoing payments found in the history, newest pattern per payee and account."""
+    import datetime as _dt
+    import statistics
+    from api.access import scope_sql
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute(f"""
+            WITH fx AS (SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate
+                        FROM Historical_FX ORDER BY Currencies_Id_1, Date DESC),
+            cat AS (SELECT DISTINCT ON (s.Transactions_Id) s.Transactions_Id,
+                           CASE WHEN pc.Categories_Name IS NULL THEN c.Categories_Name
+                                ELSE pc.Categories_Name || ':' || c.Categories_Name END AS category
+                    FROM Splits s JOIN Categories c ON c.Categories_Id = s.Categories_Id
+                    LEFT JOIN Categories pc ON pc.Categories_Id = c.Categories_Id_Parent
+                    ORDER BY s.Transactions_Id, ABS(s.Amount) DESC)
+            SELECT t.Transactions_Id, t.Date, t.Accounts_Id, a.Accounts_Name, t.Payees_Id, p.Payees_Name,
+                   t.Description, t.Total_Amount::float, cu.Currencies_ShortName, COALESCE(fx.FX_Rate, 1)::float,
+                   cat.category
+            FROM Transactions t
+            JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
+            JOIN Currencies cu ON cu.Currencies_Id = a.Currencies_Id
+            LEFT JOIN fx ON fx.Currencies_Id_1 = a.Currencies_Id
+            LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
+            LEFT JOIN cat ON cat.Transactions_Id = t.Transactions_Id
+            WHERE t.Is_Draft = FALSE AND t.Transfers_Id IS NULL AND t.Accounts_Id_Target IS NULL
+              AND t.Total_Amount < 0 AND t.Installment_Group_Id IS NULL   -- card instalments end by themselves
+              AND a.Accounts_Type IN ('Cash', 'Checking', 'Savings', 'Credit Card', 'Other')
+              AND t.Date >= CURRENT_DATE - (%s * INTERVAL '1 month') AND t.Date <= CURRENT_DATE
+              AND NOT EXISTS (SELECT 1 FROM Investments i WHERE i.Transactions_Id = t.Transactions_Id)
+              {scope_sql('t.Accounts_Id')}
+            ORDER BY t.Date
+        """, (months,))
+        rows = cur.fetchall()
+        cur.execute("""SELECT Templates_Id, Accounts_Id, Payees_Id, Name, Periodicity, Next_Due_Date
+                       FROM Recurring_Templates WHERE Active = TRUE AND Payees_Id IS NOT NULL""")
+        templates = {(r[1], r[2]): {"id": r[0], "name": r[3], "periodicity": r[4], "next_date": str(r[5])}
+                     for r in cur.fetchall()}
+        cur.close()
+
+    groups: dict = {}
+    for tx_id, d, acc_id, acc, payee_id, payee, desc, amt, ccy, fx, category in rows:
+        label = payee or (desc or "").strip()
+        if not label:
+            continue
+        key = f"{acc_id}:{payee_id}" if payee_id else f"{acc_id}:d:{label.lower()[:40]}"
+        g = groups.setdefault(key, {"key": key, "accounts_id": acc_id, "account": acc, "payees_id": payee_id,
+                                    "name": label, "currency": ccy, "fx": fx, "tx": []})
+        g["tx"].append((tx_id, d, -amt, category))
+
+    today = _dt.date.today()
+    dismissed = _sub_dismissed()
+    out = []
+    for g in groups.values():
+        tx = g["tx"]
+        # Several charges on one day (a refund and re-charge, two items) count once, at their total.
+        by_day: dict = {}
+        for tx_id, d, amt, category in tx:
+            e = by_day.setdefault(d, [tx_id, d, 0.0, category])
+            e[2] += amt
+        tx = sorted(by_day.values(), key=lambda e: e[1])
+        if len(tx) < 2:
+            continue
+        gaps = [(tx[i][1] - tx[i - 1][1]).days for i in range(1, len(tx))]
+        period = _sub_period(gaps[-12:])
+        if not period:
+            continue
+        pname, pdays, _ = period
+        # Weekly/bi-weekly payees need 4 charges, monthly 3, longer periods 2 (two yearly renewals).
+        if len(tx) < (4 if pdays < 20 else 3 if pdays < 100 else 2):
+            continue
+        # Only the run of charges at that rhythm counts: trim older charges from before a gap that breaks it.
+        lo, hi = next(r for n, _, r in _SUB_PERIODS if n == pname)
+        start = len(tx) - 1
+        while start > 0 and lo <= (tx[start][1] - tx[start - 1][1]).days <= hi * 1.6:
+            start -= 1
+        run = tx[start:]
+        if len(run) < (4 if pdays < 20 else 3 if pdays < 100 else 2):
+            continue
+        amounts = [e[2] for e in run]
+        median = statistics.median(amounts)
+        if median <= 0:
+            continue
+        # Two charges a year or half-year apart are only a pattern when they are (nearly) the same amount.
+        if len(run) == 2 and abs(amounts[1] - amounts[0]) > max(0.01, amounts[0] * 0.05):
+            continue
+        spread = (max(amounts[-6:]) - min(amounts[-6:])) / median
+        last_id, last_date, last_amt, _ = run[-1]
+        next_date = last_date + _dt.timedelta(days=round(pdays))
+        overdue_days = (today - next_date).days
+        active = overdue_days <= max(10, min(pdays * 0.5, 45))
+        prev_amt = run[-2][2]
+        price_change = None
+        if spread <= 0.35 and abs(last_amt - prev_amt) > max(0.01, prev_amt * 0.01):
+            price_change = {"from": round(prev_amt, 2), "to": round(last_amt, 2), "date": str(last_date)}
+        cats = [e[3] for e in run if e[3]]
+        monthly = last_amt * 30.44 / pdays
+        tpl = templates.get((g["accounts_id"], g["payees_id"])) if g["payees_id"] else None
+        out.append({
+            "key": g["key"], "name": g["name"], "account": g["account"], "accounts_id": g["accounts_id"],
+            "payees_id": g["payees_id"], "category": max(set(cats), key=cats.count) if cats else None,
+            "periodicity": pname, "currency": g["currency"],
+            "amount": round(last_amt, 2), "amount_varies": spread > 0.1,
+            "monthly": round(monthly, 2), "yearly": round(monthly * 12, 2),
+            "monthly_eur": round(monthly * g["fx"], 2), "yearly_eur": round(monthly * 12 * g["fx"], 2),
+            "charges": len(run), "first_date": str(run[0][1]), "last_date": str(last_date),
+            "last_transaction_id": last_id, "next_date": str(next_date),
+            "days_to_next": (next_date - today).days, "active": active,
+            "kind": "subscription" if spread <= 0.1 else "bill",
+            "price_change": price_change, "template": tpl, "dismissed": g["key"] in dismissed,
+        })
+    out.sort(key=lambda r: (not r["active"], -r["yearly_eur"]))
+    return out
+
+
+@router.get("/subscriptions")
+def get_subscriptions(months: int = 25):
+    return find_subscriptions(max(6, min(months, 60)))
+
+
+@router.post("/subscriptions/dismiss")
+def dismiss_subscription(data: dict):
+    """Hide (dismissed=true) or show again a found subscription, by its key."""
+    import json
+    from database.queries import save_app_setting
+    key = str(data.get("key") or "")
+    if not key:
+        raise HTTPException(400, "key is required")
+    keys = _sub_dismissed()
+    (keys.add if data.get("dismissed", True) else keys.discard)(key)
+    save_app_setting(_SUB_DISMISSED_KEY, json.dumps(sorted(keys)))
+    return {"ok": True}
+
+
+@router.post("/subscriptions/template")
+def subscription_template(data: dict):
+    """Create a recurring template from a found subscription: its latest charge, its rhythm and its next date."""
+    from database.crud import create_template_from_transaction as _seed
+    try:
+        tx_id = int(data["transaction_id"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "transaction_id is required")
+    periodicity = data.get("periodicity") or "Monthly"
+    if periodicity not in {p[0] for p in _SUB_PERIODS}:
+        raise HTTPException(400, "unknown periodicity")
+    try:
+        tid = _seed(tx_id, periodicity=periodicity, next_due_date=data.get("next_date"), name=data.get("name"))
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    return {"id": tid}

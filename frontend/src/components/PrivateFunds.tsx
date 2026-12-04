@@ -6,7 +6,7 @@ import { useTheme } from '@/lib/theme'
 import { fmtEur, fmtNum, plotLayout } from '@/lib/utils'
 import {
   addPrivateFundEvent, deletePrivateFund, deletePrivateFundEvent, getPrivateFund, getPrivateFunds, savePrivateFund, updatePrivateFundEvent,
-  type PrivateFundDetail, type PrivateFundIn,
+  type PrivateFundDetail, type PrivateFundIn, type PrivateFundsList,
 } from '@/lib/api'
 
 // Private funds: venture, private equity and similar funds you commit to and are called on for money. Server side: database/private_funds.py.
@@ -24,6 +24,37 @@ function Kpi({ label, value, sub, tip, color }: { label: string; value: string; 
       <p className="text-xs text-slate-500 mb-1">{tip ? <Tooltip text={tip}>{label}</Tooltip> : label}</p>
       <p className={`text-sm font-bold tabular-nums ${color ?? ''}`}>{value}</p>
       {sub && <p className="text-xs text-slate-400 mt-0.5">{sub}</p>}
+    </div>
+  )
+}
+
+const FUND_COLORS = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#dc2626', '#0891b2', '#ca8a04', '#db2777']
+
+// Two charts over the active funds: calls by quarter with the commitment still uncalled, and distributions by quarter with the total received to date.
+function FundCharts({ quarters, isDark }: { quarters: NonNullable<PrivateFundsList['quarters']>; isDark: boolean }) {
+  const names = [...new Set(quarters.flatMap(q => [...Object.keys(q.calls), ...Object.keys(q.expected_calls), ...Object.keys(q.distributions)]))]
+  const color = (n: string) => FUND_COLORS[names.indexOf(n) % FUND_COLORS.length]
+  const x = quarters.map(q => q.quarter)
+  const layout = { barmode: 'stack' as const, height: 280, margin: { t: 10, b: 50, l: 60, r: 10 }, xaxis: { type: 'category' as const },
+    yaxis: { tickprefix: '€', tickformat: ',.0f' }, legend: { orientation: 'h' as const, y: -0.3 }, ...plotLayout(isDark) }
+  const bars = (key: 'calls' | 'expected_calls' | 'distributions', suffix = '') => names
+    .filter(n => quarters.some(q => q[key][n]))
+    .map(n => ({ type: 'bar' as const, name: `${n}${suffix}`, legendgroup: n, x, y: quarters.map(q => q[key][n] ?? 0),
+      marker: { color: color(n), opacity: key === 'expected_calls' ? 0.45 : 1 }, hovertemplate: `${n}${suffix}<br>%{x}: €%{y:,.0f}<extra></extra>` }))
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div>
+        <p className="text-sm font-semibold"><Tooltip text="Capital called each quarter, by fund (paler bars: calls announced for a future date), and the dashed line: the commitment still uncalled at the end of each quarter. In EUR at the latest rate.">Capital calls</Tooltip></p>
+        <Plot data={[...bars('calls'), ...bars('expected_calls', ' (expected)'),
+          { type: 'scatter', mode: 'lines', name: 'Uncalled commitment', x, y: quarters.map(q => q.uncalled_eur), line: { dash: 'dash', shape: 'hv', color: '#64748b' }, hovertemplate: 'Uncalled: €%{y:,.0f}<extra></extra>' }]}
+          layout={layout} config={{ displayModeBar: false }} style={{ width: '100%' }} />
+      </div>
+      <div>
+        <p className="text-sm font-semibold"><Tooltip text="Distributions paid back each quarter, by fund, and the dashed line: everything distributed to date. In EUR at the latest rate.">Distributions</Tooltip></p>
+        <Plot data={[...bars('distributions'),
+          { type: 'scatter', mode: 'lines', name: 'Life to date', x, y: quarters.map(q => q.distributed_to_date_eur), line: { dash: 'dash', shape: 'hv', color: '#64748b' }, hovertemplate: 'To date: €%{y:,.0f}<extra></extra>' }]}
+          layout={layout} config={{ displayModeBar: false }} style={{ width: '100%' }} />
+      </div>
     </div>
   )
 }
@@ -68,6 +99,8 @@ export default function PrivateFunds() {
         <Kpi label="TVPI" value={x(summary.tvpi)} tip="(Distributions + NAV) ÷ paid-in: how many times your money it is worth now." color={summary.tvpi != null && summary.tvpi >= 1 ? 'text-green-700' : 'text-red-600'} />
         <Kpi label="IRR" value={pct(summary.irr_pct)} tip="The yearly rate that makes all the dated calls, distributions and the latest NAVs net to zero." color={summary.irr_pct != null && summary.irr_pct >= 0 ? 'text-green-700' : 'text-red-600'} />
       </div>
+
+      {(list.data.quarters?.length ?? 0) > 0 && <FundCharts quarters={list.data.quarters!} isDark={isDark} />}
 
       {upcoming.length > 0 && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2 text-xs space-y-0.5">

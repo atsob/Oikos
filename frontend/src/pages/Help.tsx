@@ -558,6 +558,16 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           list and the Cash Flow Forecast report both project forward from these templates.
         </P>
         <Note>
+          <b>Subscriptions</b> (third tab) finds the payments that come back on a steady rhythm — weekly to yearly — from the same payee
+          and account in the last two years, whether or not a template exists. A <b>subscription</b> charges the same amount each time; a{' '}
+          <b>regular bill</b> (marked <i>varies</i>) changes. The top shows how many are active, what they cost per month and per year in EUR,
+          the quarterly to yearly ones that renew in the next 30 days and the ones whose latest charge went up; the ring splits the monthly cost
+          by category. Each row shows the next expected payment (with <i>renews in N days</i> for the yearly ones), the latest amount and what it
+          was before a price change. <b>+ Template</b> makes a recurring template from the latest charge, with the rhythm and next date found,
+          and opens it to check; a row that already has one shows its frequency. The eye icon hides something that isn't really recurring.
+          A payee not charged for a while past its next date counts as <i>stopped</i>. Transfers, card instalments and investment cash are left out.
+        </Note>
+        <Note>
           When reviewing a Pending Draft, the category dropdown in Splits leads with that payee's most-used
           categories (a "Recent for this payee" group), the same suggestion behavior as the regular New
           Transaction form — handy for filling in a template's splits for the first time. Splits must add up
@@ -653,8 +663,15 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <P>
           Historical net worth by Year/Quarter/Month grouping, or YTD mode. Four tabs: <b>Overview</b> (KPI
           cards + trend chart), <b>Account Balances</b> (per-account table with a Total row), <b>Summary per
-          Type</b>, and <b>Detail Analysis</b> (breakdown for one period with a donut chart).
+          Type</b>, <b>Liquid / Illiquid</b> and <b>Detail Analysis</b> (breakdown for one period with a donut chart).
         </P>
+        <Note>
+          <b>Liquid / Illiquid</b> splits each period's net worth into what you could turn into cash within days — bank, cash, savings and
+          investment accounts, less card balances — what you could not quickly — pensions, property, vehicles and other assets — and debts
+          (loans and other liabilities), with the net worth line over them; <b>Show as % of assets</b> shows the liquid share over time.
+          The table under the chart lists every account in the latest period: change <b>Counts as</b> to move one between liquid and
+          illiquid (a fixed-term deposit, say). That choice is remembered in this browser.
+        </Note>
         <Note>
           <b>⚙️ Account Preset</b> lets you save a specific set of accounts under a name and switch between
           them — pick "Full Portfolio" (the default) to include everything, or save your current checkbox
@@ -683,6 +700,17 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           bills, dividends, interest) since capital gains are lumpy, one-off amounts that would otherwise
           distort a savings rate.
         </Note>
+
+        <H3>🔀 Funds Flow</H3>
+        <P>
+          One picture of a period's money: income by category flowing into your accounts (green), transfers between them (grey) and
+          spending by category flowing out (red), in EUR at each day's rate. Pick the period (year to date, last 12 months, last year
+          or your own dates), group the accounts <b>by type</b>, <b>by institution</b> or show them <b>one by one</b>, and how many of the
+          largest categories to show (the rest are gathered as <i>Other</i>). <b>Net two-way transfers</b> draws money that went both ways
+          between two groups once, as the difference. A category counts on the side its type says, so a refund lowers its spending.
+          Dividends and interest earned in investment accounts count as income; buying and selling securities and price changes are not shown.
+          Transfers between two accounts of the same group are counted in <b>Moved within a group</b> instead of drawn.
+        </P>
 
         <H3>🔄 Cash Flow Forecast</H3>
         <P>
@@ -996,6 +1024,12 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>Risk Metrics</b>, <b>Correlation</b>, <b>Monte Carlo</b> projections, <b>Stress Test</b>, and <b>TWR/MWR</b> (time- and
           money-weighted return).
         </P>
+        <Note>
+          <b>Bond Schedule</b> charts the <b>income by quarter</b> — interest received from the bonds you hold, from bonds you have sold or
+          that have matured, and the coupons still to come, worked out from each bond's coupon rate, frequency and maturity — and the{' '}
+          <b>face value outstanding</b>, stepping down as each bond is repaid. Click a bond in the table to see its transactions with the
+          coupons and redemption still expected.
+        </Note>
         <Note>
           <b>One Account Preset for the whole report.</b> The <b>⚙️ Account Preset</b> bar above the sub-tabs — the same saved sets of accounts everywhere in Inv. Performance — scopes every
           sub-tab except Savings: <b>P&amp;L</b> and <b>Performance</b> (only the preset's accounts, and the totals follow), <b>Best / Worst Days</b> (the account list is limited to the preset and
@@ -1325,6 +1359,11 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           capital calls, distributions and NAV statements, each with a date and amount; a call dated in the future is an <b>expected call</b>, counted as unfunded until it happens.
           An <b>alert</b> (type <i>Fund capital call</i>, in the Events group, 14 days ahead) warns before an expected call falls due. Funds are not part of Net Worth or the investment reports — they are
           valued on the NAV you enter, not on a market price.
+        </Note>
+        <Note>
+          Two charts above the list cover the active funds quarter by quarter: <b>Capital calls</b> by fund (paler bars: calls announced for a
+          future date) with the dashed <b>uncalled commitment</b> line, and <b>Distributions</b> by fund with the dashed line of everything
+          distributed to date. A fund's commitment counts from its first entry. Amounts in EUR at the latest rate.
         </Note>
 
         <H3>🏖️ Financial Planning</H3>
@@ -1938,7 +1977,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           imported earlier as a Cash Transaction shows as <i>Exists</i> rather than being booked twice. Several entries that agree on date, type, symbol and amount — the three daily fees of a weekend, say, all booked on the Monday for -0.02 — are each imported: the first keeps its usual key and the others get <code>#2</code>, <code>#3</code>, so they are not mistaken for repeats of the first. An order for a fractional quantity (4.25 shares, say) arrives as two fills, the whole shares and the fraction; the statement puts the order's one commission in the fractional fill, but the importer books it on the whole-share fill, as IB's own statement shows it — the order's total cost is the same either way.
           A dividend's withholding tax — which IB reports as its own separate line — is merged into that
           dividend's own row instead of importing as a second, disconnected record; the preview table's
-          "Tax (€)" column shows it before you confirm. A dividend's Quantity is filled in from the actual
+          "Tax (€)" column shows it before you confirm. Tax withheld on interest from your cash ("WITHHOLDING @ 20% ON CREDIT INT
+          FOR NOV-2026") names no security, so it is booked against <i>Interactive Brokers Cash Interest</i> in its currency, like the
+          interest itself, and never appears under Security Mapping. A dividend's Quantity is filled in from the actual
           position size held on that date (based on already-imported trades) rather than a placeholder of 1 —
           this only applies at the moment of import, so the preview table still shows the placeholder.
         </Note>

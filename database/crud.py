@@ -1225,8 +1225,10 @@ def delete_recurring_template(templates_id: int):
         conn.close()
 
 
-def create_template_from_transaction(transaction_id: int) -> int:
-    """Seed a new Recurring_Template from an existing confirmed transaction and its splits."""
+def create_template_from_transaction(transaction_id: int, periodicity: str = "Monthly",
+                                     next_due_date: str | None = None, name: str | None = None) -> int:
+    """Seed a new Recurring_Template from an existing confirmed transaction and its splits
+    (monthly from a month after today, unless a periodicity / next due date / name is given)."""
     conn = get_connection()
     cur = conn.cursor()
     try:
@@ -1243,9 +1245,10 @@ def create_template_from_transaction(transaction_id: int) -> int:
             INSERT INTO Recurring_Templates
                 (Name, Accounts_Id, Payees_Id, Description, Total_Amount,
                  Periodicity, Next_Due_Date, Accounts_Id_Target)
-            VALUES (%s,%s,%s,%s,%s,'Monthly', CURRENT_DATE + INTERVAL '1 month', %s)
+            VALUES (%s,%s,%s,%s,%s,%s, COALESCE(%s::date, CURRENT_DATE + INTERVAL '1 month'), %s)
             RETURNING Templates_Id
-        """, (desc or f"Template #{transaction_id}", acc_id, payee_id, desc, amount, target_acc))
+        """, ((name or desc or f"Template #{transaction_id}")[:100], acc_id, payee_id, desc, amount,
+              periodicity, next_due_date, target_acc))
         tid = cur.fetchone()[0]
 
         cur.execute("""

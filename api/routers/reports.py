@@ -7063,6 +7063,231 @@ def get_bond_schedule(account_ids: Optional[str] = Query(None)):
     return _df_to_list(df)
 
 
+_COUPONS_PER_YEAR = {"Annual": 1, "Semi-Annual": 2, "Quarterly": 4, "Monthly": 12}
+
+
+@router.get("/bond-income")
+def get_bond_income(account_ids: Optional[str] = Query(None)):
+    """Bond interest received (by quarter, split into bonds still held and bonds no longer held), the coupons and
+    redemptions still to come from the bonds held, the face value left outstanding as they mature, and every bond's
+    transactions. Amounts in EUR: received at the rate of their day, projected at the latest rate."""
+    ids = _parse_account_ids(account_ids)
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute(f"""
+            SELECT i.Securities_Id, s.Securities_Name, i.Date, i.Action::text, i.Quantity::float,
+                   i.Total_Amount_AccCur::float, a.Accounts_Name,
+                   COALESCE((SELECT FX_Rate FROM Historical_FX f WHERE f.Currencies_Id_1 = a.Currencies_Id AND f.Date <= i.Date
+                             ORDER BY f.Date DESC LIMIT 1), 1)::float AS fx,
+                   i.Description
+            FROM Investments i
+            JOIN Securities s ON s.Securities_Id = i.Securities_Id
+            JOIN Accounts a ON a.Accounts_Id = i.Accounts_Id
+            WHERE s.Securities_Type = 'Bond' {_acct_clause(ids, "i.Accounts_Id")}
+            ORDER BY i.Date
+        """)
+        tx = cur.fetchall()
+        cur.execute(f"""
+            WITH fx AS (SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate FROM Historical_FX ORDER BY Currencies_Id_1, Date DESC)
+            SELECT s.Securities_Id, s.Securities_Name, SUM(h.Quantity)::float, s.Face_Value::float, s.Coupon_Rate::float,
+                   s.Coupon_Frequency, s.Maturity_Date, COALESCE(fx.FX_Rate, 1)::float, c.Currencies_ShortName
+            FROM Holdings h
+            JOIN Securities s ON s.Securities_Id = h.Securities_Id
+            JOIN Currencies c ON c.Currencies_Id = s.Currencies_Id
+            LEFT JOIN fx ON fx.Currencies_Id_1 = s.Currencies_Id
+            WHERE h.Quantity > 0 AND s.Securities_Type = 'Bond' {_acct_clause(ids, "h.Accounts_Id")}
+            GROUP BY s.Securities_Id, s.Securities_Name, s.Face_Value, s.Coupon_Rate, s.Coupon_Frequency, s.Maturity_Date, fx.FX_Rate, c.Currencies_ShortName
+        """)
+        held = cur.fetchall()
+        cur.close()
+
+    held_ids = {h[0] for h in held}
+    received: dict = {}
+    transactions: dict = {}
+    for sid, name, d, action, qty, amt, acc, fx, desc in tx:
+        transactions.setdefault(sid, []).append({"date": str(d), "action": action, "quantity": qty, "amount": amt,
+                                                 "account": acc, "description": desc})
+        if action in ("IntInc", "Dividend") and amt:
+            q = f"{d.year}-Q{(d.month - 1) // 3 + 1}"
+            e = received.setdefault(q, {"quarter": q, "held_eur": 0.0, "prior_eur": 0.0})
+            e["held_eur" if sid in held_ids else "prior_eur"] += amt * fx
+
+    today = _dt.date.today()
+    projected, outstanding = [], []
+    for sid, name, qty, face, rate, freq, maturity, fx, ccy in held:
+        face_total = (qty or 0) * (face or 0)
+        if maturity is None:
+            continue
+        n = _COUPONS_PER_YEAR.get(freq or "")
+        if n and rate:
+            coupon = face_total * rate / 100 / n
+            k = 0
+            while True:   # coupon dates step back from maturity by whole periods
+                d = maturity - relativedelta(months=12 // n * k)
+                if d <= today:
+                    break
+                projected.append({"date": str(d), "securities_id": sid, "security": name, "kind": "coupon",
+                                  "amount_eur": round(coupon * fx, 2), "amount": round(coupon, 2), "currency": ccy})
+                k += 1
+        elif freq == "At Maturity" and rate:
+            years = max(0.0, (maturity - today).days / 365.25)
+            projected.append({"date": str(maturity), "securities_id": sid, "security": name, "kind": "coupon",
+                              "amount_eur": round(face_total * rate / 100 * years * fx, 2), "amount": round(face_total * rate / 100 * years, 2), "currency": ccy})
+        if maturity > today:
+            projected.append({"date": str(maturity), "securities_id": sid, "security": name, "kind": "redemption",
+                              "amount_eur": round(face_total * fx, 2), "amount": round(face_total, 2), "currency": ccy})
+        outstanding.append((maturity, face_total * fx))
+    projected.sort(key=lambda r: r["date"])
+    for q in sorted({f"{r['date'][:4]}-Q{(int(r['date'][5:7]) - 1) // 3 + 1}" for r in projected if r["kind"] == "coupon"}):
+        received.setdefault(q, {"quarter": q, "held_eur": 0.0, "prior_eur": 0.0})
+    by_q_proj: dict = {}
+    for r in projected:
+        if r["kind"] == "coupon":
+            q = f"{r['date'][:4]}-Q{(int(r['date'][5:7]) - 1) // 3 + 1}"
+            by_q_proj[q] = by_q_proj.get(q, 0.0) + r["amount_eur"]
+    quarters = [{"quarter": q, "held_eur": round(e["held_eur"], 2), "prior_eur": round(e["prior_eur"], 2),
+                 "projected_eur": round(by_q_proj.get(q, 0.0), 2)} for q, e in sorted(received.items())]
+    # Face value still outstanding: today, then the day after each maturity.
+    steps = [{"date": str(today), "face_eur": round(sum(v for m, v in outstanding if m > today), 2)}]
+    for m in sorted({m for m, _ in outstanding if m > today}):
+        steps.append({"date": str(m), "face_eur": round(sum(v for mm, v in outstanding if mm > m), 2)})
+    return {"quarters": quarters, "projected": projected, "outstanding": steps,
+            "transactions": {str(k): v for k, v in transactions.items()}}
+
+
+_FLOW_GROUPS = {   # account type -> node when grouping by type
+    "Cash": "Cash & Bank", "Checking": "Cash & Bank", "Other": "Cash & Bank", "Savings": "Savings",
+    "Credit Card": "Credit Cards", "Brokerage": "Investments", "Margin": "Investments", "Other Investment": "Investments",
+    "Pension": "Pension", "Loan": "Loans", "Liability": "Loans", "Real Estate": "Property & Assets",
+    "Vehicle": "Property & Assets", "Asset": "Property & Assets",
+}
+
+
+@router.get("/funds-flow")
+def get_funds_flow(start_date: str = Query(...), end_date: str = Query(...), group: str = Query("type"),
+                   max_categories: int = Query(10)):
+    """Where money came from, which accounts it went through and where it went, between two dates: income by category into the
+    accounts, transfers between them, and spending by category out of them, in EUR at each day's rate. Accounts are grouped by
+    type, by institution or shown one by one (group = type | institution | account); transfers within one group are counted apart."""
+    with get_db() as conn:
+        cur = conn.cursor()
+        fx = """COALESCE((SELECT FX_Rate FROM Historical_FX f WHERE f.Currencies_Id_1 = a.Currencies_Id AND f.Date <= {d}
+                          ORDER BY f.Date DESC LIMIT 1), 1)::float"""
+        cur.execute(f"""
+            SELECT a.Accounts_Id, a.Accounts_Name, a.Accounts_Type::text, COALESCE(i.Institutions_Name, 'No institution')
+            FROM Accounts a LEFT JOIN Institutions i ON i.Institutions_Id = a.Institutions_Id
+            WHERE TRUE {scope_sql('a.Accounts_Id')}
+        """)
+        accts = {r[0]: r[1:] for r in cur.fetchall()}
+        # Income and spending: the category splits of every transaction that is not a transfer, netted per category and account
+        # (a refund lowers that category's spending instead of showing as income).
+        cur.execute(f"""
+            SELECT t.Accounts_Id, COALESCE(pc.Categories_Name, c.Categories_Name), c.Categories_Type::text,
+                   SUM(s.Amount * {fx.format(d='t.Date')})::float
+            FROM Transactions t
+            JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
+            JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
+            LEFT JOIN Categories c ON c.Categories_Id = s.Categories_Id
+            LEFT JOIN Categories pc ON pc.Categories_Id = c.Categories_Id_Parent
+            WHERE t.Is_Draft = FALSE AND t.Transfers_Id IS NULL AND t.Accounts_Id_Target IS NULL
+              AND t.Date BETWEEN %(s)s AND %(e)s {scope_sql('t.Accounts_Id')}
+            GROUP BY 1, 2, 3
+        """, {"s": start_date, "e": end_date})
+        cat_rows = cur.fetchall()
+        # Transfers: the outgoing leg of each (or the only leg, when the other side is an investment account).
+        cur.execute(f"""
+            SELECT t.Accounts_Id, t.Accounts_Id_Target, SUM(-t.Total_Amount * {fx.format(d='t.Date')})::float
+            FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
+            WHERE t.Is_Draft = FALSE AND t.Accounts_Id_Target IS NOT NULL AND t.Total_Amount < 0
+              AND t.Date BETWEEN %(s)s AND %(e)s {scope_sql('t.Accounts_Id')}
+            GROUP BY 1, 2
+            UNION ALL
+            SELECT t.Accounts_Id_Target, t.Accounts_Id, SUM(t.Total_Amount * {fx.format(d='t.Date')})::float
+            FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
+            WHERE t.Is_Draft = FALSE AND t.Accounts_Id_Target IS NOT NULL AND t.Transfers_Id IS NULL AND t.Total_Amount > 0
+              AND t.Date BETWEEN %(s)s AND %(e)s {scope_sql('t.Accounts_Id')}
+            GROUP BY 1, 2
+        """, {"s": start_date, "e": end_date})
+        transfer_rows = cur.fetchall()
+        # Income and costs earned inside investment accounts.
+        cur.execute(f"""
+            SELECT i.Accounts_Id, CASE WHEN i.Action = 'MiscExp' THEN 'Investment costs' ELSE 'Investment income' END,
+                   SUM(i.Total_Amount_AccCur * {fx.format(d='i.Date')})::float
+            FROM Investments i JOIN Accounts a ON a.Accounts_Id = i.Accounts_Id
+            WHERE i.Action IN ('Dividend', 'IntInc', 'MiscInc', 'MiscExp') AND i.Date BETWEEN %(s)s AND %(e)s
+              {scope_sql('i.Accounts_Id')}
+            GROUP BY 1, 2
+        """, {"s": start_date, "e": end_date})
+        inv_rows = cur.fetchall()
+        cur.close()
+
+    def node(acc_id):
+        a = accts.get(acc_id)
+        if not a:
+            return None
+        if group == "account":
+            return a[0]
+        if group == "institution":
+            return a[2]
+        return _FLOW_GROUPS.get(a[1], "Other accounts")
+
+    income, spend, transfers = {}, {}, {}
+    internal = 0.0
+    # A category counts on the side its type says (an expense category's refunds lower its spending); an uncategorized amount by its sign.
+    for acc, cat, ctype, amt in cat_rows:
+        n = node(acc)
+        if n is None or not amt:
+            continue
+        is_income = (ctype or "").lower() in ("income", "dividend", "interest") if cat else amt > 0
+        if cat and cat.startswith("_"):   # Quicken's built-in categories (_IntInc, _DivInc, …)
+            cat = {"_IntInc": "Interest", "_DivInc": "Dividends"}.get(cat, cat.lstrip("_"))
+        if is_income and amt < 0 or not is_income and amt > 0:
+            continue   # net refunds of an expense on this account, or income given back: too small a picture to draw backwards
+        if is_income:
+            k = (cat or "Uncategorized income", n)
+            income[k] = income.get(k, 0.0) + amt
+        else:
+            k = (n, cat or "Uncategorized spending")
+            spend[k] = spend.get(k, 0.0) - amt
+    for acc, inv_kind, amt in inv_rows:
+        n = node(acc)
+        if n is None or not amt:
+            continue
+        if inv_kind == "Investment income" and amt > 0:
+            income[(inv_kind, n)] = income.get((inv_kind, n), 0.0) + amt
+        else:
+            spend[(n, "Investment costs")] = spend.get((n, "Investment costs"), 0.0) + abs(amt)
+    for src, dst, amt in transfer_rows:
+        a, b = node(src), node(dst)
+        if a is None or b is None or not amt:
+            continue
+        if a == b:
+            internal += amt
+        else:
+            transfers[(a, b)] = transfers.get((a, b), 0.0) + amt
+
+    def top(d: dict, idx: int, other: str) -> dict:
+        tot: dict = {}
+        for k, v in d.items():
+            tot[k[idx]] = tot.get(k[idx], 0.0) + v
+        keep = set(sorted(tot, key=tot.get, reverse=True)[:max(3, max_categories)])
+        out: dict = {}
+        for k, v in d.items():
+            kk = k if k[idx] in keep else ((other, k[1]) if idx == 0 else (k[0], other))
+            out[kk] = out.get(kk, 0.0) + v
+        return out
+
+    income = top(income, 0, "Other income")
+    spend = top(spend, 1, "Other spending")
+    links = ([{"source": s, "target": t, "value": round(v, 2), "kind": "income"} for (s, t), v in income.items() if v >= 0.5] +
+             [{"source": s, "target": t, "value": round(v, 2), "kind": "transfer"} for (s, t), v in transfers.items() if v >= 0.5] +
+             [{"source": s, "target": t, "value": round(v, 2), "kind": "spending"} for (s, t), v in spend.items() if v >= 0.5])
+    total_in, total_out = sum(income.values()), sum(spend.values())
+    return {"links": links, "income_total": round(total_in, 2), "spending_total": round(total_out, 2),
+            "net": round(total_in - total_out, 2), "internal_transfers": round(internal, 2),
+            "income_nodes": sorted({k[0] for k in income}), "spending_nodes": sorted({k[1] for k in spend})}
+
+
 def _parse_account_ids(account_ids: Optional[str], scoped: bool = True) -> Optional[list]:
     """The accounts a report covers: those asked for (comma-separated Accounts_Id), or None for all of them. For a restricted user the list is always held to
     their own accounts — when they ask for none, it is all of theirs — so every report built on it is scoped without further ado. `scoped=False` is for a list that

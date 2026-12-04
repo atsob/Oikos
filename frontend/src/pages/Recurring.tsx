@@ -14,6 +14,7 @@ import { PageHeader, Card, CardBody, Button, Badge, Input, Spinner, ColHeader, u
 import { fmtEur, fmtDate } from '@/lib/utils'
 import { Play, Plus, Pencil, Trash2, X, Save, RefreshCw, Check, List, Calendar, Copy, Search } from 'lucide-react'
 import { PayeeSelect, CategorySelect } from '@/components/TxModal'
+import Subscriptions from '@/components/Subscriptions'
 
 type Row = Record<string, unknown>
 
@@ -825,7 +826,7 @@ function FromTransactionModal({ onCreated, onClose }: { onCreated: (id: number) 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function Recurring() {
   const qc = useQueryClient()
-  const [tab, setTab] = usePersist<'templates' | 'drafts'>('recurring_tab', 'templates')
+  const [tab, setTab] = usePersist<'templates' | 'drafts' | 'subscriptions'>('recurring_tab', 'templates')
   const [modalOpen, setModalOpen] = useState(false)
   const [fromTxOpen, setFromTxOpen] = useState(false)
   const [editId, setEditId] = useState<number | null>(null)
@@ -852,6 +853,12 @@ export default function Recurring() {
     setSplits([])
     setSaveError(null)
     setModalOpen(true)
+  }
+
+  const openTemplateById = async (id: number) => {
+    const all = await qc.fetchQuery({ queryKey: ['recurring-templates'], queryFn: getRecurringTemplates }) as Row[]
+    const t = all.find(r => Number(r.id) === id)
+    if (t) openEdit(t)
   }
 
   const openEdit = async (t: Row) => {
@@ -982,6 +989,7 @@ export default function Recurring() {
             {([
               { k: 'templates', label: 'Templates' },
               { k: 'drafts',    label: `Pending Drafts${(drafts as Row[]).length ? ` (${(drafts as Row[]).length})` : ''}` },
+              { k: 'subscriptions', label: 'Subscriptions' },
             ] as const).map(t => (
               <button key={t.k} onClick={() => setTab(t.k)}
                 className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === t.k ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
@@ -997,7 +1005,7 @@ export default function Recurring() {
           )}
         </div>
 
-        {tab === 'drafts' ? <DraftsTab /> : (
+        {tab === 'subscriptions' ? <Subscriptions onOpenTemplate={openTemplateById} /> : tab === 'drafts' ? <DraftsTab /> : (
           isLoading ? (
             <div className="flex justify-center py-12"><Spinner /></div>
           ) : (templates as Row[]).length === 0 ? (

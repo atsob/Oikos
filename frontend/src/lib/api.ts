@@ -663,6 +663,28 @@ export const getRecentTransactionsForTemplate = (months = 24) =>
 export const createTemplateFromTransaction = (txId: number) =>
   api.post(`/recurring/templates/from-transaction/${txId}`).then(r => r.data)
 
+export type Subscription = {
+  key: string; name: string; account: string; accounts_id: number; payees_id: number | null; category: string | null
+  periodicity: string; currency: string; amount: number; amount_varies: boolean
+  monthly: number; yearly: number; monthly_eur: number; yearly_eur: number
+  charges: number; first_date: string; last_date: string; last_transaction_id: number
+  next_date: string; days_to_next: number; active: boolean; kind: 'subscription' | 'bill'
+  price_change: { from: number; to: number; date: string } | null
+  template: { id: number; name: string; periodicity: string; next_date: string } | null
+  dismissed: boolean
+}
+
+export const getSubscriptions = () =>
+  api.get('/recurring/subscriptions').then(r => r.data as Subscription[])
+
+export const dismissSubscription = (key: string, dismissed: boolean) =>
+  api.post('/recurring/subscriptions/dismiss', { key, dismissed }).then(r => r.data)
+
+export const createTemplateFromSubscription = (s: Subscription) =>
+  api.post('/recurring/subscriptions/template', {
+    transaction_id: s.last_transaction_id, periodicity: s.periodicity, next_date: s.next_date, name: s.name,
+  }).then(r => r.data as { id: number })
+
 // ── Importers ─────────────────────────────────────────────────────────────────
 export const importFile = (source: string, formData: FormData) =>
   api.post(`/importers/${source}`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
@@ -1237,6 +1259,23 @@ export const getDividendsForecast = (period: 'eoy' | '6m' | '12m' = '12m', accou
 export const getDividendRecommendations = () =>
   api.get('/reports/dividend-recommendations').then(r => r.data)
 
+export type BondIncome = {
+  quarters: { quarter: string; held_eur: number; prior_eur: number; projected_eur: number }[]
+  projected: { date: string; securities_id: number; security: string; kind: 'coupon' | 'redemption'; amount_eur: number; amount: number; currency: string }[]
+  outstanding: { date: string; face_eur: number }[]
+  transactions: Record<string, { date: string; action: string; quantity: number | null; amount: number | null; account: string; description: string | null }[]>
+}
+export const getBondIncome = (accountIds?: number[]) =>
+  api.get('/reports/bond-income', { params: { account_ids: accountIds?.join(',') || undefined } }).then(r => r.data as BondIncome)
+
+export type FundsFlow = {
+  links: { source: string; target: string; value: number; kind: 'income' | 'transfer' | 'spending' }[]
+  income_total: number; spending_total: number; net: number; internal_transfers: number
+  income_nodes: string[]; spending_nodes: string[]
+}
+export const getFundsFlow = (startDate: string, endDate: string, group: string, maxCategories = 10) =>
+  api.get('/reports/funds-flow', { params: { start_date: startDate, end_date: endDate, group, max_categories: maxCategories } }).then(r => r.data as FundsFlow)
+
 export const getBondSchedule = (accountIds?: number[]) =>
   api.get('/reports/bond-schedule', { params: { account_ids: accountIds?.join(',') || undefined } }).then(r => r.data)
 
@@ -1445,6 +1484,7 @@ export interface PrivateFundsList {
   funds: PrivateFundRow[]
   summary: { commitment: number; paid_in: number; unfunded: number; nav: number; distributions: number; tvpi: number | null; dpi: number | null; irr_pct: number | null }
   upcoming: { id: number; date: string; amount: number; days: number; note: string | null; fund: string; currency: string; funds_id: number }[]
+  quarters?: { quarter: string; calls: Record<string, number>; expected_calls: Record<string, number>; distributions: Record<string, number>; uncalled_eur: number; distributed_to_date_eur: number }[]
 }
 export const getPrivateFunds = (): Promise<PrivateFundsList> => api.get('/private-funds').then(r => r.data)
 export const getPrivateFund = (id: number): Promise<PrivateFundDetail> => api.get(`/private-funds/${id}`).then(r => r.data)

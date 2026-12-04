@@ -171,7 +171,50 @@ def list_funds() -> dict:
     irr = xirr(flows_all)
     summary["irr_pct"] = None if irr is None else round(irr * 100, 2)
     upcoming = sorted((c for f in out for c in [{**u, "fund": f["name"], "currency": f["currency"], "funds_id": f["id"]} for u in f["upcoming_calls"]]), key=lambda c: c["date"])
-    return {"funds": out, "summary": summary, "upcoming": upcoming}
+    return {"funds": out, "summary": summary, "upcoming": upcoming, "quarters": _quarters(funds, events, rates)}
+
+
+def _quarters(funds: list[dict], events: list[dict], rates: dict) -> list[dict]:
+    """Calls and distributions per fund by quarter in EUR (expected calls included, marked), with the commitment still uncalled
+    and the distributions received to date at each quarter's end. A fund's commitment counts from its first entry (or its vintage year)."""
+    def q(d: date) -> str:
+        return f"{d.year}-Q{(d.month - 1) // 3 + 1}"
+
+    def q_end(label: str) -> date:
+        y, n = int(label[:4]), int(label[-1])
+        return date(y, 12, 31) if n == 4 else date(y, n * 3 + 1, 1) - timedelta(days=1)
+
+    active = {f["id"]: f for f in funds if f["status"] == "active"}
+    ev = [e for e in events if e["funds_id"] in active and e["type"] in ("call", "distribution")]
+    if not ev:
+        return []
+    today = date.today()
+    start = {fid: min([e["date"] for e in ev if e["funds_id"] == fid] or [date(f["vintage_year"] or today.year, 1, 1)]) for fid, f in active.items()}
+    first, last = min(e["date"] for e in ev), max(max(e["date"] for e in ev), today)
+    labels, d = [], date(first.year, (first.month - 1) // 3 * 3 + 1, 1)
+    while d <= last:
+        labels.append(q(d))
+        d = date(d.year + (d.month + 3 > 12), (d.month + 2) % 12 + 1, 1)
+    out = []
+    for label in labels:
+        end = q_end(label)
+        row = {"quarter": label, "calls": {}, "expected_calls": {}, "distributions": {}, "uncalled_eur": 0.0, "distributed_to_date_eur": 0.0}
+        for e in ev:
+            r = rates[active[e["funds_id"]]["currency"]]
+            name = active[e["funds_id"]]["name"]
+            if q(e["date"]) == label:
+                key = "distributions" if e["type"] == "distribution" else ("expected_calls" if e["date"] > today else "calls")
+                row[key][name] = round(row[key].get(name, 0.0) + e["amount"] * r, 2)
+            if e["type"] == "distribution" and e["date"] <= min(end, today):
+                row["distributed_to_date_eur"] += e["amount"] * r
+        for fid, f in active.items():
+            if start[fid] <= end:
+                called = sum(e["amount"] for e in ev if e["funds_id"] == fid and e["type"] == "call" and e["date"] <= end)
+                row["uncalled_eur"] += max(0.0, f["commitment"] - called) * rates[f["currency"]]
+        row["uncalled_eur"] = round(row["uncalled_eur"], 2)
+        row["distributed_to_date_eur"] = round(row["distributed_to_date_eur"], 2)
+        out.append(row)
+    return out
 
 
 def get_fund(fund_id: int) -> dict | None:

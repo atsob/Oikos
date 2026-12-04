@@ -539,7 +539,10 @@ def _parse_cash_transactions(statement: ET.Element) -> tuple[list, list, int]:
 
         if tx_type_key in _CASH_INV_MAP:
             action = _CASH_INV_MAP[tx_type_key]
-            is_account_level = tx_type_key in _ACCOUNT_LEVEL_CASH_TYPES
+            # Withholding tax that names no security is tax on credit interest ("WITHHOLDING @ 20% ON CREDIT INT FOR NOV-2026"):
+            # it belongs with that interest, not with a security made up from its monthly-changing text.
+            is_account_level = tx_type_key in _ACCOUNT_LEVEL_CASH_TYPES or (
+                tx_type_key == _WITHHOLDING_TAX_TYPE and not isin and (not symbol or symbol == currency))
             inv_records.append({
                 "record_type":    "investment",
                 "source":         "IB",

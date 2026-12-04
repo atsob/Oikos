@@ -5,9 +5,15 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-04
 
 ### Added
+- **Recurring → Subscriptions: your subscriptions and regular bills, found for you.** Oikos looks through two years of spending for payees charged on a steady rhythm, weekly to yearly, from the same account. It shows how many are active and what they cost per month and per year, split by category; the yearly ones that renew within 30 days; and any whose price went up. One click makes a recurring template from one, and anything that isn't really recurring can be hidden.
+- **Reports → Funds Flow.** One diagram of a period's money: income by category into your accounts, transfers between them and spending by category out of them. Accounts can be grouped by type or institution, or shown one by one.
+- **Reports → Net Worth → Liquid / Illiquid.** Net worth over time split into what you could turn into cash within days, pensions and real assets, and debts, also as a share of assets. Any account can be moved between liquid and illiquid.
+- **Bond Schedule: income and maturity charts.** Bond interest by quarter (received from the bonds you hold, from bonds no longer held, and coupons still to come), the face value outstanding as the bonds mature, and each bond's transactions when you click it.
+- **Private Funds: capital call and distribution charts.** Calls and distributions by quarter and fund, with the commitment still uncalled and the distributions received to date.
 - **Market Data → Price Feeds: prices that differ from your broker.** Each Interactive Brokers Flex fetch now saves IB's own closing price of every stock and ETF position (the Flex query needs the Open Positions section). Price Feeds lists the securities whose Oikos price for that day differs by more than 0.05%, with both prices, IB's exchange and the symbols Oikos uses: usually a sign that the price comes from another exchange than IB's.
 
 ### Fixed
+- **Interactive Brokers: tax withheld on cash interest no longer asks for a security.** A line such as "WITHHOLDING @ 20% ON CREDIT INT FOR NOV-2026" names no security, so the import listed it under Security Mapping, where "Create new" would have made a security out of its text, and a new one every month. It is now booked against Interactive Brokers Cash Interest in its currency, with the interest it was taken from.
 - **Yahoo price feeds no longer fail for markets that have not traded yet today.** The daily download asked only for today's price, which Korean shares at night or money-market funds before their price is out do not have yet; it now looks back a few days before counting a failure. The manual Yahoo download with its default period also works again.
 - **Long downloads no longer hold up saving a security.** Security info, dividends, splits, fund composition, fundamentals and TradingView info now finish reading the list of securities before they start downloading.
 

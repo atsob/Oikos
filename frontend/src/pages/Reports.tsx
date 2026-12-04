@@ -18,7 +18,7 @@ import {
   getSpendingTrends, getSavingsRateDetail,
   getTwr, getRiskMetrics, getTaxLossHarvesting, getTaxLossHarvestingSummary, getTaxReturn, putTaxReturnCodes, getDividendIncomeTax, getBankInterestTax, getPriceChanges, getPortfolioSignals, getFundamentalScores,
   getGoals, upsertGoal, deleteGoal,
-  getBondSchedule, getBenchmarkCandidates, getBenchmark, getCorrelation, getSavingsAccounts,
+  getBondSchedule, getBondIncome, type BondIncome, getFundsFlow, getBenchmarkCandidates, getBenchmark, getCorrelation, getSavingsAccounts,
   getSavingsForecast, getSavingsRecommendations,
   getDividendsTracker, getDividendsForecast, getDividendRecommendations, getAccounts, getCryptoTax,
   getPortfolioPresets, upsertPortfolioPreset, deletePortfolioPreset, getMonteCarlo,
@@ -64,6 +64,7 @@ const REPORT_TABS = [
   { key: 'net-worth',       label: '📊 Net Worth' },
   { key: 'income-expense',  label: '💰 Income & Expense' },
   { key: 'cashflow',        label: '🔄 Cash Flow Forecast' },
+  { key: 'funds-flow',      label: '🔀 Funds Flow' },
   { key: 'budget',          label: '🎯 Budget & Spending' },
   { key: 'inv-positions',   label: '📈 Inv. Portfolio' },
   { key: 'inv-performance', label: '💹 Inv. Performance' },
@@ -239,6 +240,98 @@ function fmtPeriodHeader(p: string, grouping: string) {
   const d = new Date(p + 'T00:00:00')
   if (grouping === 'quarter') { const q = Math.ceil((d.getMonth() + 1) / 3); return `Q${q}/${d.getFullYear()}` }
   return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`
+}
+
+// Liquid: what could be turned into cash within days (bank accounts, savings, listed investments, net of card balances).
+// Illiquid: pensions and real assets. Debts: loans and other liabilities. An account can be moved between liquid and illiquid below.
+const LIQUID_TYPES = new Set(['Cash', 'Checking', 'Savings', 'Credit Card', 'Brokerage', 'Margin', 'Other Investment', 'Other'])
+const DEBT_TYPES = new Set(['Loan', 'Mortgage', 'Liability'])
+type Liq = 'Liquid' | 'Illiquid' | 'Debts'
+const LIQ_COLORS: Record<Liq, string> = { Liquid: '#0ea5e9', Illiquid: '#a855f7', Debts: '#ef4444' }
+
+function NwLiquidity({ rows, allPeriods, grouping }: { rows: Row[]; allPeriods: string[]; grouping: string }) {
+  const { isDark } = useTheme()
+  const [overrides, setOverrides] = usePersist<Record<string, Liq>>('nw_liquidity_overrides', {})
+  const [asPct, setAsPct] = usePersist('nw_liquidity_pct', false)
+  const defaultClass = (r: Row): Liq => r.is_margin_financing || LIQUID_TYPES.has(String(r.accounts_type)) ? 'Liquid'
+    : DEBT_TYPES.has(String(r.accounts_type)) ? 'Debts' : 'Illiquid'
+  const cls = (r: Row): Liq => { const d = defaultClass(r); return d === 'Debts' ? d : overrides[String(r.accounts_name)] ?? d }
+
+  const byPeriod = allPeriods.map(p => {
+    const t: Record<Liq, number> = { Liquid: 0, Illiquid: 0, Debts: 0 }
+    for (const r of rows) if (String(r.period) === p) t[cls(r)] += Number(r.balance_eur ?? 0)
+    return { period: p, ...t, net: t.Liquid + t.Illiquid + t.Debts }
+  })
+  const last = byPeriod[byPeriod.length - 1]
+  const lastPeriod = allPeriods[allPeriods.length - 1]
+  const accounts = rows.filter(r => String(r.period) === lastPeriod && Math.abs(Number(r.balance_eur ?? 0)) >= 0.01)
+    .sort((a, b) => Math.abs(Number(b.balance_eur)) - Math.abs(Number(a.balance_eur)))
+  if (!last) return <p className="text-sm text-slate-400 py-8 text-center">No data.</p>
+  const gross = last.Liquid + last.Illiquid
+  const x = byPeriod.map(b => fmtPeriodLabel(b.period, grouping))
+  const share = (v: number, b: { Liquid: number; Illiquid: number }) => (b.Liquid + b.Illiquid) ? v / (b.Liquid + b.Illiquid) * 100 : 0
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-slate-500 max-w-4xl">
+        <b>Liquid</b>: bank and cash accounts, savings and investment accounts — what you could turn into cash within days — less what you owe on cards.
+        <b> Illiquid</b>: pensions, property, vehicles and other assets. <b>Debts</b>: loans and other liabilities. Move an account between liquid and illiquid in the table below (remembered in this browser).
+      </p>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <KpiCard label="Liquid" value={fmtEur(last.Liquid)} color="text-sky-600" subtitle={`${fmtNum(share(last.Liquid, last), 1)}% of assets`} />
+        <KpiCard label="Illiquid" value={fmtEur(last.Illiquid)} color="text-purple-600" subtitle={`${fmtNum(share(last.Illiquid, last), 1)}% of assets`} />
+        <KpiCard label="Debts" value={fmtEur(last.Debts)} color="text-red-600" subtitle={gross ? `${fmtNum(-last.Debts / gross * 100, 1)}% of assets` : undefined} />
+        <KpiCard label="Net Worth" value={fmtEur(last.net)} color="text-blue-700" subtitle={last.Debts ? `liquid covers debts ${fmtNum(last.Liquid / -last.Debts, 1)}×` : 'no debts'} />
+      </div>
+      <div className="flex justify-end">
+        <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={asPct} onChange={e => setAsPct(e.target.checked)} /> Show as % of assets</label>
+      </div>
+      <Plot
+        data={asPct ? (['Liquid', 'Illiquid'] as Liq[]).map(k => ({
+          type: 'scatter' as const, mode: 'lines' as const, stackgroup: 'one', name: k, x, y: byPeriod.map(b => share(b[k], b)),
+          line: { color: LIQ_COLORS[k] }, hovertemplate: `${k}: %{y:.1f}%<extra></extra>` }))
+          : [
+            ...(['Liquid', 'Illiquid'] as Liq[]).map(k => ({ type: 'bar' as const, name: k, x, y: byPeriod.map(b => b[k]), marker: { color: LIQ_COLORS[k] }, hovertemplate: `${k}: €%{y:,.0f}<extra></extra>` })),
+            { type: 'bar' as const, name: 'Debts', x, y: byPeriod.map(b => b.Debts), marker: { color: LIQ_COLORS.Debts }, hovertemplate: 'Debts: €%{y:,.0f}<extra></extra>' },
+            { type: 'scatter' as const, mode: 'lines+markers' as const, name: 'Net worth', x, y: byPeriod.map(b => b.net), line: { color: isDark ? '#e2e8f0' : '#1e293b' }, hovertemplate: 'Net worth: €%{y:,.0f}<extra></extra>' },
+          ]}
+        layout={{ barmode: 'relative' as const, height: 360, margin: { t: 10, r: 10, b: 50, l: 70 }, xaxis: { type: 'category' as const },
+          yaxis: asPct ? { ticksuffix: '%', range: [0, 100] } : { tickprefix: '€', tickformat: ',.0f' }, legend: { orientation: 'h' as const, y: -0.2 }, hovermode: 'x unified' as const, ...plotLayout(isDark) }}
+        config={{ displayModeBar: false }} style={{ width: '100%' }}
+      />
+      <WithCopy>
+        <div className="overflow-x-auto text-xs">
+          <table className="w-full">
+            <thead><tr className="bg-slate-50 text-slate-500 uppercase tracking-wide">
+              <th className="text-left px-2 py-1.5">Account</th><th className="text-left px-2 py-1.5">Type</th>
+              <th className="text-right px-2 py-1.5">Balance ({fmtPeriodHeader(lastPeriod, grouping)})</th><th className="text-left px-2 py-1.5">Counts as</th>
+            </tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {accounts.map(r => {
+                const name = String(r.accounts_name), c = cls(r), d = defaultClass(r)
+                return (
+                  <tr key={name}>
+                    <td className="px-2 py-1">{name}</td>
+                    <td className="px-2 py-1 text-slate-500">{String(r.accounts_type)}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmtEur(Number(r.balance_eur ?? 0))}</td>
+                    <td className="px-2 py-1">
+                      {d === 'Debts' ? <span style={{ color: LIQ_COLORS.Debts }}>Debts</span> : (
+                        <select className="border border-slate-200 rounded px-1 py-0.5 bg-transparent" value={c}
+                          onChange={e => { const v = e.target.value as Liq; const n = { ...overrides }; if (v === d) delete n[name]; else n[name] = v; setOverrides(n) }}>
+                          <option value="Liquid">Liquid</option><option value="Illiquid">Illiquid</option>
+                        </select>
+                      )}
+                      {overrides[name] && d !== 'Debts' && <span className="ml-1 text-slate-400">(changed)</span>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </WithCopy>
+    </div>
+  )
 }
 
 function NwOverview({ rows, baselineRows, allPeriods, grouping }: { rows: Row[]; baselineRows: Row[]; allPeriods: string[]; grouping: string }) {
@@ -541,6 +634,105 @@ function NwDetailAnalysis({ rows, allPeriods, grouping }: { rows: Row[]; allPeri
   )
 }
 
+// ── Funds Flow ────────────────────────────────────────────────────────────────
+// A Sankey of one period: income by category into the accounts, transfers between them, spending by category out of them (api: /reports/funds-flow).
+const FLOW_COLORS = { income: 'rgba(22,163,74,0.45)', transfer: 'rgba(100,116,139,0.45)', spending: 'rgba(220,38,38,0.4)' }
+
+function FundsFlowSection() {
+  const { isDark } = useTheme()
+  const today = todayLocal()
+  const [range, setRange] = usePersist<'ytd' | '12m' | 'last-year' | 'custom'>('ff_range', 'ytd')
+  const [customStart, setCustomStart] = usePersist('ff_start', `${today.slice(0, 4)}-01-01`)
+  const [customEnd, setCustomEnd] = usePersist('ff_end', today)
+  const [group, setGroup] = usePersist<'type' | 'institution' | 'account'>('ff_group', 'type')
+  const [netTwoWay, setNetTwoWay] = usePersist('ff_net', true)
+  const [maxCats, setMaxCats] = usePersist('ff_max_cats', 10)
+  const y = Number(today.slice(0, 4))
+  const [start, end] = range === 'ytd' ? [`${y}-01-01`, today]
+    : range === '12m' ? [toLocalISODate(new Date(new Date(today + 'T00:00:00').setFullYear(y - 1))), today]
+    : range === 'last-year' ? [`${y - 1}-01-01`, `${y - 1}-12-31`] : [customStart, customEnd]
+  const { data, isLoading, error } = useQuery({ queryKey: ['funds-flow', start, end, group, maxCats], queryFn: () => getFundsFlow(start, end, group, maxCats) })
+
+  const sankey = useMemo(() => {
+    if (!data) return null
+    let links = data.links
+    if (netTwoWay) {   // money that went both ways between two account groups is drawn once, as the difference
+      const t = new Map<string, number>()
+      for (const l of links) if (l.kind === 'transfer') t.set(`${l.source}\u0000${l.target}`, l.value)
+      links = links.flatMap(l => {
+        if (l.kind !== 'transfer') return [l]
+        const back = t.get(`${l.target}\u0000${l.source}`) ?? 0
+        return l.value - back >= 0.5 ? [{ ...l, value: Math.round((l.value - back) * 100) / 100 }] : []
+      })
+    }
+    const income = new Set(data.income_nodes.map(n => `in:${n}`)), spending = new Set(data.spending_nodes.map(n => `out:${n}`))
+    const key = (n: string, side: 'src' | 'dst', kind: string) => kind === 'income' && side === 'src' ? `in:${n}` : kind === 'spending' && side === 'dst' ? `out:${n}` : `acc:${n}`
+    const ids: string[] = []
+    const idx = (k: string) => { let i = ids.indexOf(k); if (i < 0) { ids.push(k); i = ids.length - 1 } return i }
+    const src: number[] = [], dst: number[] = [], val: number[] = [], col: string[] = []
+    for (const l of links) {
+      src.push(idx(key(l.source, 'src', l.kind))); dst.push(idx(key(l.target, 'dst', l.kind))); val.push(l.value); col.push(FLOW_COLORS[l.kind])
+    }
+    const label = ids.map(k => k.slice(k.indexOf(':') + 1))
+    const color = ids.map(k => income.has(k) ? '#16a34a' : spending.has(k) ? '#dc2626' : '#2563eb')
+    return { src, dst, val, col, label, color, n: ids.length }
+  }, [data, netTwoWay])
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-slate-500 max-w-4xl">
+        Where your money came from, which accounts it passed through and where it went: income by category flows into your accounts (green),
+        transfers move it between them (grey) and spending by category flows out (red). Amounts in EUR at each day's rate. Investment dividends and
+        interest count as income; buying and selling securities, and price changes, are not shown.
+      </p>
+      <div className="flex flex-wrap items-end gap-3 text-xs">
+        <label className="flex flex-col gap-0.5 text-slate-500">Period
+          <select className="border border-slate-200 rounded px-2 py-1 bg-transparent text-sm" value={range} onChange={e => setRange(e.target.value as typeof range)}>
+            <option value="ytd">Year to date</option><option value="12m">Last 12 months</option><option value="last-year">Last year</option><option value="custom">Custom</option>
+          </select>
+        </label>
+        {range === 'custom' && <>
+          <label className="flex flex-col gap-0.5 text-slate-500">From<Input type="date" value={customStart} onChange={e => setCustomStart(e.target.value)} /></label>
+          <label className="flex flex-col gap-0.5 text-slate-500">To<Input type="date" value={customEnd} onChange={e => setCustomEnd(e.target.value)} /></label>
+        </>}
+        <label className="flex flex-col gap-0.5 text-slate-500">Accounts
+          <select className="border border-slate-200 rounded px-2 py-1 bg-transparent text-sm" value={group} onChange={e => setGroup(e.target.value as typeof group)}>
+            <option value="type">By type</option><option value="institution">By institution</option><option value="account">One by one</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-0.5 text-slate-500">Categories shown
+          <select className="border border-slate-200 rounded px-2 py-1 bg-transparent text-sm" value={maxCats} onChange={e => setMaxCats(Number(e.target.value))}>
+            {[5, 10, 15, 25].map(n => <option key={n} value={n}>{n} largest</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-1 pb-1.5"><input type="checkbox" checked={netTwoWay} onChange={e => setNetTwoWay(e.target.checked)} />
+          <Tooltip text="When money moved both ways between two account groups, draw only the difference, in the direction it went.">Net two-way transfers</Tooltip></label>
+      </div>
+      {isLoading ? <div className="flex justify-center py-12"><Spinner /></div>
+        : error ? <p className="text-sm text-red-600">Could not load: {String((error as Error).message)}</p>
+        : data && sankey && (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <KpiCard label="Income" value={fmtEur(data.income_total)} color="text-green-700" />
+            <KpiCard label="Spending" value={fmtEur(data.spending_total)} color="text-red-600" />
+            <KpiCard label="Net" value={fmtEur(data.net)} color={data.net >= 0 ? 'text-blue-700' : 'text-red-600'} subtitle={data.income_total ? `${fmtNum(data.net / data.income_total * 100, 1)}% of income kept` : undefined} />
+            <KpiCard label="Moved within a group" value={fmtEur(data.internal_transfers)} tooltip="Transfers between two accounts of the same group (for example two current accounts) — not drawn, since they start and end at the same node." />
+          </div>
+          {sankey.n ? (
+            <Plot
+              data={[{ type: 'sankey', arrangement: 'snap', valueformat: ',.0f', valuesuffix: ' €',
+                node: { label: sankey.label, color: sankey.color, pad: 14, thickness: 16, line: { width: 0 } },
+                link: { source: sankey.src, target: sankey.dst, value: sankey.val, color: sankey.col } }]}
+              layout={{ height: Math.max(420, Math.min(1100, sankey.n * 26)), margin: { t: 10, b: 10, l: 10, r: 10 }, font: { size: 11 }, ...plotLayout(isDark) }}
+              config={{ displayModeBar: false }} style={{ width: '100%' }}
+            />
+          ) : <p className="text-sm text-slate-400 py-8 text-center">No income, spending or transfers in this period.</p>}
+        </>
+      )}
+    </div>
+  )
+}
+
 function NetWorthSection() {
   const [tab, setTab] = usePersist('nw_tab', 'Overview')
   const [startDate, setStartDate] = usePersist('nw_startDate', '2000-01-01')
@@ -672,7 +864,7 @@ function NetWorthSection() {
       )}
 
       {/* Sub-tabs */}
-      <SubTabs tabs={['Overview', 'Account Balances', 'Summary per Type', 'Detail Analysis']} active={String(tab)} onChange={v => setTab(v as typeof tab)} />
+      <SubTabs tabs={['Overview', 'Account Balances', 'Summary per Type', 'Liquid / Illiquid', 'Detail Analysis']} active={String(tab)} onChange={v => setTab(v as typeof tab)} />
 
       {isLoading
         ? <div className="flex justify-center py-12"><Spinner /></div>
@@ -680,6 +872,7 @@ function NetWorthSection() {
             {tab === 'Overview'          && <NwOverview rows={filteredRows} baselineRows={filteredBaselineRows} allPeriods={allPeriods} grouping={effGrouping} />}
             {tab === 'Account Balances'  && <NwAccountBalances rows={filteredRows} allPeriods={allPeriods} accountMeta={Object.fromEntries(Object.entries(accountMeta).filter(([n]) => filteredRows.some(r => String(r.accounts_name) === n)))} grouping={effGrouping} />}
             {tab === 'Summary per Type'  && <NwSummaryByType rows={filteredRows} allPeriods={allPeriods} grouping={effGrouping} />}
+            {tab === 'Liquid / Illiquid' && <NwLiquidity rows={filteredRows} allPeriods={allPeriods} grouping={effGrouping} />}
             {tab === 'Detail Analysis'   && <NwDetailAnalysis rows={filteredRows} allPeriods={allPeriods} accountMeta={accountMeta} grouping={effGrouping} />}
           </>
       }
@@ -4698,8 +4891,10 @@ function BondScheduleTab({ accountIds }: { accountIds?: number[] }) {
   const { data = [], isLoading } = useQuery({ queryKey: ['bond-schedule', accountIds ?? null], queryFn: () => getBondSchedule(accountIds), refetchInterval: liveRefetchMs })
   const rows = data as Row[]
   const { sorted: bondSorted, sortKey: bondSK, sortDir: bondSD, toggleSort: bondSort } = useSortTablePersisted(rows, 'bond-schedule-sort', 'days_to_maturity', 'asc')
+  const { data: income } = useQuery({ queryKey: ['bond-income', accountIds ?? null], queryFn: () => getBondIncome(accountIds) })
+  const [selBond, setSelBond] = useState<number | null>(null)
   if (isLoading) return <div className="flex justify-center py-12"><Spinner /></div>
-  if (!rows.length) return <p className="text-slate-400 text-sm py-8 text-center">No bond holdings found.</p>
+  if (!rows.length && !income?.quarters.length) return <p className="text-slate-400 text-sm py-8 text-center">No bond holdings found.</p>
 
   const totalFace = rows.reduce((s, r) => s + Number(r.total_face_eur ?? 0), 0)
   const totalCoupon = rows.reduce((s, r) => s + Number(r.annual_coupon_eur ?? 0), 0)
@@ -4718,11 +4913,34 @@ function BondScheduleTab({ accountIds }: { accountIds?: number[] }) {
         <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Expected annual coupon payments from all held bonds based on stated coupon rates and current quantities.">Annual Coupon Income (EUR)</Tooltip></p><p className="text-xl font-bold text-green-700">{fmtEur(totalCoupon)}</p></div>
         <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Number of bond positions maturing within the next 12 months — these will return face value and stop paying coupons.">Maturing in 12 months</Tooltip></p><p className="text-xl font-bold text-amber-600">{maturingIn12m}</p></div>
       </div>
-      <Plot
-        data={[{ type: 'bar', x: chartData.map(d => d.x), y: chartData.map(d => d.y), text: chartData.map(d => d.name), hovertemplate: '%{text}<br>%{x}<br>%{y:,.0f} EUR<extra></extra>', marker: { color: '#3b82f6' } }]}
-        layout={{ title: 'Maturity Timeline', height: 300, xaxis: { title: 'Maturity Date' }, yaxis: { title: 'Face Value (EUR)' }, margin: { t: 40, b: 60, l: 80, r: 20 }, ...plotLayout(isDark) }}
-        config={{ displayModeBar: false }} style={{ width: '100%' }}
-      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div>
+          <p className="text-sm font-semibold"><Tooltip text="Bond interest received each quarter — from the bonds you hold now and from bonds you have sold or that have matured — and the coupons still to come from the bonds you hold, worked out from their coupon rate, frequency and maturity. Received amounts at the exchange rate of their day, projected ones at today's.">Income by quarter</Tooltip></p>
+          {income && income.quarters.length ? (
+            <Plot
+              data={[
+                { type: 'bar', name: 'Received', x: income.quarters.map(q => q.quarter), y: income.quarters.map(q => q.held_eur), marker: { color: '#1d4ed8' }, hovertemplate: '%{x}<br>Received: €%{y:,.0f}<extra></extra>' },
+                { type: 'bar', name: 'Received — bonds no longer held', x: income.quarters.map(q => q.quarter), y: income.quarters.map(q => q.prior_eur), marker: { color: '#93c5fd' }, hovertemplate: '%{x}<br>No longer held: €%{y:,.0f}<extra></extra>' },
+                { type: 'bar', name: 'Projected coupons', x: income.quarters.map(q => q.quarter), y: income.quarters.map(q => q.projected_eur), marker: { color: '#16a34a' }, hovertemplate: '%{x}<br>Projected: €%{y:,.0f}<extra></extra>' },
+              ]}
+              layout={{ barmode: 'stack' as const, height: 300, margin: { t: 10, b: 60, l: 60, r: 10 }, xaxis: { type: 'category' as const }, yaxis: { tickprefix: '€', tickformat: ',.0f' }, legend: { orientation: 'h' as const, y: -0.25 }, ...plotLayout(isDark) }}
+              config={{ displayModeBar: false }} style={{ width: '100%' }}
+            />
+          ) : <p className="text-xs text-slate-400 py-8 text-center">No bond interest recorded yet.</p>}
+        </div>
+        <div>
+          <p className="text-sm font-semibold"><Tooltip text="The face value of the bonds you hold that is still outstanding, stepping down as each one matures and is repaid. The bars mark each maturity.">Face value outstanding</Tooltip></p>
+          <Plot
+            data={[
+              { type: 'scatter', mode: 'lines', name: 'Outstanding', line: { shape: 'hv', color: '#0891b2' }, fill: 'tozeroy', fillcolor: 'rgba(8,145,178,0.25)',
+                x: (income?.outstanding ?? []).map(o => o.date), y: (income?.outstanding ?? []).map(o => o.face_eur), hovertemplate: 'From %{x}<br>€%{y:,.0f} outstanding<extra></extra>' },
+              { type: 'bar', name: 'Matures', x: chartData.map(d => d.x), y: chartData.map(d => d.y), text: chartData.map(d => d.name), hovertemplate: '%{text}<br>%{x}<br>€%{y:,.0f} repaid<extra></extra>', marker: { color: '#3b82f6' }, width: 1000 * 3600 * 24 * 6 },
+            ]}
+            layout={{ height: 300, margin: { t: 10, b: 60, l: 70, r: 10 }, yaxis: { tickprefix: '€', tickformat: ',.0f' }, legend: { orientation: 'h' as const, y: -0.25 }, ...plotLayout(isDark) }}
+            config={{ displayModeBar: false }} style={{ width: '100%' }}
+          />
+        </div>
+      </div>
       <WithCopy scrollKey="bond-schedule">
         <div className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-300px)]">
           <table className="w-full text-sm">
@@ -4741,7 +4959,8 @@ function BondScheduleTab({ accountIds }: { accountIds?: number[] }) {
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {bondSorted.map((r, i) => (
-                <tr key={i} className="hover:bg-slate-50">
+                <tr key={i} onClick={() => setSelBond(selBond === Number(r.securities_id) ? null : Number(r.securities_id))}
+                  className={`cursor-pointer ${selBond === Number(r.securities_id) ? 'bg-blue-50' : 'hover:bg-slate-50'}`} title="Show this bond's transactions and payments to come">
                   <td className="px-3 py-2 font-medium"><SecLink id={r.securities_id}>{String(r.securities_name)}</SecLink></td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmtNum(Number(r.quantity), 4)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmtNum(Number(r.face_value ?? 0), 2)}</td>
@@ -4759,6 +4978,38 @@ function BondScheduleTab({ accountIds }: { accountIds?: number[] }) {
           </table>
         </div>
       </WithCopy>
+      {selBond != null && income && <BondActivity income={income} securitiesId={selBond} name={String(rows.find(r => Number(r.securities_id) === selBond)?.securities_name ?? '')} />}
+    </div>
+  )
+}
+
+// Under the bond table: the selected bond's transactions and the coupons and redemption still to come.
+function BondActivity({ income, securitiesId, name }: { income: BondIncome; securitiesId: number; name: string }) {
+  const past = income.transactions[String(securitiesId)] ?? []
+  const next = income.projected.filter(p => p.securities_id === securitiesId)
+  const rows = [
+    ...past.map(t => ({ date: t.date, what: t.action, amount: t.amount, ccy: '', note: [t.account, t.quantity != null && t.quantity !== 0 ? `${fmtNum(t.quantity, 4)} units` : '', t.description].filter(Boolean).join(' · '), future: false })),
+    ...next.map(p => ({ date: p.date, what: p.kind === 'coupon' ? 'Coupon (expected)' : 'Redemption (expected)', amount: p.amount, ccy: p.currency, note: '', future: true })),
+  ].sort((a, b) => a.date.localeCompare(b.date))
+  return (
+    <div className="border border-slate-200 rounded-lg">
+      <p className="text-sm font-semibold px-3 py-2 border-b border-slate-100">{name} <span className="text-xs font-normal text-slate-400">{past.length} transaction{past.length === 1 ? '' : 's'} · {next.length} payment{next.length === 1 ? '' : 's'} to come</span></p>
+      <div className="max-h-72 overflow-y-auto">
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr><th className="text-left px-3 py-1.5">Date</th><th className="text-left px-3 py-1.5">Transaction</th><th className="text-right px-3 py-1.5">Amount</th><th className="text-left px-3 py-1.5">Details</th></tr></thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((r, i) => (
+              <tr key={i} className={r.future ? 'text-green-700' : ''}>
+                <td className="px-3 py-1 tabular-nums">{fmtDate(r.date)}</td>
+                <td className="px-3 py-1">{r.what}</td>
+                <td className="px-3 py-1 text-right tabular-nums">{r.amount != null ? `${fmtNum(r.amount, 2)}${r.ccy ? ` ${r.ccy}` : ''}` : '—'}</td>
+                <td className="px-3 py-1 text-slate-500">{r.note}</td>
+              </tr>
+            ))}
+            {!rows.length && <tr><td colSpan={4} className="px-3 py-4 text-center text-slate-400">Nothing recorded.</td></tr>}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }
@@ -11473,7 +11724,7 @@ export default function Reports() {
           {['net-worth', 'inv-positions', 'inv-performance', 'securities', 'planning', 'custom'].includes(activeTab) && (
             <PricesUpdatedAuto className="ml-auto mr-4" />
           )}
-          {activeTab !== 'net-worth' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
+          {activeTab !== 'net-worth' && activeTab !== 'funds-flow' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
             <div className="flex items-center gap-2">
               <Input type="date" className="w-36 text-sm" value={startDate} onChange={e => setStartDate(e.target.value)} />
               <span className="text-slate-400 text-sm">to</span>
@@ -11486,6 +11737,7 @@ export default function Reports() {
           <Card>
             <CardBody>
               {activeTab === 'net-worth' && <NetWorthSection />}
+              {activeTab === 'funds-flow' && <FundsFlowSection />}
               {activeTab === 'inv-positions' && <InvPositionsSection startDate={startDate} />}
               {activeTab === 'inv-performance' && <InvPerformanceSection />}
               {activeTab === 'securities' && <SecuritiesSection />}
