@@ -374,6 +374,9 @@ button, [role="button"], a { -webkit-tap-highlight-color: transparent; }
   main table[data-cards] :is(td, th)[data-wide] { grid-column: 1 / -1; }
   main table[data-cards] :is(td, th)[data-empty] { display: none; }
   main table[data-cards] :is(td, th)[data-label^="Total"] { font-weight: 600; }
+  /* an import row's status and its Reconciled tag stack in their half of the card instead of running into the Action beside them */
+  main table[data-cards] .status-badge { flex-wrap: wrap; gap: 0.25rem; }
+  main table[data-cards] .status-badge > * { margin-left: 0; }
   html.dark :where(main) :where(table[data-cards]) tr { background-color: #1e293b; border-color: #334155; }
   /* the box the table sat in no longer needs its own height or scrollbar: the cards simply run down the page */
   main .overflow-x-auto:has(> table[data-cards]) { max-height: none !important; overflow: visible !important; }

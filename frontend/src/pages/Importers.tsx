@@ -127,7 +127,7 @@ function StatusBadge({ status, reconciled }: { status: string; reconciled?: bool
     new: '🆕 New', ignored: '⏭️ Ignored',
   }
   return (
-    <span className="inline-flex items-center whitespace-nowrap">
+    <span className="status-badge inline-flex items-center whitespace-nowrap">
       <span className={`px-2 py-0.5 rounded text-xs font-medium ${map[status] ?? ''}`}>{label[status] ?? status}</span>
       <ReconciledTag value={reconciled} />
     </span>

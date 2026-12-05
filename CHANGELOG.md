@@ -6,6 +6,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ### Fixed
 - **Recurring → Subscriptions tells subscriptions and regular bills apart better.** A price rise or a change of plan made a fixed-price subscription look like a varying bill. Oikos now counts how often the price changes rather than how far apart the amounts are; purchases and taxes paid in instalments (a description ending in a counter such as "3/10") are regular bills, shown with how many are left and when the last one falls, and end with it. A new **Type** column lets you set subscription or regular bill yourself.
+- **Importers on a phone: a row's status no longer runs into its Action.** In the review cards, Matched and Reconciled now stack under Status instead of spilling over the Action menu beside them.
 
 ## 2026-12-04
 
