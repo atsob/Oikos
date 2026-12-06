@@ -180,12 +180,14 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
                       <td className="px-2 py-1.5 text-slate-600">{s.account}</td>
                       <td className="px-2 py-1.5 text-right">
                         <div className="tabular-nums">{money(s.amount, s.currency)}</div>
-                        <div className="text-xs text-slate-400">{PER[s.periodicity] ?? s.periodicity}</div>
+                        <div className="text-xs text-slate-400" title={s.from_template ? `From the template "${s.template?.name}": the charges so far came at another rhythm` : undefined}>
+                          {PER[s.periodicity] ?? s.periodicity}{s.from_template && ' · template'}</div>
+                        {s.paid_in && <div className="text-xs text-slate-500">in {s.paid_in.parts} {s.paid_in.frequency.toLowerCase()} instalments of {money(s.paid_in.amount, s.currency)}</div>}
                         {s.price_change && (
                           <div className={`text-xs flex items-center justify-end gap-0.5 ${s.price_change.to > s.price_change.from ? 'text-red-600' : 'text-green-700'}`}
                             title={`Changed on ${fmtDate(s.price_change.date)}`}>
                             {s.price_change.to > s.price_change.from ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
-                            was {money(s.price_change.from, s.currency)}
+                            was {money(s.price_change.from, s.currency)}{s.price_change.per === 'year' && ' a year'}
                           </div>
                         )}
                       </td>

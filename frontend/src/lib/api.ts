@@ -674,8 +674,10 @@ export type Subscription = {
   charges: number; first_date: string; last_date: string; last_transaction_id: number
   next_date: string; days_to_next: number; active: boolean; kind: 'subscription' | 'bill'; kind_set: boolean
   instalments: { paid: number; of: number; left: number; ends: string } | null
-  price_change: { from: number; to: number; date: string } | null
-  template: { id: number; name: string; periodicity: string; next_date: string } | null
+  price_change: { from: number; to: number; date: string; per?: 'year' } | null
+  from_template?: boolean
+  paid_in?: { parts: number; frequency: string; amount: number } | null
+  template: { id: number; name: string; periodicity: string; next_date: string; amount?: number | null } | null
   dismissed: boolean
 }
 

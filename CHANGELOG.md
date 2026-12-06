@@ -4,6 +4,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ## 2026-12-06
 
+### Fixed
+- **Recurring → Subscriptions follows a template that changed plan.** When a subscription moves to another rhythm — monthly to yearly — and its template already says so, the row now uses the template's amount, next payment and yearly cost, and shows the price change per year (old plan against new) instead of the last monthly charge. A yearly cost paid in monthly instalments by its template (an insurance premium, say) shows as one yearly payment with its instalments and the next one due, instead of a monthly payment that stopped.
+
 ### Added
 - **Market Data → Price Feeds compares Saxo Bank and Coinbase prices too.** With Saxo Bank connected, Oikos saves Saxo's closing price of every stock, ETF and fund position every 3 hours; it also reads Coinbase's daily close of each crypto held in a Coinbase account every 6 hours (no login needed). Those that differ from Oikos's price for the same day are listed next to the Interactive Brokers ones, and each row names the broker.
 - **Refresh broker prices, and use a broker's price.** A button fetches IB's (with the Flex token saved in Importers), Saxo's and Coinbase's prices now, and **Use** on a row stores the broker's price as the security's price for that day; the Yahoo and TradingView downloads leave it alone.

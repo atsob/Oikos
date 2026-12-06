@@ -568,7 +568,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           the quarterly to yearly ones that renew in the next 30 days and the ones whose latest charge went up; the ring splits the monthly cost
           by category. Each row shows the next expected payment (with <i>renews in N days</i> for the yearly ones), the latest amount and what it
           was before a price change. <b>+ Template</b> makes a recurring template from the latest charge, with the rhythm and next date found,
-          and opens it to check; a row that already has one shows its frequency. The eye icon hides something that isn't really recurring.
+          and opens it to check; a row that already has one shows its frequency. When you move to another plan — monthly to yearly, say — and the latest charge is the new plan's, set the template to the new rhythm and amount: the row then follows the template (marked <i>template</i>) for its amount, next payment and cost per month and year, and tells the price change per year, old plan against new. A template that pays each period in parts — a yearly insurance premium in 12 monthly instalments, set with the template's number of instalments and their frequency — shows the whole premium per year, the instalments under it and the next instalment as the next payment. The eye icon hides something that isn't really recurring.
           A payee not charged for a while past its next date counts as <i>stopped</i>. Transfers, card instalments and investment cash are left out.
         </Note>
         <Note>

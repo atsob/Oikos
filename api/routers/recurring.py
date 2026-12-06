@@ -676,9 +676,15 @@ def find_subscriptions(months: int = 25) -> list:
             ORDER BY t.Date
         """, (months,))
         rows = cur.fetchall()
-        cur.execute("""SELECT Templates_Id, Accounts_Id, Payees_Id, Name, Periodicity, Next_Due_Date
-                       FROM Recurring_Templates WHERE Active = TRUE AND Payees_Id IS NOT NULL""")
-        templates = {(r[1], r[2]): {"id": r[0], "name": r[3], "periodicity": r[4], "next_date": str(r[5])}
+        # next_part: the next not-yet-due instalment a template already created (a yearly premium paid monthly)
+        cur.execute("""SELECT rt.Templates_Id, rt.Accounts_Id, rt.Payees_Id, rt.Name, rt.Periodicity, rt.Next_Due_Date,
+                              rt.Total_Amount, rt.Total_Occurrences, rt.Installment_Frequency,
+                              (SELECT MIN(t.Date) FROM Transactions t WHERE t.Templates_Id = rt.Templates_Id
+                                 AND t.Date > CURRENT_DATE AND NOT t.Is_Draft)
+                       FROM Recurring_Templates rt WHERE rt.Active = TRUE AND rt.Payees_Id IS NOT NULL""")
+        templates = {(r[1], r[2]): {"id": r[0], "name": r[3], "periodicity": r[4], "next_date": str(r[5]),
+                                    "amount": round(-float(r[6]), 2) if r[6] is not None else None, "amount_raw": -float(r[6]) if r[6] is not None else None,
+                                    "parts": r[7], "part_frequency": r[8], "next_part": str(r[9]) if r[9] else None}
                      for r in cur.fetchall()}
         cur.close()
 
@@ -751,21 +757,50 @@ def find_subscriptions(months: int = 25) -> list:
         if fixed and abs(last_amt - prev_amt) > max(0.01, prev_amt * 0.03):
             price_change = {"from": round(prev_amt, 2), "to": round(last_amt, 2), "date": str(last_date)}
         cats = [e[3] for e in run if e[3]]
-        monthly = last_amt * 30.44 / pdays
         tpl = templates.get((g["accounts_id"], g["payees_id"])) if g["payees_id"] else None
+        # A template on another rhythm than the charges so far (monthly → yearly plan) says what comes next: its
+        # rhythm, amount and next date are used, and the price change is told per year, old rhythm against new.
+        tdays = next((d for n, d, _ in _SUB_PERIODS if tpl and n == tpl["periodicity"]), None)
+        # Only when the latest charge is where the switch happened — it matches the template's amount and differs from
+        # the charge before; a template whose amount the charges keep repeating at their own rhythm is the one off.
+        from_template = bool(tdays and tpl["amount"] and tpl["amount"] > 0 and tpl["periodicity"] != pname
+                             and abs(last_amt - tpl["amount"]) <= tpl["amount"] * 0.01
+                             and abs(prev_amt - tpl["amount"]) > tpl["amount"] * 0.05)
+        # A template that pays each period's amount in parts — a yearly premium in 12 monthly instalments, which are
+        # card instalments and so not among the charges above — is a cost per period of all its parts together.
+        pdays_part = next((d for n, d, _ in _SUB_PERIODS if tpl and n == tpl.get("part_frequency")), None)
+        paid_in = None
+        if tdays and pdays_part and pdays_part < tdays and (tpl["parts"] or 0) > 1 and tpl["amount"] and tpl["amount"] > 0:
+            paid_in = {"parts": tpl["parts"], "frequency": tpl["part_frequency"], "amount": tpl["amount"]}
+            per_period = round(tpl["amount_raw"] * tpl["parts"], 2)
+            old_year, new_year = last_amt * 365.25 / pdays, per_period * 365.25 / tdays
+            price_change = ({"from": round(old_year, 2), "to": round(new_year, 2), "date": str(last_date), "per": "year"}
+                            if abs(new_year - old_year) > max(0.01, old_year * 0.03) else None)
+            pname, pdays, last_amt = tpl["periodicity"], tdays, per_period
+            next_date = _dt.date.fromisoformat(tpl["next_part"] or tpl["next_date"]) if (tpl["next_part"] or tpl["next_date"] not in (None, "None")) else next_date
+            active = (today - next_date).days <= max(10, min(pdays_part * 0.5, 45))
+            from_template = True
+        elif from_template:
+            old_year, new_year = prev_amt * 365.25 / pdays, tpl["amount"] * 365.25 / tdays
+            price_change = ({"from": round(old_year, 2), "to": round(new_year, 2), "date": str(last_date), "per": "year"}
+                            if abs(new_year - old_year) > max(0.01, old_year * 0.03) else None)
+            pname, pdays, last_amt = tpl["periodicity"], tdays, tpl["amount"]
+            next_date = _dt.date.fromisoformat(tpl["next_date"]) if tpl["next_date"] not in (None, "None") else next_date
+            active = (today - next_date).days <= max(10, min(pdays * 0.5, 45))
+        monthly = last_amt * 30.44 / pdays
         out.append({
             "key": g["key"], "name": g["name"], "account": g["account"], "accounts_id": g["accounts_id"],
             "payees_id": g["payees_id"], "category": max(set(cats), key=cats.count) if cats else None,
             "periodicity": pname, "currency": g["currency"],
             "amount": round(last_amt, 2), "amount_varies": not fixed,
-            "monthly": round(monthly, 2), "yearly": round(monthly * 12, 2),
-            "monthly_eur": round(monthly * g["fx"], 2), "yearly_eur": round(monthly * 12 * g["fx"], 2),
+            "monthly": round(monthly, 2), "yearly": round(last_amt * 365.25 / pdays, 2),
+            "monthly_eur": round(monthly * g["fx"], 2), "yearly_eur": round(last_amt * 365.25 / pdays * g["fx"], 2),
             "charges": len(run), "first_date": str(run[0][1]), "last_date": str(last_date),
             "last_transaction_id": last_id, "next_date": str(next_date),
             "days_to_next": (next_date - today).days, "active": active,
             "kind": kinds.get(g["key"]) or ("subscription" if fixed and not plan else "bill"), "kind_set": g["key"] in kinds,
             "instalments": plan,
-            "price_change": price_change, "template": tpl, "dismissed": g["key"] in dismissed,
+            "price_change": price_change, "template": tpl, "from_template": from_template, "paid_in": paid_in, "dismissed": g["key"] in dismissed,
         })
     out.sort(key=lambda r: (not r["active"], -r["yearly_eur"]))
     return out
