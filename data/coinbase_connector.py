@@ -29,7 +29,7 @@ trade  (crypto-to-crypto swap) Investment            Buy (raw_amt > 0) or Sell (
 staking_reward                 Investment            Reinvest  (income as new units, FMV cost basis)
 interest                       Investment            Dividend
 inflation_reward               Investment            Dividend
-retail_simple_price_improvement Investment           Dividend  (price-improvement rebate)
+retail_simple_price_improvement Investment           Reinvest  (Trade Rebate, adds units)
 send / receive (crypto wallet) Investment            ShrIn (raw_amt > 0) or ShrOut (raw_amt < 0)
 staking_transfer               ──                    SKIP (internal lock/unlock, no qty change)
 fiat_deposit                   Transaction           +amount
@@ -779,19 +779,20 @@ def build_coinbase_records(
             _action_counter["skip:staking_transfer"] += 1
 
         elif tx_type == "retail_simple_price_improvement":
-            # Coinbase price-improvement rebate paid as crypto — treat as income.
+            # Coinbase "Trade Rebate" (price improvement) paid as new units of the
+            # coin (e.g. EURC) — income that adds to the holding, like staking.
             qty     = abs(raw_amt)
             eur_val = abs(nat_amt)
             unit_px = eur_val / qty if qty > 0 else 0.0
             inv_records.append({
                 **_base_inv,
-                "action":     "Dividend",
+                "action":     "Reinvest",
                 "quantity":   round(qty, 8),
                 "price":      round(unit_px, 6),
                 "commission": 0.0,
                 "total_eur":  round(eur_val, 4),
             })
-            _action_counter["Dividend"] += 1
+            _action_counter["Reinvest"] += 1
 
         else:
             # Unknown crypto-wallet type → cash transaction (catch-all)

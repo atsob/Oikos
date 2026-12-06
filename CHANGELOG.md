@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-07
+
+### Fixed
+- **Coinbase Trade Rebates now add to your holding.** A rebate paid in a coin (EURC, say) was counted as income but its units were left out of the position, so Oikos showed fewer units than Coinbase. Rebates are now booked like staking rewards: income that also adds the units.
+
 ## 2026-12-06
 
 ### Fixed
