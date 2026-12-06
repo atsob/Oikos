@@ -1717,6 +1717,8 @@ def download_historical_prices_from_yahoo(tsperiod=None, target_sec_id=None, rep
                     Volume        = EXCLUDED.Volume,
                     Source        = EXCLUDED.Source,
                     Downloaded_At = EXCLUDED.Downloaded_At
+                -- a broker's close stored from Market Data → Price Feeds stays
+                WHERE Historical_Prices.Source IS NULL OR Historical_Prices.Source NOT LIKE 'Broker:%%'
             """, all_rows, page_size=500)
             conn.commit()
 
@@ -2968,6 +2970,8 @@ def download_historical_prices_from_tradingview(tsperiod="1m", target_sec_id=Non
                     Volume        = EXCLUDED.Volume,
                     Source        = EXCLUDED.Source,
                     Downloaded_At = EXCLUDED.Downloaded_At
+                -- a broker's close stored from Market Data → Price Feeds stays
+                WHERE Historical_Prices.Source IS NULL OR Historical_Prices.Source NOT LIKE 'Broker:%%'
             """, all_rows, page_size=500)
             conn.commit()
 

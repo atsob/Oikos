@@ -390,6 +390,10 @@ export type PriceMismatch = {
   broker_price: number; broker_exchange: string | null; broker_symbol: string | null; currency: string | null
   oikos_price: number; oikos_source: string | null; diff_pct: number; yahoo_ticker: string | null; tv_symbol: string | null
 }
+export const refreshBrokerPrices = () =>
+  api.post('/market-data/price-mismatches/refresh').then(r => r.data as Record<string, { saved?: number; error?: string }>)
+export const storeBrokerPrice = (securities_id: number, source: string, price_date: string) =>
+  api.post('/market-data/price-mismatches/use-broker-price', { securities_id, source, price_date }).then(r => r.data as { ok: boolean; price: number })
 export const getPriceMismatches = () =>
   api.get('/market-data/price-mismatches').then(r => r.data as { has_broker_prices: boolean; compared: number; tolerance_pct: number; rows: PriceMismatch[] })
 

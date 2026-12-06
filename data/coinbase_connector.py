@@ -1298,3 +1298,76 @@ def run_coinbase_import(
         update_accounts_balances(cash_account_id)
 
     return counts
+
+
+# ---------------------------------------------------------------------------
+# Coinbase's own daily closes, for Market Data → Price Feeds → "Prices that differ from your broker"
+# ---------------------------------------------------------------------------
+
+def save_reference_prices(days: int = 5) -> int:
+    """Store Coinbase's daily close (00:00 UTC, the same day boundary as Yahoo and TradingView use for crypto) of every
+    crypto still held in a Coinbase account, for the last few completed days, in Broker_Prices (source 'coinbase').
+    Uses Coinbase's public market data, so no login is needed. The product is the coin against the security's
+    currency (BTCEUR → BTC-EUR). Returns how many prices were stored."""
+    import datetime as _dt
+    import logging
+    import requests
+    from database.connection import get_connection as _get_conn
+    log = logging.getLogger(__name__)
+    conn = _get_conn()
+    saved = 0
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT s.Securities_Id, s.Ticker, s.Yahoo_Ticker, c.Currencies_ShortName
+            FROM Investments i JOIN Accounts a ON a.Accounts_Id = i.Accounts_Id
+            JOIN Institutions n ON n.Institutions_Id = a.Institutions_Id
+            JOIN Securities s ON s.Securities_Id = i.Securities_Id
+            LEFT JOIN Currencies c ON c.Currencies_Id = s.Currencies_Id
+            WHERE n.Institutions_Name ILIKE '%%coinbase%%' AND s.Is_Active
+            GROUP BY 1, 2, 3, 4
+            HAVING SUM(CASE WHEN i.Action IN ('Buy', 'Reinvest', 'ShrIn') THEN i.Quantity
+                            WHEN i.Action IN ('Sell', 'ShrOut') THEN -i.Quantity ELSE 0 END) > 0""")
+        held = cur.fetchall()
+        today = _dt.datetime.now(_dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        start = today - _dt.timedelta(days=days)
+        for sec_id, ticker, yahoo, ccy in held:
+            ccy = (ccy or "EUR").upper()
+            base = ""
+            if yahoo and "-" in yahoo:
+                base = yahoo.split("-")[0]
+            elif ticker and ticker.upper().endswith(ccy) and len(ticker) > len(ccy):
+                base = ticker[:-len(ccy)]
+            if not base:
+                continue
+            product = f"{base.upper()}-{ccy}"
+            try:
+                r = requests.get(f"https://api.coinbase.com/api/v3/brokerage/market/products/{product}/candles",
+                                 params={"start": int(start.timestamp()), "end": int(today.timestamp()), "granularity": "ONE_DAY"},
+                                 timeout=15)
+                if not r.ok:
+                    log.info("Coinbase candles for %s: HTTP %s", product, r.status_code)
+                    continue
+                candles = r.json().get("candles") or []
+            except Exception as e:
+                log.info("Coinbase candles for %s failed: %s", product, e)
+                continue
+            for k in candles:
+                day = _dt.datetime.fromtimestamp(int(k["start"]), _dt.timezone.utc)
+                if day >= today or not k.get("close"):
+                    continue        # today's candle is still moving: not a close yet
+                cur.execute("""
+                    INSERT INTO Broker_Prices (Securities_Id, Source, Price_Date, Price, Currency, Exchange, Symbol)
+                    VALUES (%s, 'coinbase', %s, %s, %s, 'COINBASE', %s)
+                    ON CONFLICT (Securities_Id, Source, Price_Date) DO UPDATE
+                    SET Price = EXCLUDED.Price, Currency = EXCLUDED.Currency, Exchange = EXCLUDED.Exchange,
+                        Symbol = EXCLUDED.Symbol, Saved_At = NOW()""",
+                    (int(sec_id), day.date(), float(k["close"]), ccy, product))
+                saved += 1
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return saved

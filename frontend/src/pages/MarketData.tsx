@@ -10,7 +10,8 @@ import type { ColDef, ICellRendererParams, RowClickedEvent } from 'ag-grid-commu
 import Plot from '@/components/Plot'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import { useRole } from '@/lib/auth'
-import { getCurrencies, getSecurities, getPriceAnomalies, getPriceFeedProblems, retryPriceFeed, getPriceMismatches, refreshFx, upsertSecurity, upsertCurrency, api, downloadCountryExposure, downloadYahooInfo, downloadYahooDividends, downloadStockSplits, downloadFundComposition, downloadMorningstar, downloadFundamentals, downloadYahooPrices, downloadTvInfo, downloadTvPrices, downloadSolidusBonds, downloadIsin, getWatchlist, upsertWatchlistItem, deleteWatchlistItem, getAlertsDefinitions, saveAlert, toggleAlert, deleteAlert, searchTicker, lookupTicker, getTaxCategoryRules, getIssuers, getShillerCape, getShillerCapeSummary, downloadShillerCape, getCountryCapeRatios, upsertCountryCapeRatio, deleteCountryCapeRatio, downloadCountryCapeRatios, getInterestRates, getInterestRatesSummary, downloadInterestRates, getRateSeriesDefs, saveRateSeries, deleteRateSeries, addRateValue, getRateTracking, saveRateTracking, deleteRateTracking, getRateFundDurations } from '@/lib/api'
+import { getCurrencies, getSecurities, getPriceAnomalies, getPriceFeedProblems, retryPriceFeed, getPriceMismatches, refreshBrokerPrices, storeBrokerPrice, refreshFx, upsertSecurity, upsertCurrency, api, downloadCountryExposure, downloadYahooInfo, downloadYahooDividends, downloadStockSplits, downloadFundComposition, downloadMorningstar, downloadFundamentals, downloadYahooPrices, downloadTvInfo, downloadTvPrices, downloadSolidusBonds, downloadIsin, getWatchlist, upsertWatchlistItem, deleteWatchlistItem, getAlertsDefinitions, saveAlert, toggleAlert, deleteAlert, searchTicker, lookupTicker, getTaxCategoryRules, getIssuers, getShillerCape, getShillerCapeSummary, downloadShillerCape, getCountryCapeRatios, upsertCountryCapeRatio, deleteCountryCapeRatio, downloadCountryCapeRatios, getInterestRates, getInterestRatesSummary, downloadInterestRates, getRateSeriesDefs, saveRateSeries, deleteRateSeries, addRateValue, getRateTracking, saveRateTracking, deleteRateTracking, getRateFundDurations } from '@/lib/api'
+import type { PriceMismatch } from '@/lib/api'
 import { PageHeader, Input, Button, Spinner, Card, CardBody, ColHeader, useSortTable, useEscapeKey, ColumnsMenu, CopyToExcelButton, AG_GRID_COLUMN_TYPES, Tooltip } from '@/components/ui'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { MarketWatchTab } from '@/components/MarketWatch'
@@ -538,20 +539,50 @@ const FEED_LABEL: Record<string, string> = { yahoo: 'Yahoo', tradingview: 'Tradi
 // ── Price Feeds: Oikos's close against the broker's own close of the same day ──────────────────
 function BrokerPriceCheck() {
   const navigate = useNavigate()
+  const qc = useQueryClient()
+  const { isAdmin } = useRole()
   const { data, isLoading } = useQuery({ queryKey: ['price-mismatches'], queryFn: getPriceMismatches })
+  const [note, setNote] = useState('')
+  const refresh = useMutation({
+    mutationFn: refreshBrokerPrices,
+    onSuccess: res => {
+      setNote(Object.entries(res).map(([k, v]) => `${BROKER_NAMES[k] ?? k}: ${v.error ? v.error : `${v.saved} price(s)`}`).join(' · '))
+      qc.invalidateQueries({ queryKey: ['price-mismatches'] })
+    },
+    onError: (e: Error) => setNote(e.message),
+  })
+  const store = useMutation({
+    mutationFn: (r: PriceMismatch) => storeBrokerPrice(r.securities_id, r.source, r.price_date),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['price-mismatches'] })
+      qc.invalidateQueries({ queryKey: ['price-history'] })
+    },
+  })
   if (isLoading || !data) return null
   const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 4 })
   return (
     <div className="border-t border-slate-200 mt-2">
       <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 text-xs text-slate-600">
+        {isAdmin && (
+          <div className="float-right ml-4 text-right">
+            <button onClick={() => refresh.mutate()} disabled={refresh.isPending}
+              className="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-50">
+              {refresh.isPending ? 'Refreshing…' : 'Refresh broker prices'}
+            </button>
+            {note && <div className="mt-1 text-slate-500">{note}</div>}
+          </div>
+        )}
         <b>Prices that differ from your broker.</b> Each Interactive Brokers Flex fetch brings IB's own closing price of every
-        position; Oikos compares it with its price for the same day. A gap over {data.tolerance_pct}% usually means the Yahoo
-        ticker or TradingView symbol points at another exchange than IB's: pick the one on IB's exchange in the security's
-        Setup and download its prices again, and the row clears by itself.
+        position, a connected Saxo Bank login brings Saxo's every 3 hours and Coinbase's daily closes of the crypto you hold
+        there come every 6 hours (Refresh fetches all three now, IB with the Flex token saved in Importers); Oikos compares them with its price for the same
+        day. A gap over {data.tolerance_pct}% usually means the Yahoo ticker or TradingView symbol points at another exchange
+        than the broker's: pick the one on the broker's exchange in the security's Setup and download its prices again, and the
+        row clears by itself. Or keep the broker's price for that day with <b>Use</b>: the downloads then leave it alone.
         {data.has_broker_prices
           ? <> {data.compared} position(s) compared.</>
           : <> <b>No broker prices yet:</b> add the <b>Open Positions</b> section (with Mark Price, ISIN, Listing Exchange and
-            Report Date) to your IB Flex query, then fetch it in Importers → Brokerage → Interactive Brokers.</>}
+            Report Date) to your IB Flex query, then fetch it in Importers → Brokerage → Interactive Brokers; or connect Saxo Bank
+            in Importers → Brokerage → Saxo Bank.</>}
       </div>
       {data.has_broker_prices && (data.rows.length === 0 ? (
         <div className="py-8 text-center text-sm text-slate-500">Every compared price matches the broker's.</div>
@@ -561,8 +592,8 @@ function BrokerPriceCheck() {
             <thead className="text-xs text-slate-500 border-b border-slate-200">
               <tr className="text-left">
                 <th className="px-3 py-2">Security</th><th className="px-3 py-2">Date</th>
-                <th className="px-3 py-2 text-right">Oikos</th><th className="px-3 py-2 text-right">IB</th>
-                <th className="px-3 py-2 text-right">Gap</th><th className="px-3 py-2">IB exchange</th><th className="px-3 py-2">Oikos sources</th>
+                <th className="px-3 py-2 text-right">Oikos</th><th className="px-3 py-2 text-right">Broker</th>
+                <th className="px-3 py-2 text-right">Gap</th><th className="px-3 py-2">Broker exchange</th><th className="px-3 py-2">Oikos sources</th>{isAdmin && <th className="px-3 py-2"></th>}
               </tr>
             </thead>
             <tbody>
@@ -574,10 +605,17 @@ function BrokerPriceCheck() {
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap">{fmtDate(r.price_date)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmt(r.oikos_price)}{r.oikos_source && <div className="text-xs text-slate-500">{r.oikos_source}</div>}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(r.broker_price)} {r.currency ?? ''}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(r.broker_price)} {r.currency ?? ''}<div className="text-xs text-slate-500">{BROKER_NAMES[r.source] ?? r.source}</div></td>
                   <td className={`px-3 py-2 text-right tabular-nums font-semibold ${Math.abs(r.diff_pct) >= 1 ? 'text-red-600' : 'text-amber-600'}`}>{r.diff_pct > 0 ? '+' : ''}{r.diff_pct.toFixed(2)}%</td>
                   <td className="px-3 py-2 font-mono text-xs">{[r.broker_exchange, r.broker_symbol].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="px-3 py-2 font-mono text-xs">{r.yahoo_ticker && <div>Yahoo {r.yahoo_ticker}</div>}{r.tv_symbol && <div>TV {r.tv_symbol}</div>}</td>
+                  {isAdmin && (
+                    <td className="px-3 py-2 text-right">
+                      <button onClick={() => store.mutate(r)} disabled={store.isPending}
+                        title={`Store ${BROKER_NAMES[r.source] ?? r.source}'s ${fmt(r.broker_price)} as the price of ${fmtDate(r.price_date)}`}
+                        className="px-2 py-0.5 rounded border border-slate-300 text-xs text-slate-700 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap">Use</button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -587,6 +625,8 @@ function BrokerPriceCheck() {
     </div>
   )
 }
+
+const BROKER_NAMES: Record<string, string> = { ib: 'Interactive Brokers', saxo: 'Saxo Bank', coinbase: 'Coinbase' }
 
 function PriceFeedsTab() {
   const navigate = useNavigate()

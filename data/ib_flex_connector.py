@@ -180,6 +180,9 @@ _IB_PERM_ERROR_HINTS: dict[str, str] = {
     "IB Key could not be found":  "Token not recognised by IB.  Double-check the token value and try again.",
     "Account details could not":  "IB could not retrieve account details.  Check that the Query ID belongs to this account.",
     "Access Denied":              "Access denied — in IB portal edit the Flex Query → tick 'Allow Web Service Access' at the bottom → Save.",
+    "Too many failed attempts":   "IB has paused this token after several failed requests. It lifts by itself: wait an hour or so, then fetch "
+                                  "once — each new try while paused can extend it. If the token has an IP restriction (IB → Reports → "
+                                  "Flex Web Service), check it allows this server's internet address; or generate a new token.",
 }
 
 

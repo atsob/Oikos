@@ -2293,3 +2293,69 @@ def run_charges_import(
         update_investment_balances()
 
     return counts
+
+
+# ===========================================================================
+# Saxo's own closing prices, for Market Data → Price Feeds → "Prices that differ from your broker"
+# ===========================================================================
+
+_PRICED_ASSET_TYPES = frozenset({"Stock", "Etf", "Etc", "Etn", "Fund", "MutualFund"})
+
+
+def save_reference_prices(access_token: str, use_sim: bool = False, days: int = 3) -> int:
+    """Store Saxo's daily close of every stock / ETF / fund position for its last few trading days in Broker_Prices
+    (source 'saxo'), from Saxo's daily chart bars, which carry their date. Today's bar is skipped while the market is
+    open: it is not a close yet. Positions are matched to securities by the Saxo Bank import mapping, then the ticker
+    (with and without the ":xnas" suffix); unmatched ones are skipped. Returns how many prices were stored."""
+    import datetime as _dt
+    base_url = _api_base(use_sim)
+    data = _api_get(access_token, f"{base_url}/port/v1/netpositions/me",
+                    {"FieldGroups": "NetPositionBase,DisplayAndFormat", "$top": 1000})
+    from database.connection import get_connection as _get_conn
+    from database.queries import get_security_mappings as _get_map
+    mappings = _get_map("Saxo Bank")
+    today = _dt.datetime.now(_dt.timezone.utc).date()
+    conn = _get_conn()
+    saved = 0
+    try:
+        cur = conn.cursor()
+        for p in data.get("Data", []):
+            base, fmt = p.get("NetPositionBase") or {}, p.get("DisplayAndFormat") or {}
+            if base.get("AssetType") not in _PRICED_ASSET_TYPES or not base.get("Uic"):
+                continue
+            symbol, name = fmt.get("Symbol") or "", fmt.get("Description") or ""
+            sec_id = mappings.get(symbol) or mappings.get(name)
+            if not sec_id and symbol:
+                cur.execute("SELECT Securities_Id FROM Securities WHERE Ticker IN (%s, %s) ORDER BY Is_Active DESC LIMIT 1",
+                            (symbol, symbol.split(":")[0]))
+                row = cur.fetchone()
+                sec_id = row[0] if row else None
+            if not sec_id:
+                continue
+            try:
+                bars = _api_get(access_token, f"{base_url}/chart/v3/charts",
+                                {"AssetType": base["AssetType"], "Uic": base["Uic"], "Horizon": 1440, "Count": days}).get("Data") or []
+            except Exception as e:
+                log.info("Saxo daily chart for %s failed: %s", symbol, e)
+                continue
+            exchange = symbol.split(":")[1].upper() if ":" in symbol else None
+            for b in bars:
+                close = b.get("Close", b.get("CloseMid"))
+                day = (b.get("Time") or "")[:10]
+                if not close or not day or (day >= today.isoformat() and base.get("IsMarketOpen")):
+                    continue
+                cur.execute("""
+                    INSERT INTO Broker_Prices (Securities_Id, Source, Price_Date, Price, Currency, Exchange, Symbol)
+                    VALUES (%s, 'saxo', %s, %s, %s, %s, %s)
+                    ON CONFLICT (Securities_Id, Source, Price_Date) DO UPDATE
+                    SET Price = EXCLUDED.Price, Currency = EXCLUDED.Currency, Exchange = EXCLUDED.Exchange,
+                        Symbol = EXCLUDED.Symbol, Saved_At = NOW()""",
+                    (int(sec_id), day, float(close), fmt.get("Currency") or None, exchange, symbol.split(":")[0] or None))
+                saved += 1
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return saved

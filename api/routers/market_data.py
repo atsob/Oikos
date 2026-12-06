@@ -813,7 +813,7 @@ _BROKER_SQL = """
 
 @router.get("/price-mismatches")
 def get_price_mismatches():
-    """Held securities whose Oikos close differs from the broker's own close of the same day (IB Flex Open Positions).
+    """Held securities whose Oikos close differs from the broker's own close of the same day (IB Flex Open Positions, Saxo positions).
     Usually the Yahoo ticker or TradingView symbol points at another exchange than the one the broker uses."""
     with get_db() as conn:
         with conn.cursor() as cur:
@@ -821,6 +821,7 @@ def get_price_mismatches():
             have = cur.fetchone()[0] > 0
         df = pd.read_sql(_BROKER_SQL, conn) if have else pd.DataFrame()
     rows, compared = [], 0
+    df = df.astype(object).where(df.notna(), None)    # an empty column of one broker (IB saves no currency) must stay None, not NaN
     for r in df.to_dict("records"):
         bp, op = float(r["broker_price"]), r["oikos_price"]
         if op is None or (isinstance(op, float) and math.isnan(op)) or not float(op):
@@ -845,6 +846,94 @@ def get_price_mismatches():
                      "yahoo_ticker": r["yahoo_ticker"] or None, "tv_symbol": tv})
     rows.sort(key=lambda x: -abs(x["diff_pct"]))
     return {"has_broker_prices": have, "compared": compared, "tolerance_pct": BROKER_PRICE_TOLERANCE_PCT, "rows": rows}
+
+
+BROKER_NAMES = {"ib": "Interactive Brokers", "saxo": "Saxo Bank", "coinbase": "Coinbase"}
+
+
+@router.post("/price-mismatches/refresh")
+def refresh_broker_prices():
+    """Fetch the brokers' closing prices now: IB (with the Flex token and query saved in Importers; IB refreshes a Flex
+    statement once a day, so the day's statement is reused once fetched), Saxo (when connected) and Coinbase."""
+    out = {}
+    token = ""
+    try:
+        import json as _json
+        from database.queries import get_app_setting
+        ib = _json.loads(get_app_setting("importer_ib") or "{}")
+        token, query_id = (ib.get("token") or "").strip(), (ib.get("query_id") or "").strip()
+        import time as _time
+        paused = float(get_app_setting("ib_flex_paused_until") or 0)
+        if not (token and query_id):
+            out["ib"] = {"error": "no Flex token saved in Importers"}
+        elif _time.time() < paused:
+            # IB paused the token after failed requests: another try now would only extend the pause
+            out["ib"] = {"error": f"IB paused the token; not asked again for {int((paused - _time.time()) // 60) + 1} min"}
+        else:
+            from api.routers.bank_router import ib_flex_fetch
+            res = ib_flex_fetch({"token": token, "query_id": query_id})
+            out["ib"] = {"saved": res.get("reference_prices") or 0}
+    except Exception as e:
+        msg = str(getattr(e, "detail", "") or e)
+        if "too many failed attempts" in msg.lower():
+            from database.queries import save_app_setting
+            import time as _time
+            save_app_setting("ib_flex_paused_until", str(_time.time() + 3600))
+            msg = "IB paused the token after failed requests; wait an hour, then fetch once"
+        out["ib"] = {"error": (msg.replace(token, "…") if token else msg)[:200]}
+    try:
+        from data.saxo_session import ensure_access_token, SaxoNotConnected
+        from data.saxo_connector import save_reference_prices as _saxo
+        try:
+            tok = ensure_access_token()
+            out["saxo"] = {"saved": _saxo(tok["access_token"], bool(tok.get("use_sim")))}
+        except SaxoNotConnected:
+            out["saxo"] = {"error": "not connected"}
+    except Exception as e:
+        out["saxo"] = {"error": str(e)[:200]}
+    try:
+        from data.coinbase_connector import save_reference_prices as _cb
+        out["coinbase"] = {"saved": _cb()}
+    except Exception as e:
+        out["coinbase"] = {"error": str(e)[:200]}
+    return out
+
+
+class UseBrokerPrice(BaseModel):
+    securities_id: int
+    source: str
+    price_date: date
+
+
+@router.post("/price-mismatches/use-broker-price")
+def use_broker_price(body: UseBrokerPrice):
+    """Store the broker's close of that day as the security's price for the day (Source 'Broker: <name>'), which the
+    Yahoo and TradingView downloads then leave alone."""
+    if body.source not in BROKER_NAMES:
+        raise HTTPException(400, "Unknown broker")
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT bp.Price, h.Close FROM Broker_Prices bp
+                           LEFT JOIN Historical_Prices h ON h.Securities_Id = bp.Securities_Id AND h.Date = bp.Price_Date
+                           WHERE bp.Securities_Id = %s AND bp.Source = %s AND bp.Price_Date = %s""",
+                        (body.securities_id, body.source, body.price_date))
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(404, "No broker price for that day")
+            bp, op = float(row[0]), (float(row[1]) if row[1] else None)
+            if op:                  # the same pence / pounds scaling as the comparison
+                ratio = bp / op
+                if 95 < ratio < 105:
+                    bp /= 100
+                elif 0.0095 < ratio < 0.0105:
+                    bp *= 100
+            cur.execute("""INSERT INTO Historical_Prices (Securities_Id, Date, Close, Source, Downloaded_At)
+                           VALUES (%s, %s, %s, %s, NOW())
+                           ON CONFLICT (Securities_Id, Date) DO UPDATE
+                           SET Close = EXCLUDED.Close, Source = EXCLUDED.Source, Downloaded_At = NOW()""",
+                        (body.securities_id, body.price_date, bp, f"Broker: {BROKER_NAMES[body.source]}"))
+        conn.commit()
+    return {"ok": True, "price": bp}
 
 
 @router.post("/refresh-prices")

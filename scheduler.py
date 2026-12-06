@@ -333,6 +333,9 @@ def _weekly_summary_job():
         _record_job("weekly_summary", "error", str(e))
 
 
+_last_coinbase_prices = 0.0     # when Coinbase's daily closes were last saved (epoch seconds)
+
+
 def _market_data_job():
     logging.info("Running market data refresh…")
     errors = []
@@ -357,6 +360,16 @@ def _market_data_job():
     _step("TradingView prices", "tradingview", lambda: download_historical_prices_from_tradingview(tsperiod="1d"))
     _step("Bond prices", "solidus", download_bond_prices_from_solidus)
     _step("FX rates", "fx", lambda: download_historical_fx(tsperiod="3d"))   # 3 d to catch weekend gaps on Monday
+
+    # every 6 hours, Coinbase's daily closes for Market Data → Price Feeds (never fails the refresh)
+    global _last_coinbase_prices
+    if time.time() - _last_coinbase_prices >= 6 * 3600:
+        _last_coinbase_prices = time.time()
+        try:
+            from data.coinbase_connector import save_reference_prices as _cb_prices
+            logging.info(f"Coinbase closing prices: {_cb_prices()} saved.")
+        except Exception as e:
+            logging.warning(f"Coinbase closing prices failed: {e}")
 
     if errors:
         _record_job("market_data", "error", "; ".join(errors))
@@ -675,13 +688,28 @@ def _bank_balances_job():
         _record_job("bank_balances", "error", str(e)[:300])
 
 
+_last_saxo_prices = 0.0     # when Saxo's closing prices were last saved (epoch seconds)
+
+
 def _saxo_token_refresh_job():
     """Keep the Saxo login alive: refresh the token before the refresh token lapses (see data/saxo_session.py)."""
     try:
         from data.saxo_session import ensure_access_token, SaxoNotConnected
         try:
-            ensure_access_token(force=True)
-            _record_job("saxo_token_refresh", "success", "Token refreshed")
+            tok = ensure_access_token(force=True)
+            msg = "Token refreshed"
+            global _last_saxo_prices
+            if time.time() - _last_saxo_prices >= 3 * 3600:
+                # a few times a day, Saxo's closing prices for Market Data → Price Feeds (compared with Oikos's)
+                try:
+                    from data.saxo_connector import save_reference_prices
+                    n = save_reference_prices(tok["access_token"], bool(tok.get("use_sim")))
+                    msg += f"; {n} closing price(s) saved"
+                    _last_saxo_prices = time.time()
+                except Exception as pe:
+                    logging.warning(f"Saxo closing prices failed: {pe}")
+                    msg += f"; closing prices failed: {str(pe)[:150]}"
+            _record_job("saxo_token_refresh", "success", msg)
         except SaxoNotConnected as e:
             _record_job("saxo_token_refresh", "success" if "not connected yet" in str(e) else "error", str(e))
     except Exception as e:

@@ -2,6 +2,12 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-06
+
+### Added
+- **Market Data → Price Feeds compares Saxo Bank and Coinbase prices too.** With Saxo Bank connected, Oikos saves Saxo's closing price of every stock, ETF and fund position every 3 hours; it also reads Coinbase's daily close of each crypto held in a Coinbase account every 6 hours (no login needed). Those that differ from Oikos's price for the same day are listed next to the Interactive Brokers ones, and each row names the broker.
+- **Refresh broker prices, and use a broker's price.** A button fetches IB's (with the Flex token saved in Importers), Saxo's and Coinbase's prices now, and **Use** on a row stores the broker's price as the security's price for that day; the Yahoo and TradingView downloads leave it alone.
+
 ## 2026-12-05
 
 ### Fixed
