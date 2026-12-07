@@ -5,6 +5,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-07
 
 ### Fixed
+- **Bank fetch no longer comes back empty right after another.** A **Fetch & Match** from the bank now tells the bank you are at the screen, so it is not counted as one of the few background reads a day a bank allows. If a bank still sends nothing for a few minutes after several fetches in a row, Oikos shows the transactions it sent at the last fetch and says so, instead of "no booked transactions".
 - **Coinbase Trade Rebates now add to your holding.** A rebate paid in a coin (EURC, say) was counted as income but its units were left out of the position, so Oikos showed fewer units than Coinbase. Rebates are now booked like staking rewards: income that also adds the units.
 
 ## 2026-12-06

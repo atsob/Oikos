@@ -991,7 +991,7 @@ export const ebBalances = () => api.get<Record<string, EbStoredBalance>>('/bank/
 export const ebRefreshBalances = () => api.post<{ ok: number; failed: number; errors: string[] }>('/bank/enablebanking/refresh-balances').then(r => r.data)
 export const ebLinked = (accountId: number) => api.get<{ linked: boolean; bank?: string; account?: string; iban?: string; valid_until?: string | null }>(`/bank/enablebanking/linked/${accountId}`).then(r => r.data)
 export const ebFetch = (data: { account_id: number; date_from: string; date_to?: string }) =>
-  api.post<{ rows: EbRow[]; balance: { amount: number | null; currency: string; date: string | null; type: string } | null; bank: string; account: string }>('/bank/enablebanking/fetch', data).then(r => r.data)
+  api.post<{ rows: EbRow[]; balance: { amount: number | null; currency: string; date: string | null; type: string } | null; bank: string; account: string; cached?: boolean }>('/bank/enablebanking/fetch', data).then(r => r.data)
 
 // ── Coinbase ──────────────────────────────────────────────────────────────────
 export const getImporterSettings = (key: string) => api.get(`/bank/importer-settings/${key}`).then(r => r.data)

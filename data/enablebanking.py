@@ -19,6 +19,8 @@ when a bank is connected again, the uid does not), eb_pending_state (the state o
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import unicodedata
 import json
 import secrets
@@ -80,8 +82,29 @@ def _jwt() -> str:
     return tok
 
 
+# PSU headers of the user at the screen: with them the bank treats a read as made by the user, not in the background,
+# so its daily limit of background reads (often 4 per account) does not apply. Some banks (Alpha Bank) answer a read
+# over that limit with an empty list instead of an error. Set only for reads the user started (psu_present).
+_PSU: contextvars.ContextVar[dict | None] = contextvars.ContextVar("eb_psu", default=None)
+
+
+@contextlib.contextmanager
+def psu_present(ip: str | None, user_agent: str | None):
+    hdrs = {k: v for k, v in (("Psu-Ip-Address", ip), ("Psu-User-Agent", user_agent)) if v}
+    token = _PSU.set(hdrs or None)
+    try:
+        yield
+    finally:
+        _PSU.reset(token)
+
+
 def _req(method: str, path: str, **kw) -> Any:
-    r = requests.request(method, BASE + path, headers={"Authorization": f"Bearer {_jwt()}"}, timeout=_TIMEOUT, **kw)
+    psu = _PSU.get()
+    r = requests.request(method, BASE + path, headers={"Authorization": f"Bearer {_jwt()}", **(psu or {})},
+                         timeout=_TIMEOUT, **kw)
+    if psu and r.status_code in (400, 422) and "PSU_HEADER" in r.text:
+        # The bank refused the headers (an address it does not accept, say): read as a background request instead.
+        r = requests.request(method, BASE + path, headers={"Authorization": f"Bearer {_jwt()}"}, timeout=_TIMEOUT, **kw)
     if r.status_code == 429:
         raise EnableBankingError("The bank's daily limit of reads for this account is used up; try again tomorrow "
                                  "(banks allow only a few reads a day per account).")

@@ -7,7 +7,7 @@ import math
 import pandas as pd
 from datetime import date as _date
 from typing import List, Optional
-from fastapi import APIRouter, UploadFile, File, HTTPException, Query
+from fastapi import APIRouter, UploadFile, File, HTTPException, Query, Request
 from pydantic import BaseModel
 from database.connection import get_connection, get_db
 from database import crud
@@ -865,8 +865,20 @@ def eb_linked(account_id: int):
             "valid_until": c.get("valid_until")}
 
 
+_EB_RECENT: dict[int, tuple[float, str, str, list]] = {}   # account_id -> (time, from, to, rows) of the last fetch with rows
+_EB_RECENT_TTL = 30 * 60
+
+
+def _psu_of(request: Request) -> tuple[str | None, str | None]:
+    """The user's address and browser, as seen through Cloudflare/Caddy, for Enable Banking's PSU headers."""
+    h = request.headers
+    ip = h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip() \
+        or (request.client.host if request.client else None)
+    return ip or None, h.get("user-agent")
+
+
 @router.post("/enablebanking/fetch")
-def eb_fetch(data: dict):
+def eb_fetch(data: dict, request: Request):
     """Booked transactions of the bank account linked to `account_id`, as statement rows for Import & Reconcile,
     plus the bank's balance."""
     from data import enablebanking as eb
@@ -883,10 +895,22 @@ def eb_fetch(data: dict):
     if d1 and d1 < d0:
         raise HTTPException(400, "date_to is before date_from")
     invert = bool(eb.account_options().get(a["hash"], {}).get("invert"))
-    rows = _eb_call(eb.transactions, a["uid"], d0, d1, invert)
-    bal = _eb_call(eb.account_balance, account_id, a["uid"], a["hash"])
+    with eb.psu_present(*_psu_of(request)):   # the user pressed Fetch: not a background read
+        rows = _eb_call(eb.transactions, a["uid"], d0, d1, invert)
+        bal = _eb_call(eb.account_balance, account_id, a["uid"], a["hash"])
     eb.store_balance(account_id, c["bank"], bal)
-    return {"rows": rows, "balance": bal, "bank": c["bank"], "account": a["name"]}
+    import time as _t
+    hi = (d1 or _date.today()).isoformat()
+    cached = False
+    prev = _EB_RECENT.get(account_id)
+    if rows:
+        _EB_RECENT[account_id] = (_t.time(), d0.isoformat(), hi, rows)
+    elif prev and _t.time() - prev[0] < _EB_RECENT_TTL and prev[1] <= d0.isoformat() and hi <= prev[2]:
+        # Some banks (Alpha Bank) send an empty list for a few minutes after several reads in a row: show the
+        # transactions the bank sent for this account a moment ago instead of "none".
+        rows = [r for r in prev[3] if d0.isoformat() <= r["date"] <= hi]
+        cached = bool(rows)
+    return {"rows": rows, "balance": bal, "bank": c["bank"], "account": a["name"], "cached": cached}
 
 
 # ── Saxo Bank ─────────────────────────────────────────────────────────────────

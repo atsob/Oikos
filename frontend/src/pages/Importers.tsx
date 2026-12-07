@@ -356,7 +356,9 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
       setStmtBalance(data.balance?.amount ?? null)
       qcReconcile.invalidateQueries({ queryKey: ['eb-balances'] })   // the fetch stored the bank's new balance
       setStmtDate(data.balance?.date ?? ebTo)
-      setEmptyMsg(data.rows.length ? '' : `${data.bank} has no booked transactions for this account between those dates.`)
+      setEmptyMsg(data.rows.length
+        ? (data.cached ? `${data.bank} sent no transactions this time (banks sometimes do for a few minutes after several reads in a row), so these are the ones it sent at the last fetch.` : '')
+        : `${data.bank} sent no booked transactions for this account between those dates. Right after several fetches in a row a bank can send none for a few minutes; if you expected some, try again shortly.`)
       const note = `${data.bank}, ${ebFrom} to ${ebTo}`
       if (!notes || notes === autoNote) setNotes(note)   // keep a note the user typed
       setAutoNote(note)
