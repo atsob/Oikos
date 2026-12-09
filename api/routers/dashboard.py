@@ -879,25 +879,47 @@ def get_insights():
                       AND t.Transfers_Id IS NULL AND t.Total_Amount <> 0 {scope_sql('t.Accounts_Id')}
                     GROUP BY 1 HAVING COUNT(*) >= 3
                 )
-                SELECT t.Date AS date, COALESCE(p.Payees_Name, t.Description, '?') AS payee,
-                       t.Description AS description,
+                SELECT t.Transactions_Id AS transaction_id, t.Accounts_Id AS account_id,
+                       t.Date AS date, COALESCE(p.Payees_Name, t.Description, '?') AS payee,
+                       t.Description AS description, t.Installment_Group_Id AS installment_group_id,
                        ROUND(t.Total_Amount::numeric,2) AS amount,
                        ROUND(s.mean_amt::numeric,2) AS typical,
-                       ROUND(ABS(ABS(t.Total_Amount) - s.mean_amt) / NULLIF(s.std_amt,0),1) AS z_score,
-                       s.sample_count
+                       s.sample_count,
+                       -- the same amount charged by the payee before in the window: a repeat, not an outlier
+                       (SELECT COUNT(*) FROM Transactions o
+                         WHERE o.Payees_Id IS NOT DISTINCT FROM t.Payees_Id AND o.Transactions_Id <> t.Transactions_Id
+                           AND o.Date >= CURRENT_DATE - INTERVAL '90 days' AND o.Transfers_Id IS NULL
+                           AND ABS(ABS(o.Total_Amount) - ABS(t.Total_Amount)) < 0.01) AS repeats
                 FROM Transactions t
                 LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
                 JOIN stats s ON s.payee = COALESCE(p.Payees_Name,'Unknown')
                 WHERE t.Date >= CURRENT_DATE - INTERVAL '14 days' AND t.Is_Draft = FALSE {scope_sql('t.Accounts_Id')}
+                  AND t.Transfers_Id IS NULL
                   AND ABS(ABS(t.Total_Amount) - s.mean_amt) / NULLIF(s.std_amt,0) >= 2.5
-                ORDER BY ABS(t.Total_Amount) DESC LIMIT 3
+                  AND ABS(ABS(t.Total_Amount) - s.mean_amt) >= 0.25 * s.mean_amt
+                ORDER BY ABS(t.Total_Amount) DESC LIMIT 20
             """, conn)
+            from api.routers.recurring import _instalment
+            shown = 0
             for _, row in df.iterrows():
                 desc = str(row.get("description") or "").strip()
+                # An instalment (card instalments, or a description ending in a counter such as "13/24") and an amount
+                # the payee has charged before are expected, however far from the payee's average they are.
+                if pd.notna(row.get("installment_group_id")) or _instalment(desc) or int(row["repeats"] or 0) > 0:
+                    continue
                 desc_part = f" - {desc}" if desc and desc not in ("?", str(row["payee"])) else ""
+                amt, typ = abs(float(row["amount"])), float(row["typical"])
+                rel = (amt - typ) / typ * 100 if typ else 0
+                how = f"{rel:.0f}% above" if rel >= 0 else f"{-rel:.0f}% below"
+                if rel >= 100:
+                    how = f"{amt / typ:.1f} times"
                 insights.append({"type": "info", "icon": "unusual_tx",
                     "title": f"Unusual transaction: {row['payee']}",
-                    "message": f"EUR {abs(float(row['amount'])):,.2f} on {str(row['date'])[:10]} with {row['payee']}{desc_part} - {float(row['z_score'])}x above the usual EUR {float(row['typical']):,.2f} (based on {row['sample_count']} transactions)."})
+                    "message": f"EUR {amt:,.2f} on {str(row['date'])[:10]} with {row['payee']}{desc_part} - {how} the usual EUR {typ:,.2f} (average of {row['sample_count']} transactions in 90 days).",
+                    "transaction_id": int(row["transaction_id"]), "tx_account_id": int(row["account_id"])})
+                shown += 1
+                if shown >= 3:
+                    break
         except Exception:
             pass
         try:

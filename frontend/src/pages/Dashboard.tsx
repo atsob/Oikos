@@ -45,6 +45,8 @@ interface Insight {
   // account name embedded in title/message become a click-through to its Cash
   // Register (or Investments) transactions, via the same AccountLink used elsewhere.
   account_id?: number; account_type?: string; account_name?: string
+  // Set on a single-transaction insight (unusual_tx): a click opens that transaction in the Cash Register.
+  transaction_id?: number; tx_account_id?: number
 }
 
 // Swaps the account name inside an insight's title/message for a clickable
@@ -84,6 +86,7 @@ function saveDismissed(s: Set<string>) {
 function InsightsPanel({ insights }: { insights: Insight[] }) {
   const [open, setOpen] = usePersist('dashboard_insights_open', false)
   const [dismissed, setDismissed] = React.useState<Set<string>>(loadDismissed)
+  const navigate = useNavigate()
   const financial = insights.filter(i => !SEC_ICONS.has(i.icon) && !dismissed.has(i.title))
   const dismiss = (title: string) => {
     const next = new Set(dismissed).add(title)
@@ -105,14 +108,18 @@ function InsightsPanel({ insights }: { insights: Insight[] }) {
           {financial.map((ins, i) => {
             const s = I_STYLES[ins.type]
             return (
-              <div key={i} className={`flex gap-3 p-3 rounded-lg border ${s.bg} ${s.border}`}>
+              <div key={i} className={`flex gap-3 p-3 rounded-lg border ${s.bg} ${s.border}${ins.transaction_id != null ? ' cursor-pointer hover:brightness-95' : ''}`}
+                title={ins.transaction_id != null ? 'Open this transaction in the Cash Register' : undefined}
+                onClick={ins.transaction_id != null
+                  ? () => navigate(`/register?accountsId=${Number(ins.tx_account_id)}&transactionId=${Number(ins.transaction_id)}&from=report`)
+                  : undefined}>
                 <div className="mt-0.5">{s.node}</div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-slate-800">{insightText(ins.title, ins)}</p>
                   <p className="text-xs text-slate-600 mt-0.5">{insightText(ins.message, ins)}</p>
                 </div>
                 <button
-                  onClick={() => dismiss(ins.title)}
+                  onClick={e => { e.stopPropagation(); dismiss(ins.title) }}
                   className="text-xs text-slate-400 hover:text-slate-600 shrink-0 self-start mt-0.5"
                   title="Dismiss">
                   Dismiss

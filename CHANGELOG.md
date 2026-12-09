@@ -5,6 +5,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-09
 
 ### Fixed
+- **Dashboard → Unusual transaction: fewer false alarms, and a click opens it.** An instalment (a card instalment, or a description ending in a counter such as "13/24") and an amount the payee has charged before are no longer flagged, nor a charge less than 25% off the payee's usual amount. The message now says how far off it is ("49% above the usual"), where it gave a statistical score that read like a multiple ("4.0x above"). Clicking the insight opens the transaction in the Cash Register.
 - **Import & Reconcile: two equal charges no longer share one transaction.** Two bank rows of the same amount on the same day (two €100 transfers, say) could both match the same transaction in Oikos: one was reconciled twice, and the other transaction stayed unreconciled — or, had it not been entered, would not have been imported. Each transaction now matches one bank row only, the nearest by date.
 
 ## 2026-12-07
