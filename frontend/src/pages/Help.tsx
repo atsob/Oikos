@@ -1917,7 +1917,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <Ul>
           <li>
             <b>Bank</b> — Import &amp; Reconcile (a statement file, or the transactions straight from the bank, matched
-            against existing transactions), Enable Banking, Revolut Personal, Revolut Savings, Import Profiles (define column
+            against existing transactions — each existing transaction to one bank row only, so two equal charges on the same
+            day need two transactions; one the bank lists twice but Oikos has once comes in as new), Enable Banking, Revolut Personal, Revolut Savings, Import Profiles (define column
             mappings for a bank's export format), Payee Rules (auto-categorize by payee), Import History.
           </li>
           <li>

@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-09
+
+### Fixed
+- **Import & Reconcile: two equal charges no longer share one transaction.** Two bank rows of the same amount on the same day (two €100 transfers, say) could both match the same transaction in Oikos: one was reconciled twice, and the other transaction stayed unreconciled — or, had it not been entered, would not have been imported. Each transaction now matches one bank row only, the nearest by date.
+
 ## 2026-12-07
 
 ### Fixed

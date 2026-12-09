@@ -394,8 +394,22 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
       const app = appData as Record<string, unknown>[]
       const isExact = (r: Record<string, unknown>, a: Record<string, unknown>) =>
         a.date === r.date && Math.abs(Number(a.amount) - Number(r.amount)) < 0.02
-      // An app transaction that matches a statement row exactly is not offered as the possible duplicate of another.
-      const exactIds = new Set(rows.flatMap(r => app.filter(a => isExact(r, a)).map(a => a.id)))
+      // One app transaction matches one statement row only: two bank rows of the same amount on the same day (two
+      // transfers of €100, say) must not both take the same app transaction, leaving the other one unmatched.
+      // Exact matches are paired first, so an app transaction that matches a row exactly is not offered as the
+      // possible duplicate of another; the rest then take the nearest unused one by date.
+      const used = new Set<unknown>()
+      const exactOf = rows.map(r => {
+        const a = app.find(a => !used.has(a.id) && isExact(r, a))
+        if (a) used.add(a.id)
+        return a
+      })
+      const nearest = (r: Record<string, unknown>, ok: (a: Record<string, unknown>) => boolean) => {
+        const hits = app.filter(a => !used.has(a.id) && ok(a))
+          .sort((x, y) => daysApart(String(x.date), String(r.date)) - daysApart(String(y.date), String(r.date)))
+        if (hits[0]) used.add(hits[0].id)
+        return hits[0]
+      }
       // Words of 4+ letters (not plain numbers) in a description or payee, for the "same name, other amount" match.
       const words = (t: unknown) => new Set(String(t ?? '').toUpperCase().split(/[^\p{L}\p{N}]+/u)
         .filter(w => w.length >= 4 && !/^\d+$/.test(w)))
@@ -405,15 +419,15 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
       }
       const matched = rows.map((r, i) => {
         const amount = Number(r.amount)
-        const exact = app.find(a => isExact(r, a))
-        const fuzzy = !exact && app.find(a =>
-          !exactIds.has(a.id) && Math.abs(Number(a.amount) - amount) < 0.02 && daysApart(String(a.date), String(r.date)) <= FUZZY_DAY_WINDOW
+        const exact = exactOf[i]
+        const fuzzy = !exact && nearest(r, a =>
+          Math.abs(Number(a.amount) - amount) < 0.02 && daysApart(String(a.date), String(r.date)) <= FUZZY_DAY_WINDOW
         )
         // Same name within a few days but another amount (a card charge settled at a different rate, a corrected
         // amount): a possible duplicate too, for Update to correct — within the App Settings % and the same sign.
-        const similar = !exact && !fuzzy && AMOUNT_TOL > 0 && app.find(a => {
+        const similar = !exact && !fuzzy && AMOUNT_TOL > 0 && nearest(r, a => {
           const aa = Number(a.amount)
-          return !exactIds.has(a.id) && Math.sign(aa) === Math.sign(amount)
+          return Math.sign(aa) === Math.sign(amount)
             && Math.abs(aa - amount) <= AMOUNT_TOL * Math.abs(amount) + 0.005
             && daysApart(String(a.date), String(r.date)) <= FUZZY_DAY_WINDOW && sharesWord(r, a)
         })
