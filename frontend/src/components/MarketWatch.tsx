@@ -10,7 +10,7 @@ import { useState } from 'react'
 import type { PlaybookEpisode } from '@/lib/api'
 import { getMarketWatch, getMarketWatchSummary, getMarketWatchEvents, getMarketWatchPlaybook, saveMarketWatchPlaybook, getLocalWatchEvents, getLocalWatchPlaybook, saveLocalWatchPlaybook, getMarketWatchBacktest, getMarketWatchBacktestHistory, runMarketWatchBacktest } from '@/lib/api'
 import { Card, CardBody, Spinner, Button, Tooltip } from '@/components/ui'
-import { plotLayout, fmtNum } from '@/lib/utils'
+import { plotLayout, fmtNum, fmtDate, fmtDateTime, fmtDay, fmtDateOrMonth } from '@/lib/utils'
 import { useTheme } from '@/lib/theme'
 
 // react-plotly.js is CommonJS: depending on the bundler the component is the default export or its .default
@@ -131,7 +131,7 @@ function FcfCard({ d }: { d: Ind }) {
   )
 }
 
-const ddmmyyyy = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB')
+const ddmmyyyy = (iso: string) => fmtDate(iso)   // in the App Settings date format
 
 // Weekdays in a row the card has been in Warning, from the daily log (0 when it is not red).
 function RedRun({ r }: { r?: { run_days: number; run_since: string | null } | null }) {
@@ -261,7 +261,7 @@ export function Grid({ rows, cols }: { rows: Row[]; cols: [string, string][] }) 
                 const v = r[k]
                 const num = typeof v === 'number'
                 const pct = k.endsWith('_pct')
-                return <td key={h} className={`py-0.5 pr-2 tabular-nums ${j === 0 ? 'text-left' : ''} ${pct && num ? (v < 0 ? 'text-red-600' : 'text-green-700') : ''}`}>{v == null ? '—' : pct && num ? `${v > 0 ? '+' : ''}${v}%` : String(v)}</td>
+                return <td key={h} className={`py-0.5 pr-2 tabular-nums ${j === 0 ? 'text-left' : ''} ${pct && num ? (v < 0 ? 'text-red-600' : 'text-green-700') : ''}`}>{v == null ? '—' : pct && num ? `${v > 0 ? '+' : ''}${v}%` : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? fmtDate(v) : String(v)}</td>
               })}
             </tr>
           ))}
@@ -299,7 +299,7 @@ function BacktestCard() {
         {run.isError && <p className="text-sm text-red-600">{err?.response?.data?.detail ?? err?.message ?? 'The back-test failed.'}</p>}
         {r && (
           <div className="space-y-5">
-            <p className="text-[11px] text-slate-400">Run {new Date(r.generated_at).toLocaleString()} · rule version <code>{r.rule_version}</code> · reason: {r.trigger} · S&amp;P 500 from {r.ranges.spx_from}, 10-year from {r.ranges.ten_year_from}, Moody's Baa spread from {r.ranges.baa_from}. FRED carries the ICE BofA spreads of the live credit rule only from {r.ranges.ice_from} (ICE's licence).</p>
+            <p className="text-[11px] text-slate-400">Run {fmtDateTime(r.generated_at, true)} · rule version <code>{r.rule_version}</code> · reason: {r.trigger} · S&amp;P 500 from {fmtDate(r.ranges.spx_from)}, 10-year from {fmtDate(r.ranges.ten_year_from)}, Moody's Baa spread from {fmtDate(r.ranges.baa_from)}. FRED carries the ICE BofA spreads of the live credit rule only from {fmtDate(r.ranges.ice_from)} (ICE's licence).</p>
             {r.material_change && <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2"><b>Changed since the previous run:</b> {r.material_change}</div>}
             {r.log && (
               <div className="space-y-1">
@@ -329,7 +329,7 @@ function BacktestCard() {
             {history.length > 0 && (
               <div className="space-y-1">
                 <div className="text-sm font-medium">Past runs — compare rule versions</div>
-                <Grid rows={history.map(h => ({ at: new Date(h.at).toLocaleDateString(), trigger: h.trigger, ver: h.rule_version, ty: h.summary?.share_red?.ten_year ?? null, cs: h.summary?.share_red?.credit_surrogate ?? null, cl: h.summary?.share_red?.credit_live ?? null, ld: h.summary?.log_days ?? null, ch: h.material_change ?? '' }))}
+                <Grid rows={history.map(h => ({ at: fmtDay(h.at), trigger: h.trigger, ver: h.rule_version, ty: h.summary?.share_red?.ten_year ?? null, cs: h.summary?.share_red?.credit_surrogate ?? null, cl: h.summary?.share_red?.credit_live ?? null, ld: h.summary?.log_days ?? null, ch: h.material_change ?? '' }))}
                   cols={[['Run', 'at'], ['Reason', 'trigger'], ['Rule version', 'ver'], ['10-year red days %', 'ty'], ['Credit surrogate red %', 'cs'], ['Credit (ICE) red %', 'cl'], ['Log days', 'ld'], ['Material change', 'ch']]} />
               </div>
             )}
@@ -349,7 +349,7 @@ export function RecentChanges({ scope = 'market' }: { scope?: 'market' | 'local'
         <div className="font-semibold text-sm">Recent changes</div>
         <ul className="text-xs text-slate-600 space-y-0.5">
           {data.map((e, i) => (
-            <li key={i}><span className="text-slate-400 tabular-nums">{new Date(e.at).toLocaleDateString()} {new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</span> {e.message}</li>
+            <li key={i}><span className="text-slate-400 tabular-nums">{fmtDateTime(e.at)}</span> {e.message}</li>
           ))}
         </ul>
         <p className="text-[11px] text-slate-400">Only changes of status are listed — green → amber, amber → red, red → clear — not every refresh.</p>
@@ -362,7 +362,7 @@ function FranceCard({ d }: { d: Ind }) {
   return (
     <Shell title="France–Germany 10-year spread" why="Context for the French-bond and counterparty rules — not part of the banner" good="below 0.9 pp" warn="1.3 pp or more, or +0.4 pp in 3 months" ind={d}>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <Stat label="Spread" value={`${fmtNum(d.spread_pp, 2)} pp`} tone={d.spread_pp >= 1.3 ? 'text-red-600' : d.spread_pp >= 0.9 ? 'text-amber-600' : ''} sub={`monthly, as of ${d.as_of}`} />
+        <Stat label="Spread" value={`${fmtNum(d.spread_pp, 2)} pp`} tone={d.spread_pp >= 1.3 ? 'text-red-600' : d.spread_pp >= 0.9 ? 'text-amber-600' : ''} sub={`monthly, as of ${fmtDateOrMonth(d.as_of)}`} />
         <Stat label="3 months" value={signed(d.chg_3m, 2, ' pp')} tone={tone(d.chg_3m, true)} />
         <Stat label="Amber from" value="0.9 pp" sub="2024–25 political stress peaked near 0.85" />
       </div>
@@ -378,7 +378,7 @@ function ErpCard({ d }: { d: Ind }) {
         <Stat label="Risk premium" value={signed(d.erp_pp, 2, ' pp')} tone={d.erp_pp < 0 ? 'text-red-600' : d.erp_pp < 2 ? 'text-amber-600' : 'text-green-700'} />
         <Stat label="Earnings yield" value={`${fmtNum(d.earnings_yield_pct, 2)}%`} sub={`1 ÷ CAPE ${fmtNum(d.cape, 1)}`} />
         <Stat label="10-year real yield" value={`${fmtNum(d.real_yield_pct, 2)}%`} sub="TIPS, FRED DFII10" />
-        <Stat label="CAPE as of" value={String(d.cape_as_of).slice(0, 7)} />
+        <Stat label="CAPE as of" value={fmtDateOrMonth(String(d.cape_as_of).slice(0, 7))} />
       </div>
       {d.series && <Lines series={d.series} height={180} lines={[{ y: 0, label: '0' }, { y: 2, label: '2' }]} />}
     </Shell>
@@ -403,7 +403,7 @@ export function MarketWatchTab() {
           <div className="font-semibold">{o.verdict}</div>
           <div className="text-xs opacity-80">{o.improving} improving · {o.worsening} worsening · {o.warn} on watch · {o.bad} in warning. ▼ means moving toward the red line, ▲ away from it (over 20 trading days; quarterly for free cash flow, 3 months for the monthly France spread). Red when two or more indicators are in Warning (a daily indicator must stay red for 3 days in a row, and clears only once well back past its line); amber when all of them are worsening — moving toward their red line over 20 trading days — together.</div>
         </div>
-        <Tooltip text={`Computed ${new Date(data.generated_at).toLocaleString()}; the scheduler refreshes it every few hours.`}>
+        <Tooltip text={`Computed ${fmtDateTime(data.generated_at)}; the scheduler refreshes it every few hours.`}>
           <Button size="sm" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
             {refresh.isPending ? <Spinner size={12} /> : <RefreshCw size={12} />} Refresh
           </Button>

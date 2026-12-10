@@ -74,6 +74,30 @@ export function todayLocal(): string {
   return toLocalISODate(new Date())
 }
 
+/** A timestamp (ISO with time) as the App Settings date format plus the local time, 24-hour. */
+export function fmtDateTime(ts: string | null | undefined, seconds = false): string {
+  if (!ts) return '—'
+  const d = new Date(ts)
+  if (isNaN(d.getTime())) return String(ts)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${fmtDate(toLocalISODate(d))} ${p(d.getHours())}:${p(d.getMinutes())}${seconds ? ':' + p(d.getSeconds()) : ''}`
+}
+
+/** A date (YYYY-MM-DD) or a month (YYYY-MM) in the App Settings format: a month as MM/YYYY, or YYYY-MM for ISO. */
+export function fmtDateOrMonth(v: string | null | undefined): string {
+  if (!v) return '—'
+  const s = String(v)
+  if (/^\d{4}-\d{2}$/.test(s)) return getSettings().dateFormat === 'YYYY-MM-DD' ? s : `${s.slice(5, 7)}/${s.slice(0, 4)}`
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? fmtDate(s) : s
+}
+
+/** A timestamp's local calendar day in the App Settings date format. */
+export function fmtDay(ts: string | null | undefined): string {
+  if (!ts) return '—'
+  const d = new Date(ts)
+  return isNaN(d.getTime()) ? String(ts) : fmtDate(toLocalISODate(d))
+}
+
 export function fmtDate(date: string | null | undefined): string {
   if (!date) return '—'
   const iso = date.slice(0, 10) // YYYY-MM-DD

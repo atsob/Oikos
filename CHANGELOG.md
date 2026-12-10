@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-10
+
+### Fixed
+- **Market Watch and Local Market Watch show dates in your date format.** Recent changes, the back-test's run time, past runs, red spells, episodes and the "as of" months follow the date format set in Tools → System → App Settings, where some used the browser's own (such as 12/6/2026, 3:04:57 AM). Times are shown on the 24-hour clock.
+
 ## 2026-12-09
 
 ### Fixed

@@ -8,7 +8,7 @@ import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { getLocalWatch, getLocalWatchSummary, getLocalWatchExposure, getPortfolioPresets, getLocalWatchBacktest, getLocalWatchBacktestHistory, runLocalWatchBacktest } from '@/lib/api'
 import { Card, CardBody, Spinner, Button, Tooltip } from '@/components/ui'
-import { fmtNum, fmtEur } from '@/lib/utils'
+import { fmtNum, fmtEur, fmtDate, fmtDateTime, fmtDay, fmtDateOrMonth } from '@/lib/utils'
 import { Chip, Stat, Lines, Shell, Playbook, RecentChanges, Grid, SPELL_COLS, signed, tone } from '@/components/MarketWatch'
 import type { Ind, Level, Trend } from '@/components/MarketWatch'
 
@@ -74,7 +74,7 @@ function SovereignCard({ d, p }: { d: Ind; p: Profile }) {
     <Shell title={`${p.name} sovereign spread`} why={`${p.name} minus German 10-year yield — monthly, about a 6-week lag, so a slow, lagging leg`} good="below 1.0 pp"
       warn="1.8 pp or more and still rising, or up 0.5 pp in 3 months" ind={d}>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Stat label="Spread to Germany" value={`${fmtNum(d.spread_pp, 2)} pp`} tone={d.spread_pp >= 1.8 ? 'text-red-600' : d.spread_pp >= 1 ? 'text-amber-600' : ''} sub={`as of ${d.as_of}`} />
+        <Stat label="Spread to Germany" value={`${fmtNum(d.spread_pp, 2)} pp`} tone={d.spread_pp >= 1.8 ? 'text-red-600' : d.spread_pp >= 1 ? 'text-amber-600' : ''} sub={`as of ${fmtDateOrMonth(d.as_of)}`} />
         <Stat label="3 months" value={signed(d.chg_3m, 2, ' pp')} tone={tone(d.chg_3m, true)} />
         <Stat label={`${p.name} 10-year`} value={`${fmtNum(d.home_yield, 2)}%`} />
         <Stat label={`vs ${d.peer}`} value={signed(d.vs_peer_pp, 2, ' pp')} sub="negative = yields less" />
@@ -177,7 +177,7 @@ function BacktestCard({ p }: { p: Profile }) {
         {skippedNote && <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded px-3 py-2">{skippedNote}</p>}
         {r && (
           <div className="space-y-5">
-            <p className="text-[11px] text-slate-400">Run {new Date(r.generated_at).toLocaleString()} · rule version <code>{r.rule_version}</code> · reason: {r.trigger} · index from {r.ranges.index_from}, banks from {r.ranges.banks_from}{r.ranges.sovereign_from ? `, spread from ${r.ranges.sovereign_from}` : ''}</p>
+            <p className="text-[11px] text-slate-400">Run {fmtDateTime(r.generated_at, true)} · rule version <code>{r.rule_version}</code> · reason: {r.trigger} · index from {fmtDate(r.ranges.index_from)}, banks from {fmtDate(r.ranges.banks_from)}{r.ranges.sovereign_from ? `, spread from ${fmtDate(r.ranges.sovereign_from)}` : ''}</p>
             {r.material_change && <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2"><b>Changed since the previous run:</b> {r.material_change}</div>}
             <ul className="text-[11px] text-slate-500 list-disc pl-4 space-y-0.5">{(r.notes ?? []).map((n: string, i: number) => <li key={i}>{n}</li>)}</ul>
             <p className="text-xs text-slate-600">Major falls (a bear market: {r.min_depth}% down from a peak, ended by a {r.min_depth}% rally from the low): {r.drawdowns.length}. "Carried over" means the rule had been red since an earlier fall and never cleared, so it was not a new signal — and "days vs peak" is how many days after the index's peak the red began (negative: before it).</p>
@@ -197,7 +197,7 @@ function BacktestCard({ p }: { p: Profile }) {
             {history.length > 0 && (
               <div className="space-y-1">
                 <div className="text-sm font-medium">Past runs — compare rule versions</div>
-                <Grid rows={history.map(h => ({ at: new Date(h.at).toLocaleDateString(), trigger: h.trigger, ver: h.rule_version, tr: h.summary?.share_red?.trend ?? null, bk: h.summary?.share_red?.banks ?? null, sv: h.summary?.share_red?.sovereign ?? null, bn: h.summary?.share_red?.banner ?? null, ch: h.material_change ?? '' }))}
+                <Grid rows={history.map(h => ({ at: fmtDay(h.at), trigger: h.trigger, ver: h.rule_version, tr: h.summary?.share_red?.trend ?? null, bk: h.summary?.share_red?.banks ?? null, sv: h.summary?.share_red?.sovereign ?? null, bn: h.summary?.share_red?.banner ?? null, ch: h.material_change ?? '' }))}
                   cols={[['Run', 'at'], ['Reason', 'trigger'], ['Rule version', 'ver'], ['Trend red days %', 'tr'], ['Banks %', 'bk'], ['Sovereign %', 'sv'], ['Banner %', 'bn'], ['Material change', 'ch']]} />
               </div>
             )}
@@ -242,7 +242,7 @@ export function LocalWatchTab() {
           <div className="font-semibold">{o.verdict}</div>
           <div className="text-xs opacity-80">Local market: {p.name} ({p.index_name}). {o.improving} improving · {o.worsening} worsening · {o.warn} on watch · {o.bad} in warning. ▼ means moving toward the red line, ▲ away from it. Index trend and banks count as one equity indicator: red when equities are in Warning AND breadth or the sovereign spread confirms it (a daily indicator must stay red for 3 days in a row and clears only once well back past its line); amber when all are worsening together. Thresholds are starting values — rule version <code>{data.rule_version}</code>. Change the country in Tools → App Settings.</div>
         </div>
-        <Tooltip text={`Computed ${new Date(data.generated_at).toLocaleString()}; the scheduler refreshes it every few hours.`}>
+        <Tooltip text={`Computed ${fmtDateTime(data.generated_at)}; the scheduler refreshes it every few hours.`}>
           <Button size="sm" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
             {refresh.isPending ? <Spinner size={12} /> : <RefreshCw size={12} />} Refresh
           </Button>
