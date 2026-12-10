@@ -110,7 +110,19 @@ def _rel(s: pd.Series, n: int) -> float | None:
 
 # ── 1. Free cash flow of the hyperscalers ───────────────────────────────────────
 
+def _cal_q(d) -> pd.Period:
+    """The calendar quarter a fiscal quarter belongs to: the nearest quarter end (Oracle's 31 Aug counts as September)."""
+    return (pd.Timestamp(d) + pd.Timedelta(days=46)).to_period("Q") - 1
+
+
 def _fcf(prev: dict | None = None) -> dict:
+    """Free cash flow of the hyperscalers, summed per calendar quarter.
+
+    Quarters are lined up by date, not by position: Yahoo sometimes leaves a quarter out of a company's
+    statement, and counting columns would then add one company's March quarter to the others' June quarter.
+    A sum (a quarter, the year-ago quarter, the trailing 4 quarters) is only given when every company has
+    that quarter; otherwise it is None and the missing quarters are listed in "gaps".
+    """
     import yfinance as yf
     comp = []
     for t, name in HYPERSCALERS.items():
@@ -123,50 +135,88 @@ def _fcf(prev: dict | None = None) -> dict:
             fcf = cf.loc["Free Cash Flow"] if "Free Cash Flow" in cf.index else (ocf + capex if ocf is not None and capex is not None else None)
             if fcf is None:
                 continue
-            q = []                                         # newest first; Yahoo leaves some old quarters empty
-            for c in cf.columns[:8]:
+            by_q = {}                                      # calendar quarter -> figures; Yahoo leaves some quarters empty
+            for c in cf.columns[:10]:
                 if pd.isna(fcf[c]):
-                    break
-                q.append({"date": c.strftime("%Y-%m-%d"), "fcf": float(fcf[c]) / 1e9,
-                          "capex": abs(float(capex[c])) / 1e9 if capex is not None and pd.notna(capex[c]) else None})
-            if q:
-                comp.append({"ticker": t, "name": name, "q": q})
+                    continue
+                by_q.setdefault(_cal_q(c), {"date": c.strftime("%Y-%m-%d"), "fcf": float(fcf[c]) / 1e9,
+                                            "capex": abs(float(capex[c])) / 1e9 if capex is not None and pd.notna(capex[c]) else None})
+            if by_q:
+                comp.append({"ticker": t, "name": name, "by_q": by_q})
         except Exception as e:
             log.warning("Market Watch: cash flow for %s failed: %s", t, e)
     if not comp:
         return {"status": "na", "note": "No cash-flow data could be fetched."}
+    missing_cos = [n for t, n in HYPERSCALERS.items() if t not in {c["ticker"] for c in comp}]
+    # the latest quarter every company has reported; one still to report holds the others back
+    common = set.intersection(*(set(c["by_q"]) for c in comp))
+    if not common:
+        return {"status": "na", "note": "The companies' cash-flow statements share no quarter."}
+    p0 = max(common)
+    periods = [p0 - i for i in range(8)]
+    full = not missing_cos
+
+    def qsum(p, key="fcf"):
+        """Sum for one calendar quarter, or None if any company lacks it."""
+        if not full or any(p not in c["by_q"] for c in comp):
+            return None
+        return sum((c["by_q"][p][key] or 0) for c in comp)
+
+    gaps = sorted({f"{c['name']} {str(p).replace('Q', ' Q')}" for c in comp for p in periods[:5]
+                   if p not in c["by_q"] and p > min(c["by_q"])})
     for c in comp:
-        n = len(c["q"])
-        c["ttm"] = round(sum(x["fcf"] for x in c["q"][:4]), 1) if n >= 4 else None
-        c["ttm_capex"] = round(sum(x["capex"] or 0 for x in c["q"][:4]), 1) if n >= 4 else None
-        c["last_q"] = round(c["q"][0]["fcf"], 1)
-        c["last_q_yoy"] = round(c["q"][0]["fcf"] - c["q"][4]["fcf"], 1) if n >= 5 else None
-        c["last_quarter"] = c["q"][0]["date"]
-    ttm_cos = [c for c in comp if c["ttm"] is not None]
-    ttm = sum(c["ttm"] for c in ttm_cos)
-    yoy_cos = [c for c in comp if c["last_q_yoy"] is not None]
-    now_q = sum(c["q"][0]["fcf"] for c in yoy_cos)
-    ago_q = sum(c["q"][4]["fcf"] for c in yoy_cos)
-    yoy = (now_q / ago_q - 1) if ago_q > 0 else None       # latest quarter against the same quarter a year before
+        bq = c["by_q"]
+        c["q"] = [({**bq[p], "quarter": str(p)} if p in bq else {"date": None, "fcf": None, "capex": None, "quarter": str(p)})
+                  for p in periods[:5]]
+        last4 = [bq.get(p) for p in periods[:4]]
+        c["ttm"] = round(sum(x["fcf"] for x in last4), 1) if all(last4) else None
+        c["ttm_capex"] = round(sum(x["capex"] or 0 for x in last4), 1) if all(last4) else None
+        c["last_q"] = round(bq[p0]["fcf"], 1)
+        c["last_q_yoy"] = round(bq[p0]["fcf"] - bq[periods[4]]["fcf"], 1) if periods[4] in bq else None
+        c["last_quarter"] = bq[p0]["date"]
+    sums = [qsum(p) for p in periods]
+    s0, s1 = sums[0], sums[1]
+    t4 = sums[:4]
+    ttm = sum(t4) if all(x is not None for x in t4) else None
+    capex = sum(qsum(p, "capex") for p in periods[:4]) if ttm is not None else None
+    for c in comp:
+        del c["by_q"]
+    ago = sums[4]
+    yoy = (s0 / ago - 1) if (s0 is not None and ago is not None and ago > 0) else None   # latest quarter against the same quarter a year before
+    capex_share = capex / (ttm + capex) if (ttm is not None and (ttm + capex) > 0) else None   # capex as a share of operating cash flow
+    # red: the summed quarters negative twice in a row with no positive quarter since (one positive quarter clears it);
+    # a quarter that cannot be summed stops the walk, so a gap never makes it red
     nq = RULES["fcf"]["negative_quarters_red"]
-    two_neg = all(sum(c["q"][i]["fcf"] for c in comp if len(c["q"]) > i) < 0 for i in range(nq)) if all(len(c["q"]) > nq - 1 for c in comp) else False
-    qsum = lambda i: sum(c["q"][i]["fcf"] for c in comp if len(c["q"]) > i)
-    s0, s1 = qsum(0), qsum(1)
-    capex = sum(c["ttm_capex"] or 0 for c in ttm_cos)
-    capex_share = capex / (ttm + capex) if (ttm + capex) > 0 else None       # capex as a share of operating cash flow
-    # once red it clears after one positive summed quarter
-    if ttm < 0 or two_neg or ((prev or {}).get("status") == "bad" and s0 <= 0):
+    neg_run = False
+    run = 0
+    for x in sums:
+        if x is None or x > 0:
+            break
+        run = run + 1 if x < 0 else 0
+        if run >= nq:
+            neg_run = True
+            break
+    if (ttm is not None and ttm < 0) or neg_run:
         status = "bad"
     elif (yoy is not None and yoy < RULES["fcf"]["yoy_amber"]) or (capex_share is not None and capex_share > RULES["fcf"]["capex_share_amber"]):
         status = "warn"
+    elif s0 is None:
+        status = "na"
     else:
         status = "good"
     # "worsening" for a quarterly series: the latest quarter's summed free cash flow is below the previous quarter's
-    trend = "worsening" if s0 < s1 else ("improving" if s0 > s1 else "flat")
-    return {"status": status, "trend": trend, "ttm_bn": round(ttm, 1), "capex_ttm_bn": round(capex, 1), "prev_q_bn": round(s1, 1),
+    trend = None if s0 is None or s1 is None else ("worsening" if s0 < s1 else ("improving" if s0 > s1 else "flat"))
+    note = None
+    if missing_cos:
+        note = "No cash-flow data for " + ", ".join(missing_cos) + ", so nothing is summed."
+    elif gaps:
+        note = "Yahoo has no figures for " + ", ".join(gaps) + ": sums that need them are not shown."
+    r2 = lambda x: round(x, 1) if x is not None else None
+    return {"status": status, "trend": trend, "ttm_bn": r2(ttm), "capex_ttm_bn": r2(capex), "prev_q_bn": r2(s1),
             "capex_share_pct": round(capex_share * 100, 0) if capex_share is not None else None,
-            "last_q_bn": round(sum(c["q"][0]["fcf"] for c in comp), 1),
-            "last_q_yoy_pct": round(yoy * 100, 1) if yoy is not None else None, "companies": comp}
+            "last_q_bn": r2(s0), "quarter": str(p0), "prev_quarter": str(periods[1]), "gaps": gaps,
+            "last_q_yoy_pct": round(yoy * 100, 1) if yoy is not None else None, "companies": comp,
+            **({"note": note} if note else {})}
 
 
 # ── 2. Credit spreads ───────────────────────────────────────────────────────────

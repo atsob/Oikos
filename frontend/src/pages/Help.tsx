@@ -1641,7 +1641,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>Days out of red</b> (trading days, of the 10 the resume rule asks for) and <b>Latest resume</b> (2 months after
           Red since). Red lines: free cash flow — the five together negative in both of the last two quarters (the card shows
           the last and the previous quarter) or trailing 4 quarters below zero (amber if capex is over 90% of operating cash
-          flow, or the last quarter is 10% below a year before); credit spreads (the card shows how many days in a row it has been red) — high yield up 0.75 pp in 20 days, or at 4.5%, or up 1.0 pp in 60
+          flow, or the last quarter is 10% below a year before; quarters are lined up by calendar quarter, and a sum is
+          shown only when all five have that quarter — when Yahoo leaves one out, the card names it and that sum is not
+          used, so a gap never turns it red); credit spreads (the card shows how many days in a row it has been red) — high yield up 0.75 pp in 20 days, or at 4.5%, or up 1.0 pp in 60
           days, or investment grade at 1.3%; 10-year — up 0.75 pp in about 3 months, or above 5.5% and up 0.5 pp; breadth — the S&amp;P 500
           within 5% of its high with under 40% of stocks above the 200-day average, or under 25% above the 50-day
           while the 200-day is under 50%. A daily indicator turns red only after 3 trading days in a row, and clears

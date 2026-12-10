@@ -93,20 +93,25 @@ export function Shell({ title, why, good, warn, ind, children }: { title: string
 
 function FcfCard({ d }: { d: Ind }) {
   const { isDark } = useTheme()
-  const cos = (d.companies ?? []) as { ticker: string; name: string; ttm: number | null; ttm_capex: number | null; last_q: number; last_q_yoy: number | null; q: { fcf: number }[]; last_quarter: string }[]
+  const cos = (d.companies ?? []) as { ticker: string; name: string; ttm: number | null; ttm_capex: number | null; last_q: number; last_q_yoy: number | null; q: { fcf: number | null; quarter?: string }[]; last_quarter: string }[]
+  const bn = (v: number | null | undefined, dp: number) => v == null ? '—' : `$${fmtNum(v, dp)}bn`
+  const qName = (p?: string) => p ? p.replace(/^(\d{4})Q(\d)$/, 'Q$2 $1') : undefined
+  const sumSub = (v: number | null | undefined, p?: string) => v == null && d.gaps?.length ? 'a company has no figure' : [qName(p), 'all five, summed'].filter(Boolean).join(' · ')
+  const has = (i: number) => cos.filter(c => c.q[i] && c.q[i].fcf != null)
   return (
     <Shell title="Free cash flow of the hyperscalers" why="Shows whether the AI capex pays back" good="rising trend" warn="the five together negative in both of the last two quarters (red, not amber), or trailing 4 quarters below zero. Amber: capex over 90% of operating cash flow, or the last quarter 10% below a year ago" ind={d}>
       <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-5 gap-3">
-        <Stat label="Last quarter" value={`$${fmtNum(d.last_q_bn, 1)}bn`} tone={d.last_q_bn < 0 ? 'text-red-600' : ''} sub="all five, summed" />
-        <Stat label="Previous quarter" value={d.prev_q_bn == null ? '—' : `$${fmtNum(d.prev_q_bn, 1)}bn`} tone={d.prev_q_bn < 0 ? 'text-red-600' : ''} sub="all five, summed" />
+        <Stat label="Last quarter" value={bn(d.last_q_bn, 1)} tone={d.last_q_bn < 0 ? 'text-red-600' : ''} sub={sumSub(d.last_q_bn, d.quarter)} />
+        <Stat label="Previous quarter" value={bn(d.prev_q_bn, 1)} tone={d.prev_q_bn < 0 ? 'text-red-600' : ''} sub={sumSub(d.prev_q_bn, d.prev_quarter)} />
         <Stat label="vs a year ago" value={d.last_q_yoy_pct == null ? '—' : signed(d.last_q_yoy_pct, 0, '%')} tone={tone(d.last_q_yoy_pct)} sub="same quarter" />
-        <Stat label="Trailing 4 quarters" value={`$${fmtNum(d.ttm_bn, 0)}bn`} />
-        <Stat label="…capex" value={`$${fmtNum(d.capex_ttm_bn, 0)}bn`} sub={d.capex_share_pct != null ? `${fmtNum(d.capex_share_pct, 0)}% of operating cash flow` : undefined} tone={d.capex_share_pct > 90 ? 'text-amber-600' : ''} />
+        <Stat label="Trailing 4 quarters" value={bn(d.ttm_bn, 0)} sub={d.ttm_bn == null && d.gaps?.length ? 'a company has no figure' : undefined} />
+        <Stat label="…capex" value={bn(d.capex_ttm_bn, 0)} sub={d.capex_share_pct != null ? `${fmtNum(d.capex_share_pct, 0)}% of operating cash flow` : undefined} tone={d.capex_share_pct > 90 ? 'text-amber-600' : ''} />
       </div>
+      {d.note && <p className="text-[11px] text-amber-600">{d.note}</p>}
       <Plot
         data={[
-          { type: 'bar', name: 'Same quarter a year ago', x: cos.filter(c => c.q.length > 4).map(c => c.ticker), y: cos.filter(c => c.q.length > 4).map(c => c.q[4].fcf), marker: { color: '#94a3b8' } },
-          { type: 'bar', name: 'Previous quarter', x: cos.filter(c => c.q.length > 1).map(c => c.ticker), y: cos.filter(c => c.q.length > 1).map(c => c.q[1].fcf), marker: { color: '#93c5fd' } },
+          { type: 'bar', name: 'Same quarter a year ago', x: has(4).map(c => c.ticker), y: has(4).map(c => c.q[4].fcf), marker: { color: '#94a3b8' } },
+          { type: 'bar', name: 'Previous quarter', x: has(1).map(c => c.ticker), y: has(1).map(c => c.q[1].fcf), marker: { color: '#93c5fd' } },
           { type: 'bar', name: 'Latest quarter', x: cos.map(c => c.ticker), y: cos.map(c => c.last_q), marker: { color: '#3b82f6' } },
         ]}
         layout={{ height: 220, barmode: 'group', margin: { t: 10, r: 15, b: 30, l: 45 }, yaxis: { title: { text: '$bn' } }, legend: { orientation: 'h', y: -0.2 }, ...plotLayout(isDark) }}
@@ -118,7 +123,7 @@ function FcfCard({ d }: { d: Ind }) {
             <tr key={c.ticker} className="text-right border-b border-slate-50">
               <td className="text-left py-1">{c.name} <span className="text-slate-400">{c.ticker}</span></td>
               <td className={`tabular-nums ${c.last_q < 0 ? 'text-red-600' : ''}`}>{fmtNum(c.last_q, 1)}</td>
-              <td className={`tabular-nums ${c.q[1] && c.q[1].fcf < 0 ? 'text-red-600' : ''}`}>{c.q[1] ? fmtNum(c.q[1].fcf, 1) : '—'}</td>
+              <td className={`tabular-nums ${c.q[1]?.fcf != null && c.q[1].fcf < 0 ? 'text-red-600' : ''}`}>{c.q[1]?.fcf != null ? fmtNum(c.q[1].fcf, 1) : '—'}</td>
               <td className={`tabular-nums ${tone(c.last_q_yoy)}`}>{signed(c.last_q_yoy, 1)}</td>
               <td className={`tabular-nums ${c.ttm != null && c.ttm < 0 ? 'text-red-600' : ''}`}>{c.ttm == null ? '—' : fmtNum(c.ttm, 1)}</td>
               <td className="tabular-nums">{c.ttm_capex == null ? '—' : fmtNum(c.ttm_capex, 1)}</td>
@@ -126,7 +131,7 @@ function FcfCard({ d }: { d: Ind }) {
           ))}
         </tbody>
       </table>
-      <p className="text-[11px] text-slate-400">$bn, from Yahoo Finance quarterly cash-flow statements. Companies' fiscal quarters end a few weeks apart.</p>
+      <p className="text-[11px] text-slate-400">$bn, from Yahoo Finance quarterly cash-flow statements. Quarters are lined up by calendar quarter (Oracle's, ending a month earlier, count with the nearest one), and a sum is shown only when all five have that quarter.</p>
     </Shell>
   )
 }
