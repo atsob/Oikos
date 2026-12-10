@@ -59,6 +59,10 @@ def _r(methods: str, pattern: str, **kw) -> Rule:
 RULES: list[Rule] = [
     _r("GET", r"^/api/auth/me$"),
     _r("POST", r"^/api/auth/change-password$"),
+    # Their own two-factor sign-in (a read-only user too: it changes their sign-in, not the data)
+    _r("GET", r"^/api/auth/mfa$"),
+    _r("POST", r"^/api/auth/mfa/(setup|setup/confirm|recovery-codes|disable)$"),
+    _r("DELETE", r"^/api/auth/mfa/devices(/\d+)?$"),
     _r("GET", r"^/api/changelog$"),
     _r("GET", r"^/api/preferences$"),
     _r("PUT", r"^/api/preferences/(?P<key>[^/]+)$", pref_key=True),

@@ -684,6 +684,31 @@ def _run_startup_migrations():
                Failed_At         TIMESTAMPTZ  NOT NULL DEFAULT now()
            )""",
         "CREATE INDEX IF NOT EXISTS idx_login_failures_at ON Login_Failures(Failed_At)",
+        # Two-factor sign-in (api/mfa.py, api/routers/auth.py): the authenticator secret (encrypted, with a key kept outside
+        # the database), when it was turned on, the recovery codes (hashed) and the last code's time step (a code works once).
+        "ALTER TABLE Users ADD COLUMN IF NOT EXISTS Mfa_Secret_Enc TEXT",
+        "ALTER TABLE Users ADD COLUMN IF NOT EXISTS Mfa_Enabled_At TIMESTAMPTZ",
+        "ALTER TABLE Users ADD COLUMN IF NOT EXISTS Mfa_Recovery TEXT",
+        "ALTER TABLE Users ADD COLUMN IF NOT EXISTS Mfa_Last_Step BIGINT",
+        # A session opened with the second step done (or by a user without two-factor) — a user with two-factor on needs one.
+        "ALTER TABLE Sessions ADD COLUMN IF NOT EXISTS Mfa BOOLEAN NOT NULL DEFAULT FALSE",
+        # Between the password and the code: a short-lived token in its own cookie (purpose 'code' or 'setup').
+        """CREATE TABLE IF NOT EXISTS Mfa_Pending (
+               Token_Hash TEXT PRIMARY KEY,
+               Users_Id   INTEGER NOT NULL REFERENCES Users(Users_Id) ON DELETE CASCADE,
+               Purpose    TEXT NOT NULL,
+               Expires_At TIMESTAMPTZ NOT NULL
+           )""",
+        # Devices that skip the code for 30 days ("Trust this device"); the cookie's token is stored hashed.
+        """CREATE TABLE IF NOT EXISTS Trusted_Devices (
+               Trusted_Devices_Id SERIAL PRIMARY KEY,
+               Users_Id     INTEGER NOT NULL REFERENCES Users(Users_Id) ON DELETE CASCADE,
+               Token_Hash   TEXT UNIQUE NOT NULL,
+               Label        TEXT,
+               Created_At   TIMESTAMPTZ NOT NULL DEFAULT now(),
+               Last_Used_At TIMESTAMPTZ,
+               Expires_At   TIMESTAMPTZ NOT NULL
+           )""",
         # Currency alerts (fx_above / fx_below on Alerts): the currency and the one its rate is quoted in
         "ALTER TABLE IF EXISTS Alerts ADD COLUMN IF NOT EXISTS Currencies_Id INTEGER REFERENCES Currencies(Currencies_Id) ON DELETE CASCADE",
         "ALTER TABLE IF EXISTS Alerts ADD COLUMN IF NOT EXISTS Currencies_Id_Quote INTEGER REFERENCES Currencies(Currencies_Id) ON DELETE CASCADE",

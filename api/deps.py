@@ -45,6 +45,11 @@ async def require_auth(request: Request) -> dict:
     session = get_session(hash_token(token))
     if not session:
         raise HTTPException(401, "Session expired or invalid")
+    if session.get("role", "admin") == "admin" and not session.get("mfa_enabled"):
+        # Two-factor is required for admins: an admin session from before it was set up ends, and the next sign-in sets it up.
+        from api import mfa
+        if mfa.available()[0]:
+            raise HTTPException(401, "Two-factor sign-in is required for admins: sign in again to set it up.")
     if session.get("role", "admin") != "admin":
         # The accounts linked to a mapped account (a brokerage's cash account) come along.
         from api.access import enforce, linked_accounts

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { X } from 'lucide-react'
 import { Input, Button, useEscapeKey } from '@/components/ui'
 import UsersAccess from '@/components/UsersAccess'
+import TwoFactorSettings from '@/components/TwoFactorSettings'
 import { useRole, ROLE_LABEL, ROLE_HELP } from '@/lib/auth'
 import { changePassword } from '@/lib/api'
 
@@ -66,6 +67,10 @@ export default function AccountModal({ onClose }: { onClose: () => void }) {
               {pwSuccess && <p className="text-xs text-green-700 bg-green-50 rounded px-3 py-2">Password changed.</p>}
               <Button type="submit" size="sm" disabled={pwSaving}>{pwSaving ? 'Saving…' : 'Change password'}</Button>
             </form>
+          </div>
+
+          <div className="border-t border-slate-100 pt-4">
+            <TwoFactorSettings />
           </div>
 
           {isAdmin && (

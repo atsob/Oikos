@@ -4,6 +4,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ## 2026-12-10
 
+### Added
+- **Two-factor sign-in.** After the password, signing in can ask for a 6-digit code from an authenticator app on your phone (Google or Microsoft Authenticator, 1Password, Bitwarden…), so a stolen or guessed password alone no longer gets in. It is required for admins — the next sign-in sets it up with a QR code — and other users can turn it on in Account. Ten one-time recovery codes cover a lost phone, a browser can be trusted for 30 days so it skips the code, and an admin can reset another user's two-factor in Users and access. The authenticator secrets are stored encrypted with a key kept outside the database.
+
 ### Fixed
 - **Market Watch and Local Market Watch show dates in your date format.** Recent changes, the back-test's run time, past runs, red spells, episodes and the "as of" months follow the date format set in Tools → System → App Settings, where some used the browser's own (such as 12/6/2026, 3:04:57 AM). Times are shown on the 24-hour clock.
 

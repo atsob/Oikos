@@ -2234,9 +2234,29 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <Note>
           After <b>5 failed sign-ins</b> for a username in 15 minutes, that username is refused for 15 minutes from anywhere, with <i>Too many failed sign-ins</i>.
           The lockout also applies to an address that fails 20 times in 15 minutes, whatever usernames it tries. While it lasts, even the right password does not get in.
-          A successful sign-in clears that username's failures, so the odd typo never adds up. The API documentation (<code>/api/docs</code>) needs a sign-in too.
+          A successful sign-in clears that username's failures, so the odd typo never adds up; wrong two-factor codes count as failures too. The API documentation (<code>/api/docs</code>) needs a sign-in too.
           Oikos also tells browsers never to show it inside another site's page, and, at the public address, to use HTTPS only.
           For the strongest protection, put Cloudflare Access (or another login gate) in front of the public address, so only people you list ever reach the sign-in page.
+        </Note>
+        <H3>Two-factor sign-in</H3>
+        <P>
+          With two-factor sign-in, signing in asks for a <b>6-digit code</b> from an authenticator app on your phone (Google or Microsoft Authenticator,
+          1Password, Bitwarden and the like) after the password, so a stolen or guessed password alone does not get in — at home as well as from the internet.
+          It is <b>required for admins</b>: an admin's next sign-in sets it up (scan the QR code, type the first code). Other users can turn it on in <b>Account</b>.
+        </P>
+        <ul className="list-disc pl-5 text-sm text-slate-600 space-y-1 mb-3">
+          <li><b>Recovery codes</b> — ten one-time codes, shown once when you turn it on. Keep them in your password manager or print them: each signs you in once
+            if you lose your phone (<i>Lost your phone? Use a recovery code</i> on the sign-in page). <b>New recovery codes</b> in Account replaces them all.</li>
+          <li><b>Trust this device for 30 days</b> — tick it when you type the code and that browser skips the code for 30 days. Account lists the trusted devices;
+            forget one (a lost phone, a shared computer) and it asks for the code again.</li>
+          <li><b>A new phone</b> — Account → Turn off and on again (users), or for an admin: another admin resets it (the shield in Users and access) and the next sign-in sets it up.</li>
+          <li><b>Turning it on signs you out elsewhere</b> — your other sessions, opened without the code, end; this one carries on.</li>
+        </ul>
+        <Note>
+          The authenticator secrets are stored encrypted, with a key kept in a folder of its own on the server (the one mounted at <code>/app/secrets</code>, see docker-compose.yml), outside the
+          database and its backups. Keep a copy of that folder somewhere safe: without it every user's two-factor has to be reset. If no admin can sign in
+          (every admin lost their phone and recovery codes), reset one from the server: <code>docker exec oikos python -m api.mfa_reset &lt;username&gt;</code>.
+          A program that signs in with a username and password (the Claude MCP connector, say) cannot type a code: give it a Read-only user, which does not need two-factor.
         </Note>
         <H3>Sidebar</H3>
         <P>

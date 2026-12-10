@@ -829,13 +829,14 @@ def get_user_by_username(username: str) -> dict | None:
         return {"users_id": row[0], "username": row[1], "password_hash": row[2], "role": row[3] or "admin"}
 
 
-def create_session(users_id: int, token_hash: str, expires_at) -> None:
-    """Insert a new session row. token_hash is the SHA-256 hash of the cookie value, not the raw token."""
+def create_session(users_id: int, token_hash: str, expires_at, mfa: bool = False) -> None:
+    """Insert a new session row. token_hash is the SHA-256 hash of the cookie value, not the raw token. mfa: opened with
+    the second sign-in step done."""
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute(
-            "INSERT INTO Sessions (Token_Hash, Users_Id, Expires_At) VALUES (%s, %s, %s)",
-            (token_hash, users_id, expires_at),
+            "INSERT INTO Sessions (Token_Hash, Users_Id, Expires_At, Mfa) VALUES (%s, %s, %s, %s)",
+            (token_hash, users_id, expires_at, bool(mfa)),
         )
 
 
@@ -844,7 +845,7 @@ def get_session(token_hash: str) -> dict | None:
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute("""
-            SELECT u.Users_Id, u.Username, u.Role
+            SELECT u.Users_Id, u.Username, u.Role, s.Mfa, u.Mfa_Enabled_At IS NOT NULL
             FROM Sessions s
             JOIN Users u ON u.Users_Id = s.Users_Id
             WHERE s.Token_Hash = %s AND s.Expires_At > now()
@@ -852,12 +853,14 @@ def get_session(token_hash: str) -> dict | None:
         row = cur.fetchone()
         if not row:
             return None
+        if row[4] and not row[3]:
+            return None                       # two-factor is on for this user, and this session was opened without it
         role = row[2] or "admin"
         accounts = None                       # None = every account (an admin)
         if role != "admin":
             cur.execute("SELECT Accounts_Id FROM User_Account_Access WHERE Users_Id = %s ORDER BY Accounts_Id", (row[0],))
             accounts = [r[0] for r in cur.fetchall()]
-        return {"users_id": row[0], "username": row[1], "role": role, "accounts": accounts}
+        return {"users_id": row[0], "username": row[1], "role": role, "accounts": accounts, "mfa_enabled": bool(row[4])}
 
 
 def delete_session(token_hash: str) -> None:
@@ -915,8 +918,9 @@ def list_users() -> list[dict]:
     """All accounts (no password hashes), oldest first."""
     with get_db() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT Users_Id, Username, Created_At, Role FROM Users ORDER BY Users_Id")
-        users = [{"users_id": r[0], "username": r[1], "created_at": r[2], "role": r[3] or "admin", "account_ids": []} for r in cur.fetchall()]
+        cur.execute("SELECT Users_Id, Username, Created_At, Role, Mfa_Enabled_At IS NOT NULL FROM Users ORDER BY Users_Id")
+        users = [{"users_id": r[0], "username": r[1], "created_at": r[2], "role": r[3] or "admin", "account_ids": [],
+                  "mfa_enabled": bool(r[4])} for r in cur.fetchall()]
         cur.execute("SELECT Users_Id, Accounts_Id FROM User_Account_Access ORDER BY Accounts_Id")
         by_user: dict[int, list[int]] = {}
         for uid, aid in cur.fetchall():
@@ -8083,3 +8087,109 @@ def export_all_data() -> dict:
             pass
     conn.close()
     return result
+
+
+# ---------------------------------------------------------------------------
+# Two-factor sign-in — see api/mfa.py, api/routers/auth.py
+# ---------------------------------------------------------------------------
+
+def get_user_mfa(users_id: int) -> dict:
+    """The two-factor fields of a user: secret (encrypted), enabled_at, recovery (JSON of hashes), last_step."""
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT Mfa_Secret_Enc, Mfa_Enabled_At, Mfa_Recovery, Mfa_Last_Step, Username, Role FROM Users WHERE Users_Id = %s",
+                    (users_id,))
+        r = cur.fetchone()
+        if not r:
+            return {}
+        return {"secret_enc": r[0], "enabled_at": r[1], "recovery": r[2], "last_step": r[3], "username": r[4], "role": r[5] or "admin"}
+
+
+def set_user_mfa(users_id: int, **fields) -> None:
+    """Update some of: secret_enc, enabled_at, recovery, last_step (None clears)."""
+    cols = {"secret_enc": "Mfa_Secret_Enc", "enabled_at": "Mfa_Enabled_At", "recovery": "Mfa_Recovery", "last_step": "Mfa_Last_Step"}
+    sets = [(cols[k], v) for k, v in fields.items() if k in cols]
+    if not sets:
+        return
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute(f"UPDATE Users SET {', '.join(c + ' = %s' for c, _ in sets)} WHERE Users_Id = %s",
+                    [v for _, v in sets] + [users_id])
+
+
+def clear_user_mfa(users_id: int) -> None:
+    """Two-factor off for a user: secret, recovery codes and trusted devices gone, and every session closed."""
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("UPDATE Users SET Mfa_Secret_Enc = NULL, Mfa_Enabled_At = NULL, Mfa_Recovery = NULL, Mfa_Last_Step = NULL "
+                    "WHERE Users_Id = %s", (users_id,))
+        cur.execute("DELETE FROM Trusted_Devices WHERE Users_Id = %s", (users_id,))
+        cur.execute("DELETE FROM Mfa_Pending WHERE Users_Id = %s", (users_id,))
+        cur.execute("DELETE FROM Sessions WHERE Users_Id = %s", (users_id,))
+
+
+def mark_session_mfa(token_hash: str) -> None:
+    with get_db() as conn:
+        conn.cursor().execute("UPDATE Sessions SET Mfa = TRUE WHERE Token_Hash = %s", (token_hash,))
+
+
+def delete_other_sessions(users_id: int, keep_token_hash: str | None) -> None:
+    """Sign a user out everywhere but here (when two-factor is turned on, older sessions without it end)."""
+    with get_db() as conn:
+        conn.cursor().execute("DELETE FROM Sessions WHERE Users_Id = %s AND Token_Hash IS DISTINCT FROM %s",
+                              (users_id, keep_token_hash))
+
+
+def create_mfa_pending(users_id: int, token_hash: str, purpose: str, expires_at) -> None:
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM Mfa_Pending WHERE Expires_At < now()")
+        cur.execute("INSERT INTO Mfa_Pending (Token_Hash, Users_Id, Purpose, Expires_At) VALUES (%s, %s, %s, %s)",
+                    (token_hash, users_id, purpose, expires_at))
+
+
+def get_mfa_pending(token_hash: str) -> dict | None:
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT Users_Id, Purpose FROM Mfa_Pending WHERE Token_Hash = %s AND Expires_At > now()", (token_hash,))
+        r = cur.fetchone()
+        return {"users_id": r[0], "purpose": r[1]} if r else None
+
+
+def delete_mfa_pending(token_hash: str) -> None:
+    with get_db() as conn:
+        conn.cursor().execute("DELETE FROM Mfa_Pending WHERE Token_Hash = %s", (token_hash,))
+
+
+def add_trusted_device(users_id: int, token_hash: str, label: str, expires_at) -> None:
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM Trusted_Devices WHERE Expires_At < now()")
+        cur.execute("INSERT INTO Trusted_Devices (Users_Id, Token_Hash, Label, Expires_At, Last_Used_At) VALUES (%s, %s, %s, %s, now())",
+                    (users_id, token_hash, label[:100], expires_at))
+
+
+def use_trusted_device(users_id: int, token_hash: str) -> bool:
+    """True when the device is trusted for this user and still valid (and notes that it was used)."""
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("UPDATE Trusted_Devices SET Last_Used_At = now() WHERE Users_Id = %s AND Token_Hash = %s AND Expires_At > now() "
+                    "RETURNING 1", (users_id, token_hash))
+        return cur.fetchone() is not None
+
+
+def list_trusted_devices(users_id: int) -> list[dict]:
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT Trusted_Devices_Id, Label, Created_At, Last_Used_At, Expires_At, Token_Hash FROM Trusted_Devices "
+                    "WHERE Users_Id = %s AND Expires_At > now() ORDER BY Created_At", (users_id,))
+        return [{"id": r[0], "label": r[1], "created_at": r[2], "last_used_at": r[3], "expires_at": r[4], "token_hash": r[5]}
+                for r in cur.fetchall()]
+
+
+def delete_trusted_devices(users_id: int, device_id: int | None = None) -> None:
+    with get_db() as conn:
+        if device_id is None:
+            conn.cursor().execute("DELETE FROM Trusted_Devices WHERE Users_Id = %s", (users_id,))
+        else:
+            conn.cursor().execute("DELETE FROM Trusted_Devices WHERE Users_Id = %s AND Trusted_Devices_Id = %s", (users_id, device_id))

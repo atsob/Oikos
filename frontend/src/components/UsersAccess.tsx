@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Trash2, UserPlus, Pencil } from 'lucide-react'
+import { Trash2, UserPlus, Pencil, ShieldCheck, ShieldOff } from 'lucide-react'
 import { Button, Input, Select, Spinner, ACCOUNT_TYPE_ORDER } from '@/components/ui'
 import { fmtDate } from '@/lib/utils'
 import { ROLE_HELP, ROLE_LABEL, type Role } from '@/lib/auth'
-import { addUser, deleteUser, getAccounts, getMe, getPortfolioPresets, getUsers, updateUserAccess } from '@/lib/api'
+import { addUser, deleteUser, getAccounts, getMe, getPortfolioPresets, getUsers, resetUserMfa, updateUserAccess } from '@/lib/api'
 
 // Users and what they may use (admins only): a role for each, and — for a limited or read-only user — the accounts they can open. Server side: api/access.py.
 type Row = Record<string, unknown>
@@ -81,6 +81,12 @@ export default function UsersAccess() {
     try { await deleteUser(id); qc.invalidateQueries({ queryKey: ['auth-users'] }) } catch (e) { setError(errMsg(e, 'Failed to remove user')) }
   }
 
+  const resetMfa = async (id: number, username: string) => {
+    if (!window.confirm(`Reset two-factor sign-in for "${username}"? Their authenticator entry, recovery codes and trusted devices stop working and they are signed out. An admin sets it up again at the next sign-in.`)) return
+    setError(null)
+    try { await resetUserMfa(id); qc.invalidateQueries({ queryKey: ['auth-users'] }) } catch (e) { setError(errMsg(e, 'Could not reset two-factor sign-in')) }
+  }
+
   return (
     <div>
       <h3 className="text-sm font-semibold text-slate-700 mb-1">Users and access</h3>
@@ -98,11 +104,19 @@ export default function UsersAccess() {
                   {u.username === me?.username && <span className="text-xs text-slate-400 ml-1.5">(you)</span>}
                   <span className={`text-xs ml-2 px-1.5 py-0.5 rounded ${u.role === 'admin' ? 'bg-blue-50 text-blue-700' : u.role === 'limited' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>{ROLE_LABEL[u.role]}</span>
                   <span className="text-xs text-slate-400 ml-2">since {fmtDate(u.created_at)}</span>
+                  <span title={u.mfa_enabled ? 'Two-factor sign-in on' : u.role === 'admin' ? 'Two-factor sign-in not set up yet — required at the next sign-in' : 'Two-factor sign-in off'}
+                    className={`inline-flex items-center gap-0.5 text-xs ml-2 ${u.mfa_enabled ? 'text-green-700' : 'text-slate-400'}`}>
+                    {u.mfa_enabled ? <ShieldCheck size={12} /> : <ShieldOff size={12} />} 2FA {u.mfa_enabled ? 'on' : 'off'}
+                  </span>
                   {u.role !== 'admin' && <p className="text-xs text-slate-400 truncate" title={ids.map(i => nameOf.get(i) ?? i).join(', ')}>{ids.length ? ids.map(i => nameOf.get(i) ?? i).join(', ') : 'no accounts'}</p>}
                 </div>
                 <div className="flex gap-2 shrink-0">
                   <button title="Edit role and accounts" className="text-slate-400 hover:text-blue-600"
                     onClick={() => { setForm({ id: u.users_id, username: u.username, password: '', role: u.role, accountIds: ids }); setError(null) }}><Pencil size={14} /></button>
+                  {u.mfa_enabled && u.username !== me?.username && (
+                    <button title="Reset two-factor sign-in (lost phone and recovery codes)" className="text-slate-400 hover:text-amber-600"
+                      onClick={() => resetMfa(u.users_id, u.username)}><ShieldOff size={14} /></button>
+                  )}
                   <button onClick={() => remove(u.users_id, u.username)} disabled={u.username === me?.username} title={u.username === me?.username ? "Can't remove your own account while logged in" : 'Remove'}
                     className="text-slate-300 hover:text-red-500 disabled:opacity-30 disabled:hover:text-slate-300"><Trash2 size={14} /></button>
                 </div>

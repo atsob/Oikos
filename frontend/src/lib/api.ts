@@ -33,8 +33,36 @@ api.interceptors.response.use(
 )
 
 // ── Auth ─────────────────────────────────────────────────────────────────────
-export const login = (username: string, password: string): Promise<{ username: string }> =>
+// With two-factor sign-in the password alone opens no session: `mfa` says what comes next — 'code' (the authenticator's
+// code) or 'setup' (an admin without two-factor sets it up now).
+export type LoginResult = { username: string; role?: string; mfa?: 'code' | 'setup'; recovery_left?: number; recovery_codes?: string[] }
+export type MfaSetup = { secret: string; uri: string; qr_svg: string }
+export type MfaStatus = {
+  available: boolean; unavailable_reason: string; enabled: boolean; enabled_at: string | null; required: boolean; recovery_left: number
+  devices: { id: number; label: string; created_at: string; last_used_at: string | null; expires_at: string; this_device: boolean }[]
+}
+
+export const login = (username: string, password: string): Promise<LoginResult> =>
   api.post('/auth/login', { username, password }).then(r => r.data)
+
+export const loginCode = (code: string, trustDevice: boolean): Promise<LoginResult> =>
+  api.post('/auth/login/code', { code, trust_device: trustDevice }).then(r => r.data)
+
+export const loginSetup = (): Promise<MfaSetup> => api.post('/auth/login/setup').then(r => r.data)
+
+export const loginSetupConfirm = (code: string, trustDevice: boolean): Promise<LoginResult> =>
+  api.post('/auth/login/setup/confirm', { code, trust_device: trustDevice }).then(r => r.data)
+
+export const getMfa = (): Promise<MfaStatus> => api.get('/auth/mfa').then(r => r.data)
+export const mfaSetup = (): Promise<MfaSetup> => api.post('/auth/mfa/setup').then(r => r.data)
+export const mfaSetupConfirm = (code: string): Promise<{ recovery_codes: string[] }> =>
+  api.post('/auth/mfa/setup/confirm', { code }).then(r => r.data)
+export const mfaNewRecoveryCodes = (code: string): Promise<{ recovery_codes: string[] }> =>
+  api.post('/auth/mfa/recovery-codes', { code }).then(r => r.data)
+export const mfaDisable = (password: string): Promise<{ ok: boolean }> => api.post('/auth/mfa/disable', { password }).then(r => r.data)
+export const mfaForgetDevice = (id?: number): Promise<{ ok: boolean }> =>
+  api.delete(id == null ? '/auth/mfa/devices' : `/auth/mfa/devices/${id}`).then(r => r.data)
+export const resetUserMfa = (usersId: number): Promise<{ ok: boolean }> => api.post(`/auth/users/${usersId}/mfa-reset`).then(r => r.data)
 
 export const logout = (): Promise<{ ok: boolean }> =>
   api.post('/auth/logout').then(r => r.data)
@@ -45,7 +73,7 @@ export const getMe = (): Promise<{ username: string; role: 'admin' | 'limited' |
 export const changePassword = (currentPassword: string, newPassword: string): Promise<{ ok: boolean }> =>
   api.post('/auth/change-password', { current_password: currentPassword, new_password: newPassword }).then(r => r.data)
 
-export const getUsers = (): Promise<{ users_id: number; username: string; created_at: string; role: 'admin' | 'limited' | 'readonly'; account_ids: number[] }[]> =>
+export const getUsers = (): Promise<{ users_id: number; username: string; created_at: string; role: 'admin' | 'limited' | 'readonly'; account_ids: number[]; mfa_enabled: boolean }[]> =>
   api.get('/auth/users').then(r => r.data)
 
 export const addUser = (username: string, password: string, role: 'admin' | 'limited' | 'readonly' = 'admin', accountIds: number[] = []): Promise<{ users_id: number; username: string }> =>
