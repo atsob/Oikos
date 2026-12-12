@@ -5968,6 +5968,10 @@ def _ensure_import_tables(conn):
             ADD COLUMN IF NOT EXISTS Secondary_Date_Column VARCHAR(100) DEFAULT ''
         """)
         cur.execute("""
+            ALTER TABLE Import_Profiles
+            ADD COLUMN IF NOT EXISTS Fee_Columns VARCHAR(300) DEFAULT ''
+        """)
+        cur.execute("""
             CREATE TABLE IF NOT EXISTS Payee_Rules (
                 Rule_Id       SERIAL PRIMARY KEY,
                 Pattern       VARCHAR(500) NOT NULL,
@@ -6032,7 +6036,8 @@ def get_import_profiles():
                Sign_Convention AS sign_convention,
                COALESCE(Invert_Amounts, FALSE) AS invert_amounts,
                COALESCE(Installment_Column, '')      AS installment_column,
-               COALESCE(Secondary_Date_Column, '')   AS secondary_date_column
+               COALESCE(Secondary_Date_Column, '')   AS secondary_date_column,
+               COALESCE(Fee_Columns, '')             AS fee_columns
         FROM Import_Profiles ORDER BY Profile_Name
     """, conn)
     conn.close()
@@ -6078,13 +6083,13 @@ def save_import_profile(p: dict):
                  Debit_Column, Credit_Column, Amount_Column, Balance_Column,
                  Date_Format, Encoding, Skip_Rows, Decimal_Separator,
                  Thousands_Separator, Sign_Convention, Invert_Amounts,
-                 Installment_Column, Secondary_Date_Column)
+                 Installment_Column, Secondary_Date_Column, Fee_Columns)
             VALUES (%(profile_name)s,%(bank_name)s,%(file_type)s,%(date_column)s,
                     %(description_column)s,%(debit_column)s,%(credit_column)s,
                     %(amount_column)s,%(balance_column)s,%(date_format)s,
                     %(encoding)s,%(skip_rows)s,%(decimal_separator)s,
                     %(thousands_separator)s,%(sign_convention)s,%(invert_amounts)s,
-                    %(installment_column)s,%(secondary_date_column)s)
+                    %(installment_column)s,%(secondary_date_column)s,%(fee_columns)s)
             ON CONFLICT (Profile_Name) DO UPDATE SET
                 Bank_Name              = EXCLUDED.Bank_Name,
                 File_Type              = EXCLUDED.File_Type,
@@ -6102,7 +6107,8 @@ def save_import_profile(p: dict):
                 Sign_Convention        = EXCLUDED.Sign_Convention,
                 Invert_Amounts         = EXCLUDED.Invert_Amounts,
                 Installment_Column     = EXCLUDED.Installment_Column,
-                Secondary_Date_Column  = EXCLUDED.Secondary_Date_Column
+                Secondary_Date_Column  = EXCLUDED.Secondary_Date_Column,
+                Fee_Columns            = EXCLUDED.Fee_Columns
         """, {
             "profile_name": p.get("profile_name",""),
             "bank_name":    p.get("bank_name",""),
@@ -6122,6 +6128,7 @@ def save_import_profile(p: dict):
             "invert_amounts":        bool(p.get("invert_amounts", False)),
             "installment_column":    p.get("installment_column", ""),
             "secondary_date_column": p.get("secondary_date_column", ""),
+            "fee_columns":           p.get("fee_columns", "") or "",
         })
     conn.commit()
     conn.close()

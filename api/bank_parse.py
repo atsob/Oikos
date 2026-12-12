@@ -93,6 +93,12 @@ def parse_statement(file_bytes: bytes, file_name: str, profile: dict) -> pd.Data
     bal_col      = profile.get('balance_column', '').strip()
     inst_col     = profile.get('installment_column', '').strip()
     sign_conv    = profile.get('sign_convention', 'debit_credit')
+    # Fee columns (comma-separated): charges the bank lists beside the amount, such as a currency-conversion fee, added
+    # to the row's amount the way they are charged. Names are matched ignoring case and repeated spaces.
+    _norm = lambda c: ' '.join(str(c).split()).lower()
+    _by_norm = {_norm(c): c for c in raw.columns}
+    fee_cols = [_by_norm[_norm(c)] for c in str(profile.get('fee_columns') or '').split(',')
+                if c.strip() and _norm(c) in _by_norm]
     date_fmt     = profile.get('date_format', '%d/%m/%Y')
 
     missing = [c for c in [date_col, desc_col] if c and c not in raw.columns]
@@ -151,6 +157,11 @@ def parse_statement(file_bytes: bytes, file_name: str, profile: dict) -> pd.Data
 
         if amount is None:
             continue
+
+        for fc in fee_cols:   # a fee is charged on top: away from zero, as the amount itself
+            fee = _parse_number(r.get(fc), dec, thou)
+            if fee:
+                amount = amount + (abs(fee) if amount >= 0 else -abs(fee))
 
         if profile.get('invert_amounts'):
             amount = -amount

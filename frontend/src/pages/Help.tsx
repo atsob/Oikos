@@ -2095,6 +2095,12 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           edit those in the Cash Register. A margin trade's cash side cannot be updated here.
         </Note>
         <Note>
+          <b>Import profiles — fee columns</b>: where a statement lists a charge in its own column beside the amount
+          (Eurobank's <i>ΕΞΟΔΑ ΣΥΝΑΛΛΑΓΜΑΤΟΣ</i> currency-conversion fee, a cash-withdrawal fee), name that column under
+          <b>Fee Columns</b> in the profile (several separated by commas; case and repeated spaces do not matter). Its
+          amount is added to the row's, so a purchase in another currency imports at the total the card was charged.
+        </Note>
+        <Note>
           <b>Import &amp; Reconcile — both directions in one list</b>: the review also shows the transactions in Oikos,
           inside the statement's dates, that no statement row matched (📒, beside the statement's 🏦 rows), so a
           duplicate or a mistyped entry is seen before it is reconciled. Hovering a row highlights the row it relates to,

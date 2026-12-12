@@ -958,7 +958,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
 const EMPTY_PROFILE = {
   profile_name: '', bank_name: '', file_type: 'xlsx', sign_convention: 'debit_credit',
   date_column: '', description_column: '', debit_column: '', credit_column: '',
-  amount_column: '', balance_column: '', installment_column: '', secondary_date_column: '',
+  amount_column: '', balance_column: '', installment_column: '', secondary_date_column: '', fee_columns: '',
   date_format: '%d/%m/%Y', encoding: 'utf-8', skip_rows: 0,
   decimal_separator: ',', thousands_separator: '.', invert_amounts: false,
 }
@@ -1109,6 +1109,11 @@ function ImportProfilesTab() {
               <label className="block text-xs font-medium text-slate-600 mb-1">Original Date Column (optional)</label>
               <input type="text" value={editing.secondary_date_column as string} onChange={e => set('secondary_date_column', e.target.value)}
                 className="w-full border border-slate-300 rounded px-2 py-1.5 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1" title="Charges listed beside the amount (a currency-conversion or cash-withdrawal fee), added to the row's amount. Several columns: separate them with commas.">Fee Columns (optional)</label>
+              <input type="text" value={(editing.fee_columns as string) ?? ''} onChange={e => set('fee_columns', e.target.value)}
+                className="w-full border border-slate-300 rounded px-2 py-1.5 text-sm" placeholder="e.g. ΕΞΟΔΑ ΣΥΝΑΛΛΑΓΜΑΤΟΣ (€)" />
             </div>
           </div>
           <div className="flex items-center gap-2">
