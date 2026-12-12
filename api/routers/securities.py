@@ -535,6 +535,12 @@ def _shares_held_before(cur, sec_id: int, accounts_id: int, day) -> float:
     return float(cur.fetchone()[0] or 0)
 
 
+def _cents(x: float) -> float:
+    """Round to whole cents, half away from zero (as brokers and banks book), not Python's round-half-to-even on floats."""
+    from decimal import Decimal, ROUND_HALF_UP
+    return float(Decimal(str(x)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
 def _cascade_dividend_amount(cur, ca_id: int, sec_id: int, gross_per_share, tax_rate, fallback_date) -> None:
     """Re-price the investment transactions (and their linked cash transactions) a Dividend / Return of Capital action created.
     A dividend paid in units booked Reinvest transactions: their quantity is the new units, so the shares that earned the dividend are
@@ -573,9 +579,10 @@ def _cascade_dividend_amount(cur, ca_id: int, sec_id: int, gross_per_share, tax_
             fx = float(fx_row[0]) if fx_row else 1.0
         else:
             fx = 1.0
-        gross_acccur = round(gross_total * fx, 6)
-        tax_acccur = round(tax_amt * fx, 6) if tax_amt is not None else None
-        net_acccur = gross_acccur + (tax_acccur or 0)
+        # paid in cash: the account-currency gross and withholding are booked in whole cents, each rounded (as the broker does)
+        gross_acccur = _cents(gross_total * fx)
+        tax_acccur = _cents(tax_amt * fx) if tax_amt is not None else None
+        net_acccur = _cents(gross_acccur + (tax_acccur or 0))
         cur.execute("""
             UPDATE investments
             SET price_per_share=%s, total_amount_acccur=%s, total_amount_seccur=%s,
@@ -1259,9 +1266,9 @@ def preview_corporate_action(sec_id: int, data: dict):
                     "gross_total": gross,
                     "tax": tax_amt,
                     "net_total": net,
-                    "gross_total_acccur": round(gross * fx, 6),
-                    "tax_acccur": round(tax_amt * fx, 6),
-                    "net_total_acccur": round(net * fx, 6),
+                    "gross_total_acccur": round(gross * fx, 6) if units else _cents(gross * fx),
+                    "tax_acccur": round(tax_amt * fx, 6) if units else _cents(tax_amt * fx),
+                    "net_total_acccur": round(net * fx, 6) if units else _cents(_cents(gross * fx) - _cents(tax_amt * fx)),
                     # paid in units: the net amount buys new units at the reinvestment price; no cash moves
                     "reinvest_price": reinvest_price if units else None,
                     "new_units": round(net / reinvest_price, 6) if units and reinvest_price else None,
@@ -1463,6 +1470,10 @@ def execute_corporate_action(sec_id: int, data: dict):
                 fx_rate = 1.0
                 total_acccur = total
                 tax_acccur = tax_amount
+            if inv_action in ("Dividend", "RtrnCap"):
+                # cash moves: booked in whole cents, the gross and the withholding each rounded (as the broker does)
+                total_acccur = _cents(total_acccur)
+                tax_acccur = _cents(tax_acccur) if tax_acccur is not None else None
 
             cur.execute("""
                 INSERT INTO investments

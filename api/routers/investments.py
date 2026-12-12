@@ -40,6 +40,12 @@ def _build_inv_description(action: str, security: str | None, ticker: str | None
     return ' '.join(parts)
 
 
+def _cents(x: float) -> float:
+    """Round to whole cents, half away from zero (as brokers and banks book), not Python's round-half-to-even on floats."""
+    from decimal import Decimal, ROUND_HALF_UP
+    return float(Decimal(str(x)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
 def _upsert_cash_transaction(cur, inv_id: int, cash_account_id: int, inv_account_id: int,
                               date: str, action: str, total_acc_cur: float,
                               description: str | None, existing_tx_id: int | None,
@@ -53,9 +59,10 @@ def _upsert_cash_transaction(cur, inv_id: int, cash_account_id: int, inv_account
     if action not in _VIABLE_CASH_ACTIONS or not total_acc_cur:
         return
     cash_out = action in _CASH_OUT_ACTIONS
-    gross = float(total_acc_cur)
-    tax   = float(tax_amount or 0.0)
-    net   = gross + tax          # tax is negative, so this reduces the receipt
+    # a cash account moves in whole cents: the gross and the withholding are each rounded, as brokers book them
+    gross = _cents(float(total_acc_cur))
+    tax   = _cents(float(tax_amount or 0.0))
+    net   = _cents(gross + tax)   # tax is negative, so this reduces the receipt
     signed = -abs(net) if cash_out else abs(net)
     cur.execute("SELECT Booked_Cash_AccCur FROM Investments WHERE Investments_Id = %s", (inv_id,))
     booked = (cur.fetchone() or [None])[0]
