@@ -403,7 +403,8 @@ def _parse_trades(statement: ET.Element) -> tuple[list, int]:
             "quantity":       round(quantity, 6),
             "price":          round(price, 6),
             "commission":     round(commission, 4),
-            "total_eur":      round(total_eur, 2),
+            # IB keeps cash in fractions of a cent: a trade in the base currency books its netCash exactly
+            "total_eur":      round(total_eur, 8) if fx_rate == 1 else round(total_eur, 2),
             "exchange":       exchange,
             "_order":         _s(t, "ibOrderID"),
         })
@@ -425,10 +426,11 @@ def _parse_trades(statement: ET.Element) -> tuple[list, int]:
             continue
         small = paying[0]
         comm = small["commission"]
-        move_eur = round(comm * small["fx_rate"], 2)
+        nd = 8 if small["fx_rate"] == 1 else 2
+        move_eur = round(comm * small["fx_rate"], nd)
         small["commission"], big["commission"] = 0.0, comm
-        small["total_eur"] = round(small["total_eur"] - move_eur, 2)
-        big["total_eur"] = round(big["total_eur"] + move_eur, 2)
+        small["total_eur"] = round(small["total_eur"] - move_eur, nd)
+        big["total_eur"] = round(big["total_eur"] + move_eur, nd)
     for rec in records:
         rec.pop("_order", None)
 

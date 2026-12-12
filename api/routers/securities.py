@@ -556,12 +556,12 @@ def _cascade_dividend_amount(cur, ca_id: int, sec_id: int, gross_per_share, tax_
     eligible_day, reinvest_price = (ca_row[0], float(ca_row[1]) if ca_row and ca_row[1] else None) if ca_row else (None, None)
     cur.execute("""
         SELECT i.investments_id, i.quantity, i.accounts_id, i.transactions_id,
-               a.currencies_id AS acc_cid, i.date::text AS inv_date, i.action
+               a.currencies_id AS acc_cid, i.date::text AS inv_date, i.action, i.booked_cash_acccur
         FROM investments i
         JOIN accounts a ON a.accounts_id = i.accounts_id
         WHERE i.corporate_actions_id = %s
     """, (ca_id,))
-    for inv_id, qty, acct_id, linked_tx_id, acc_cid, inv_date, inv_action in cur.fetchall():
+    for inv_id, qty, acct_id, linked_tx_id, acc_cid, inv_date, inv_action, booked in cur.fetchall():
         if inv_action == "Reinvest":
             _reprice_reinvest_row(cur, inv_id, sec_id, acct_id, sec_cid, acc_cid, inv_date or fallback_date, eligible_day,
                                   gross_per_share, tr, reinvest_price)
@@ -590,8 +590,11 @@ def _cascade_dividend_amount(cur, ca_id: int, sec_id: int, gross_per_share, tax_
                 fx_rate=%s, tax_amount=%s
             WHERE investments_id=%s
         """, (gross_per_share, gross_acccur, gross_total, fx, tax_acccur, inv_id))
+        if booked is not None:                      # what the broker booked is the cash, whatever the estimate says
+            net_acccur = float(booked)
         if linked_tx_id:
-            cur.execute("UPDATE transactions SET total_amount=%s WHERE transactions_id=%s", (net_acccur, linked_tx_id))
+            cur.execute("UPDATE transactions SET total_amount=%s, total_amount_target=%s WHERE transactions_id=%s",
+                        (net_acccur, abs(net_acccur), linked_tx_id))
             cur.execute("SELECT accounts_id FROM transactions WHERE transactions_id=%s", (linked_tx_id,))
             tx_row = cur.fetchone()
             if tx_row:
