@@ -3604,15 +3604,15 @@ def get_cash_flow_forecast_full(
     - Explicitly scheduled future transactions (Date > today, within horizon)
     - Active Recurring Templates, projected forward from their own next_due_date/periodicity
     - Recurring patterns detected from last N complete months, projected forward
-      (payees already covered by a scheduled transaction OR an active template are excluded,
-      to avoid the same bill being counted twice)
+      (a payee + category with an active template is excluded, and one with scheduled
+      transactions is projected only after the last of them, so no bill is counted twice)
     account_ids (comma-separated), when given, scopes every source to just those accounts —
     same Account Preset mechanism as Net Worth/Inv. Portfolio/Inv. Performance.
     seasonal: add "Seasonal (est.)" rows — spending in categories flagged Seasonal (or below one),
       taken from the same dates one and two years back and averaged, minus payees the other
       sources already project (see _seasonal_rows).
-    most_months: a payee + category counts as recurring when it appears in at least 3/4 of the
-      window's months (not every one), and its interval is the median gap, so one missed month
+    most_months: a payee + category counts as recurring when it misses at most one month of a 3-4
+      month window, or a quarter of a longer one (not every one), and its interval is the median gap, so one missed month
       neither drops a regular bill nor stretches its interval.
     min_balance / with_alerts control the account-level alerts (api/routers/cash_alerts.py):
     min_balance is the floor a cash account should not fall below; with_alerts=False skips them
@@ -3645,7 +3645,8 @@ def get_cash_flow_forecast_full(
     # calendar months elapsed this year), which can be as high as 11 in December.
     mb = max(2, min(12, int(months_back)))
     import math as _math
-    min_months = max(2, _math.ceil(mb * 0.75)) if most_months else mb
+    # one missed month is allowed from a 3-month window up (2 of 3, 3 of 4), then a quarter of them (5 of 6, 9 of 11)
+    min_months = max(2, min(mb - 1, _math.ceil(mb * 0.75))) if most_months else mb
     acct_ids = _parse_account_ids(account_ids)
     acct_clause_a = _acct_clause(acct_ids, 'a.Accounts_Id')
 
@@ -4023,19 +4024,39 @@ def get_cash_flow_forecast_full(
                 occ += step
     template_rows.sort(key=lambda x: x['date'])
 
-    # Deduplicate: drop statistically-detected recurring patterns whose payee already
-    # has a scheduled transaction OR an active recurring template — those are already
-    # represented accurately elsewhere, so counting them again here would double them up.
+    # Deduplicate per payee + category. A detected pattern is dropped when an active Recurring
+    # Template covers the same payee + category (or the payee, for a template with no category):
+    # the template already projects it for the whole horizon. A pattern with scheduled
+    # transactions for the same payee + category is projected only after the last of them, so a
+    # tax paid in scheduled instalments carries on once they end, while another category of the
+    # same payee (a second tax, say) is still detected on its own.
+    _norm = lambda v: str(v or '').strip().lower()
+    tmpl_payees: set = set()      # templates with no category cover their payee outright
+    tmpl_pairs: set = set()
+    if not df_templates.empty:
+        for _r in df_templates.itertuples(index=False):
+            pn = _norm(_r.payees_name)
+            if not pn:
+                continue
+            cats = [c.strip() for c in str(_r.category or '').split(', ') if c.strip()] if pd.notna(_r.category) else []
+            if cats:
+                tmpl_pairs |= {(pn, c) for c in cats}
+            else:
+                tmpl_payees.add(pn)
+    sched_last: dict = {}         # (payee, category) -> last scheduled date (beyond the horizon too)
+    if not df_future.empty:
+        for _r in df_future.itertuples(index=False):
+            key = (_norm(_r.payees_name), str(_r.category or ''))
+            if not key[0]:
+                continue
+            d = pd.Timestamp(_r.date).date()
+            if d > sched_last.get(key, d - _dt.timedelta(days=1)):
+                sched_last[key] = d
     if not df_recurring.empty:
-        covered_payees = set()
-        if not df_f.empty:
-            covered_payees |= set(df_f['payees_name'].dropna().str.strip().str.lower().unique())
-        if not df_templates.empty:
-            covered_payees |= set(df_templates['payees_name'].dropna().str.strip().str.lower().unique())
-        if covered_payees:
-            df_recurring = df_recurring[
-                ~df_recurring['payees_name'].str.strip().str.lower().isin(covered_payees)
-            ].copy()
+        _pn = df_recurring['payees_name'].map(_norm)
+        _cat = df_recurring['category'].fillna('').astype(str)
+        _keep = [not (p in tmpl_payees or (p, c) in tmpl_pairs) for p, c in zip(_pn, _cat)]
+        df_recurring = df_recurring[_keep].copy()
 
     # Project recurring patterns as concrete future occurrences
     recur_rows = []
@@ -4053,10 +4074,13 @@ def get_cash_flow_forecast_full(
             if not avg_d or avg_d < 1:
                 continue
             next_dt = row['next_expected_date']
-            while next_dt <= today_ts:
+            after = sched_last.get((_norm(row['payees_name']), str(row.get('category') or '')))
+            start_ts = max(today_ts, pd.Timestamp(after)) if after else today_ts
+            while next_dt <= start_ts:
                 next_dt += pd.Timedelta(days=avg_d)
             while next_dt <= cutoff_ts:
                 recur_rows.append({
+                    'after_scheduled': after.isoformat() if after else None,
                     'accounts_id': recur_account.get((int(row['payees_id']),
                                                       -1 if pd.isna(row['categories_id']) else int(row['categories_id']),
                                                       int(row['currencies_id']))),
@@ -4073,15 +4097,12 @@ def get_cash_flow_forecast_full(
 
     seasonal_rows = []
     if seasonal:
-        # scheduled transactions and templates cover their payee outright; a detected pattern only
-        # covers its own payee + category (a supermarket that recurs under Groceries still counts
-        # under Vacation)
-        covered = set()
-        for df_ in (df_f, df_templates):
-            if not df_.empty:
-                covered |= set(df_['payees_name'].dropna().str.strip().str.lower())
-        covered_pairs = {(r['payees_name'].strip().lower(), r.get('category') or '') for r in recur_rows if r.get('payees_name')}
-        seasonal_rows = _seasonal_rows(today, cutoff, acct_ids, covered, covered_pairs)
+        # Scheduled transactions, templates and detected patterns each cover their own payee +
+        # category (a supermarket that recurs under Groceries still counts under Vacation); a
+        # template with no category covers its payee outright.
+        covered_pairs = set(tmpl_pairs) | set(sched_last)
+        covered_pairs |= {(_norm(r['payees_name']), r.get('category') or '') for r in recur_rows if r.get('payees_name')}
+        seasonal_rows = _seasonal_rows(today, cutoff, acct_ids, tmpl_payees, covered_pairs)
 
     # Project dividend income for currently-held dividend-paying securities with the same shared
     # projection as the Dividend Tracker's Forecast view (_project_security_dividends: declared
@@ -8401,3 +8422,88 @@ def custom_report_investment_drill_down(body: dict):
         use_account_currency=body.get("use_account_currency", False),
     )
     return _df_to_list(df)
+
+
+# ── Export to Excel ────────────────────────────────────────────────────────────
+# The report page sends every table it shows (frontend/src/lib/exportTable.ts), already typed: a number, a
+# number with its decimals {"n": -650, "dp": 2}, a percentage {"p": 0.125, "dp": 1}, a date {"d": "2027-07-15"}, text or null. One sheet per table, the first row bold with
+# a filter, frozen below it, columns sized to their content. Nothing is read from the database here: the file holds
+# exactly what the user has on screen.
+_XL_BAD = set('[]:*?/\\')
+
+
+@router.post("/export-xlsx")
+def export_report_xlsx(payload: dict):
+    import io
+    from fastapi.responses import StreamingResponse
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    sheets = payload.get('sheets') or []
+    if not isinstance(sheets, list) or not sheets:
+        raise HTTPException(400, "No tables to export")
+    if len(sheets) > 200 or sum(len(s.get('rows') or []) for s in sheets if isinstance(s, dict)) > 500_000:
+        raise HTTPException(413, "Too much to export at once")
+    date_fmt = {'DD/MM/YYYY': 'dd/mm/yyyy', 'MM/DD/YYYY': 'mm/dd/yyyy'}.get(str(payload.get('date_format')), 'yyyy-mm-dd')
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    used: set = set()
+    head_font, head_fill = Font(bold=True), PatternFill('solid', fgColor='E2E8F0')
+    for i, sh in enumerate(sheets):
+        if not isinstance(sh, dict):
+            continue
+        base = ''.join('_' if ch in _XL_BAD else ch for ch in str(sh.get('name') or f'Table {i + 1}')).strip("' ")[:31] or f'Table {i + 1}'
+        name, k = base, 2
+        while name.lower() in used:
+            suffix = f' ({k})'
+            name, k = base[:31 - len(suffix)] + suffix, k + 1
+        used.add(name.lower())
+        ws = wb.create_sheet(name)
+        widths: dict = {}
+        for r, row in enumerate(sh.get('rows') or [], start=1):
+            if not isinstance(row, list):
+                continue
+            for c, v in enumerate(row, start=1):
+                fmt, shown = None, v
+                dp = min(int(v.get('dp') or 0), 10) if isinstance(v, dict) and isinstance(v.get('dp'), int) else None
+                if isinstance(v, dict) and 'n' in v and isinstance(v['n'], (int, float)):
+                    v, fmt, shown = v['n'], '#,##0.' + '0' * (dp or 2), f"{v['n']:,.{dp or 2}f}"
+                elif isinstance(v, dict) and 'p' in v and isinstance(v['p'], (int, float)):
+                    pd_ = 2 if dp is None else dp
+                    v, fmt, shown = v['p'], '0' + ('.' + '0' * pd_ if pd_ else '') + '%', f"{v['p'] * 100:.{pd_}f}%"
+                elif isinstance(v, dict) and 'd' in v:
+                    try:
+                        v, fmt, shown = _dt.date.fromisoformat(str(v['d'])), date_fmt, '00/00/0000'
+                    except ValueError:
+                        v = shown = str(v['d'])
+                elif isinstance(v, bool):
+                    v = shown = 'Yes' if v else 'No'
+                elif isinstance(v, (int, float)):
+                    if isinstance(v, float) and not math.isfinite(v):
+                        v = None
+                    else:
+                        fmt = ('#,##0' if abs(v) >= 10000 else '0') if float(v).is_integer() else '#,##0.00'
+                        shown = f'{v:,.2f}'
+                elif v is not None:
+                    v = shown = str(v)[:32000]
+                cell = ws.cell(row=r, column=c, value=v)
+                if fmt:
+                    cell.number_format = fmt
+                if r == 1:
+                    cell.font, cell.fill = head_font, head_fill
+                if shown is not None:
+                    widths[c] = max(widths.get(c, 0), len(str(shown)))
+        for c, w in widths.items():
+            ws.column_dimensions[get_column_letter(c)].width = min(max(w + 2, 8), 60)
+        if ws.max_row > 1:
+            ws.freeze_panes = 'A2'
+            ws.auto_filter.ref = ws.dimensions
+    if not wb.worksheets:
+        raise HTTPException(400, "No tables to export")
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                             headers={'Content-Disposition': 'attachment; filename="report.xlsx"'})

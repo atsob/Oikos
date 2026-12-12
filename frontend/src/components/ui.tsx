@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect, useCallback, useMemo, useContext } 
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { RefreshCcw, ChevronDown, Columns3, X, ClipboardCopy, Check, Calculator as CalculatorIcon, Delete, CalendarDays } from 'lucide-react'
+import { GridExportRegistry } from '@/lib/exportTable'
 import { usePersist, useSettings } from '@/lib/hooks'
 import { PhoneTitleContext } from '@/lib/phoneTitle'
 import { CASH_ACCOUNT_TYPES, INVESTMENT_ACCOUNT_TYPES } from '@/lib/accountTypes'
@@ -800,12 +801,22 @@ export function ColumnsMenu({ columns, onToggle }: {
 // text, which Excel/Sheets paste back into cells/columns rather than one text blob.
 // For a grid using an infinite/server-side row model, this only copies whichever
 // rows have been scrolled into view and loaded client-side, not the full server dataset.
+// Inside a report, a grid's button also registers the grid for the report's Export to Excel (lib/exportTable.ts),
+// since an AG Grid is not a <table> the export could find on the page.
 export function CopyToExcelButton({ gridApi, getRows }: {
   gridApi?: GridApi | null
   // For a table that isn't an ag-Grid: the rows to copy, already formatted the way the page shows them.
   getRows?: () => (string | number | null | undefined)[][]
 }) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const spanRef = useRef<HTMLSpanElement>(null)
+  const registry = useContext(GridExportRegistry)
+  useEffect(() => {
+    if (!registry || !gridApi) return
+    const entry = { el: spanRef.current, api: gridApi }
+    registry.add(entry)
+    return () => { registry.delete(entry) }
+  }, [registry, gridApi])
 
   const handleCopy = async () => {
     const tsv = getRows
@@ -822,7 +833,7 @@ export function CopyToExcelButton({ gridApi, getRows }: {
   }
 
   return (
-    <span className={!getRows && !gridApi ? 'max-sm:hidden' : undefined}>   {/* on a phone a grid is a list of cards: nothing for this button to copy */}
+    <span ref={spanRef} className={!getRows && !gridApi ? 'max-sm:hidden' : undefined}>   {/* on a phone a grid is a list of cards: nothing for this button to copy */}
     <button onClick={handleCopy} disabled={!getRows && !gridApi}
       className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white hover:bg-slate-50 text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed">
       {status === 'copied' ? <><Check size={13} /> Copied</>

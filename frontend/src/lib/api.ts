@@ -287,6 +287,9 @@ export const getCashFlowForecast = (monthsAhead = 6) =>
 export const getCashFlowForecastFull = (days = 60, monthsBack = 2, accountIds?: number[], minBalance = 0, seasonal = false, mostMonths = false, fromDate?: string) =>
   api.get('/reports/cash-flow-forecast-full', { params: { days, months_back: monthsBack, account_ids: accountIds?.join(',') || undefined, min_balance: minBalance, seasonal, most_months: mostMonths, from_date: fromDate } }).then(r => r.data)
 
+export const exportReportXlsx = (payload: unknown): Promise<Blob> =>
+  api.post('/reports/export-xlsx', payload, { responseType: 'blob' }).then(r => r.data)
+
 export const searchAllTransactions = (q: string, limit = 50) =>
   api.get('/register/search', { params: { q, limit } }).then(r => r.data)
 

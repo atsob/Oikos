@@ -721,8 +721,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Projects future cash flow from six sources, shown separately: <b>explicitly scheduled</b> future
           transactions already entered, <b>active Recurring Templates</b> (see Recurring) projected forward from
           each template's own due date and frequency, <b>statistically-detected patterns</b> — payee/category
-          combinations seen in every one of the last few complete months (or, with <b>Most months</b> ticked, in at
-          least 3 of every 4 of them, so one missed month does not drop a regular bill — useful with YTD), for recurring
+          combinations seen in every one of the last few complete months (or, with <b>Most months</b> ticked, in all
+          but one of 3 or 4 months, or three quarters of a longer window, so one missed month does not drop a regular bill — useful with YTD), for recurring
           bills you haven't set up a template for — <b>seasonal spending</b> (with <b>Seasonal</b> ticked): categories
           marked Seasonal, projected from the same dates one and two years back and averaged — <b>projected dividend income</b> for currently-held securities, using the same
           same projection as Dividend Tracker's Forecast view (declared dividends first, then Dividend Rate →
@@ -771,9 +771,10 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           it as a single payment.
         </Note>
         <Note>
-          A bill only ever counts once: statistically-detected patterns are skipped for any payee already covered
-          by a scheduled transaction or an active Recurring Template, so setting up a template for something
-          doesn't cause it to double up in the forecast.
+          A bill only ever counts once. A detected pattern is skipped when an active Recurring Template covers the same
+          payee + category, and when the same payee + category has scheduled transactions it is projected only after
+          the last of them — so a tax paid in scheduled instalments carries on, at its usual amount, once they end
+          (marked <i>after scheduled</i> in the table). Other categories of the same payee are detected on their own.
         </Note>
         <Note>
           A category can be marked <b>Exclude from Cash Flow Forecast</b> (Static Data → Categories) to opt it
@@ -787,9 +788,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           covers every category below it; the Seasonal column shows "From parent" for those. With <b>Seasonal</b> ticked
           on the report, each past transaction in them is moved forward one and two years, and what lands within the
           horizon is averaged over the years of history you have (one or two; for dates more than 12 months ahead only the
-          year two back is past, so that one is used). Payees with a scheduled transaction or a
-          Recurring Template, and payee + category pairs already detected as recurring, are left out so nothing is
-          counted twice. Seasonal amounts count in the account alerts, on the account they were usually paid from.
+          year two back is past, so that one is used). Payee + category pairs with a scheduled transaction, a
+          Recurring Template or a detected recurring pattern are left out so nothing is counted twice. Seasonal amounts count in the account alerts, on the account they were usually paid from.
         </Note>
         <Note>
           Each <b>KPI tile</b> at the top (Scheduled/Template/Recurring In-Out, Dividend Income, Interest Income,
@@ -2326,6 +2326,12 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           tab-separated data — paste straight into Excel or Google Sheets and it lands in real columns, not one
           long line of text. It copies exactly what's on screen: current sort, any active search/filter, and
           only the columns you've currently got visible.
+        </P>
+        <P>
+          In <b>Reports</b>, <b>⬇ Export to Excel</b> at the top right saves every table of the open report to one Excel
+          file (<code>.xlsx</code>), one sheet per table, named after the table's heading — as on screen, with your
+          current filters and options. Amounts, percentages and dates are real numbers and dates in Excel, so they can be
+          added up and sorted. Sections you have collapsed are left out, so expand the ones you want first.
         </P>
         <Note>
           Cash Register's transaction table loads rows as you scroll (not all at once), so Copy to Excel there

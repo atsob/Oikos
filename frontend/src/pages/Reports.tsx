@@ -36,6 +36,7 @@ import { Card, CardBody, Input, Select, Spinner, Button, Tooltip, ColHeader, Mob
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { fmtEur, fmtPct, fmtNum, fmtDate, fmtDateOrMonth, plotLayout, todayLocal, toLocalISODate } from '@/lib/utils'
 import { getCurrencySymbol } from '@/lib/settings'
+import { GridExportRegistry, exportReport, type GridEntry } from '@/lib/exportTable'
 import { LINKABLE_ACCOUNT_TYPES } from '@/lib/accountTypes'
 import { useTheme } from '@/lib/theme'
 import { Trash2, Plus, Pencil, RefreshCw, ChevronRight, ChevronDown, Printer, X } from 'lucide-react'
@@ -7964,6 +7965,9 @@ function CashFlowAlerts({ data, isDark }: { data: CfAlerts; isDark: boolean }) {
   )
 }
 
+// Most months: one missed month allowed from a 3-month window up, then a quarter of them (same rule as the server).
+const mostMonthsMin = (mb: number) => Math.max(2, Math.min(mb - 1, Math.ceil(mb * 0.75)))
+
 function CashFlowSection() {
   const { isDark } = useTheme()
   const [days, setDays] = usePersist<number>('cf_days', 60)
@@ -8080,8 +8084,8 @@ function CashFlowSection() {
     { label: 'Scheduled Out', value: fmtEur(m.sched_out), color: 'text-red-600',   tip: 'Total expenses from explicitly scheduled future transactions within the horizon.', target: 'cf-scheduled' },
     { label: 'Template In',   value: fmtEur(m.tmpl_in),   color: 'text-blue-700',  tip: 'Total income projected from your active Recurring Templates within the horizon.', target: 'cf-templates' },
     { label: 'Template Out',  value: fmtEur(m.tmpl_out),  color: 'text-orange-600', tip: 'Total expenses projected from your active Recurring Templates within the horizon.', target: 'cf-templates' },
-    { label: 'Recurring In',  value: fmtEur(m.recur_in),  color: 'text-green-600', tip: 'Estimated income from statistically-detected recurring patterns not already covered by a template, projected forward.', target: 'cf-recurring' },
-    { label: 'Recurring Out', value: fmtEur(m.recur_out), color: 'text-red-500',   tip: 'Estimated expenses from statistically-detected recurring patterns not already covered by a template, projected forward.', target: 'cf-recurring' },
+    { label: 'Recurring In',  value: fmtEur(m.recur_in),  color: 'text-green-600', tip: 'Estimated income from statistically-detected recurring patterns not already covered by a template or scheduled entries, projected forward.', target: 'cf-recurring' },
+    { label: 'Recurring Out', value: fmtEur(m.recur_out), color: 'text-red-500',   tip: 'Estimated expenses from statistically-detected recurring patterns not already covered by a template or scheduled entries, projected forward.', target: 'cf-recurring' },
     { label: 'Seasonal', value: fmtEur((m.seas_in ?? 0) + (m.seas_out ?? 0)), color: 'text-red-700', tip: seasonal ? 'Spending in categories marked Seasonal (Static Data → Categories; a parent covers every category below it), taken from the same dates one and two years back and averaged. Payees already projected above are left out.' : "Off — tick 'Seasonal' above to project holiday and other seasonal spending from the same months of the last two years.", target: 'cf-seasonal' },
     { label: 'Dividend Income', value: fmtEur(m.div_in),  color: 'text-purple-700', tip: 'Projected dividend income from currently-held securities within the horizon (Dividend Rate > Fwd Yield > Trailing 12m actual income).', target: 'cf-dividends' },
     { label: 'Interest Income', value: fmtEur(m.int_in),  color: 'text-teal-700', tip: "Projected interest within the horizon. Uses each account's manually-defined rate schedule (Static Data → Accounts → Interest Rates) where one exists, otherwise falls back to compounding the current balance forward at its last real interest period's APY% and payment cadence — same basis as the Savings tab's own Forecast view.", target: 'cf-interest' },
@@ -8127,7 +8131,7 @@ function CashFlowSection() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Tooltip text={`A payee + category pair must appear in ${mostMonths ? `at least ${Math.max(2, Math.ceil(effectiveMonthsBack * 0.75))} of` : 'every one of'} the last ${effectiveMonthsBack} complete calendar months to be classified as recurring. Increase to require a longer consistent history; decrease to catch newer patterns.`}>
+          <Tooltip text={`A payee + category pair must appear in ${mostMonths ? `at least ${mostMonthsMin(effectiveMonthsBack)} of` : 'every one of'} the last ${effectiveMonthsBack} complete calendar months to be classified as recurring. Increase to require a longer consistent history; decrease to catch newer patterns.`}>
             <span className="text-sm text-slate-500 cursor-help underline decoration-dotted">Recurring window: <strong>{effectiveMonthsBack}m</strong></span>
           </Tooltip>
           <input type="range" min={2} max={6} step={1} value={monthsBack} disabled={ytdRecurring}
@@ -8140,7 +8144,7 @@ function CashFlowSection() {
               YTD
             </label>
           </Tooltip>
-          <Tooltip text="Count a payee + category as recurring when it appears in at least 3 of every 4 months of the window, not every one, so one missed month (a late bill, a month away) does not drop a regular payment. Its interval is then the median gap between months. Matters most with YTD.">
+          <Tooltip text="Count a payee + category as recurring when it may miss one month of the window (2 of 3, 3 of 4) or, over 6 months or more, a quarter of them (5 of 6, 9 of 11), so one missed month (a late bill, a month away) does not drop a regular payment. Its interval is then the median gap between months. Matters most with YTD.">
             <label className="flex items-center gap-1.5 text-sm text-slate-500 cursor-pointer">
               <input type="checkbox" checked={mostMonths} onChange={e => setMostMonths(e.target.checked)}
                 className="accent-blue-600" />
@@ -8311,9 +8315,9 @@ function CashFlowSection() {
       <div id="cf-recurring" className={highlighted === 'cf-recurring' ? 'ring-2 ring-blue-400 rounded-lg p-2 -m-2 transition-shadow' : 'p-2 -m-2 transition-shadow'}>
         <h3 className="text-sm font-semibold text-slate-700 mb-1">🔁 Projected Recurring Payments</h3>
         <p className="text-xs text-slate-400 mb-2">
-          Payee + Category combinations detected in <strong>{mostMonths ? `at least ${Math.max(2, Math.ceil(effectiveMonthsBack * 0.75))}` : 'every one'}</strong> of the last <strong>{effectiveMonthsBack} complete months</strong>,
-          projected forward at their average payment interval. Payees already covered by an explicit scheduled entry or an active
-          Recurring Template above are excluded to avoid double-counting.
+          Payee + Category combinations detected in <strong>{mostMonths ? `at least ${mostMonthsMin(effectiveMonthsBack)}` : 'every one'}</strong> of the last <strong>{effectiveMonthsBack} complete months</strong>,
+          projected forward at their average payment interval. A payee + category with an active Recurring Template above is
+          left out, and one with scheduled entries is projected only after the last of them (marked below), so nothing is counted twice.
         </p>
         {recurring.length === 0 ? (
           <p className="text-sm text-slate-400">No recurring payments projected within this horizon.</p>
@@ -8335,7 +8339,14 @@ function CashFlowSection() {
                 {recurring.map((r, i) => (
                   <tr key={i} className="hover:bg-slate-50">
                     <td className="px-3 py-2 tabular-nums text-slate-600">{String(r.date)}</td>
-                    <td className="px-3 py-2 font-medium">{String(r.payees_name || '—')}</td>
+                    <td className="px-3 py-2 font-medium">
+                      {String(r.payees_name || '—')}{!!r.after_scheduled && ' '}
+                      {!!r.after_scheduled && (
+                        <Tooltip text={`Scheduled entries for this payee and category end on ${fmtDateOrMonth(String(r.after_scheduled))}; this continues the pattern after them, at its usual amount.`}>
+                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px] font-normal whitespace-nowrap cursor-help">after scheduled</span>
+                        </Tooltip>
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-slate-500 text-xs">{String(r.category || '—')}</td>
                     <td className={`px-3 py-2 text-right tabular-nums font-semibold ${Number(r.amount_eur) < 0 ? 'text-red-600' : 'text-green-700'}`}>
                       {fmtEur(Number(r.amount_eur))}
@@ -11793,6 +11804,22 @@ export default function Reports() {
 
   const switchTab = (key: string) => { setActiveTab(key); setSearchParams({ tab: key }, { replace: true }) }
 
+  // Export to Excel: every table of the open report, one sheet each (lib/exportTable.ts)
+  const reportRef = React.useRef<HTMLDivElement>(null)
+  const [grids] = useState(() => new Set<GridEntry>())
+  const [exporting, setExporting] = useState<'' | 'busy' | 'none' | 'failed'>('')
+  const handleExport = async () => {
+    if (!reportRef.current) return
+    setExporting('busy')
+    let result: '' | 'none' | 'failed' = ''
+    try {
+      const n = await exportReport(String(current?.label ?? 'Report').replace(/^[^\p{L}\p{N}]+/u, ''), reportRef.current, grids)
+      if (!n) result = 'none'
+    } catch { result = 'failed' }
+    setExporting(result)
+    if (result) setTimeout(() => setExporting(''), 2500)
+  }
+
   return (
     <div className="flex flex-col md:flex-row h-full">
       {/* Vertical rail on desktop; a horizontally-scrollable tab strip on mobile,
@@ -11821,9 +11848,15 @@ export default function Reports() {
               <Input type="date" className="w-36 text-sm" value={endDate} onChange={e => setEndDate(e.target.value)} />
             </div>
           )}
+          <button onClick={handleExport} disabled={exporting === 'busy'}
+            title="Save every table of this report, as it is on screen, to one Excel file — one sheet per table. Collapsed sections are left out, so expand the ones you want first."
+            className="no-print ml-3 flex items-center gap-1.5 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white hover:bg-slate-50 text-slate-600 disabled:opacity-50 whitespace-nowrap">
+            {exporting === 'busy' ? 'Exporting…' : exporting === 'none' ? 'No tables to export' : exporting === 'failed' ? 'Export failed' : '⬇ Export to Excel'}
+          </button>
         </div>
 
-        <div className="p-3 sm:p-6">
+        <GridExportRegistry.Provider value={grids}>
+        <div className="p-3 sm:p-6" ref={reportRef}>
           <Card>
             <CardBody>
               {activeTab === 'net-worth' && <NetWorthSection />}
@@ -11841,6 +11874,7 @@ export default function Reports() {
             </CardBody>
           </Card>
         </div>
+        </GridExportRegistry.Provider>
       </div>
     </div>
   )
