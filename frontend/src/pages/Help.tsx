@@ -786,7 +786,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           same time each year but not every month — summer holidays, Christmas gifts. Marking a parent (e.g. Vacation)
           covers every category below it; the Seasonal column shows "From parent" for those. With <b>Seasonal</b> ticked
           on the report, each past transaction in them is moved forward one and two years, and what lands within the
-          horizon is averaged over the years of history you have (one or two). Payees with a scheduled transaction or a
+          horizon is averaged over the years of history you have (one or two; for dates more than 12 months ahead only the
+          year two back is past, so that one is used). Payees with a scheduled transaction or a
           Recurring Template, and payee + category pairs already detected as recurring, are left out so nothing is
           counted twice. Seasonal amounts count in the account alerts, on the account they were usually paid from.
         </Note>

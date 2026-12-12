@@ -7747,6 +7747,12 @@ function daysUntilEndOfYear(): number {
   const eoy = new Date(now.getFullYear(), 11, 31)
   return Math.max(1, Math.ceil((eoy.getTime() - now.getTime()) / 86400000))
 }
+// Days from today through Dec 31 of next year, recomputed on each use like daysUntilEndOfYear.
+function daysUntilEndOfNextYear(): number {
+  const now = new Date()
+  const end = new Date(now.getFullYear() + 1, 11, 31)
+  return Math.max(1, Math.ceil((end.getTime() - now.getTime()) / 86400000))
+}
 // Complete calendar months elapsed so far this year (Jan = 0 of them, Aug = 7, Dec = 11) —
 // floored at the slider's own minimum of 2 so early-year YTD doesn't request a degenerately
 // short recurring window.
@@ -7970,6 +7976,8 @@ function CashFlowSection() {
   // Persisting the mode instead and recomputing eoyDays fresh every render
   // keeps both the highlight and the underlying data correct indefinitely.
   const [isEoy, setIsEoy] = usePersist<boolean>('cf_days_eoy', false)
+  // Next Year is a mode for the same reason (through Dec 31 of next year).
+  const [isNextYear, setIsNextYear] = usePersist<boolean>('cf_days_next_year', false)
   const [monthsBack, setMonthsBack] = usePersist<number>('cf_months_back', 2)
   const [ytdRecurring, setYtdRecurring] = usePersist<boolean>('cf_recurring_ytd', false)
   const [includeBonds, setIncludeBonds] = usePersist<boolean>('cf_include_bonds', false)
@@ -7987,12 +7995,15 @@ function CashFlowSection() {
     if (Number.isFinite(v)) setMinBalance(v); else setMinInput(String(minBalance))
   }
   const eoyDays = daysUntilEndOfYear()
-  const effectiveDays = isEoy ? eoyDays : days
+  const effectiveDays = isNextYear ? daysUntilEndOfNextYear() : isEoy ? eoyDays : days
+  // Next Year shows Jan 1 – Dec 31 of next year only: the server still projects from today (the
+  // balances and alerts need the months before), but returns rows and totals from Jan 1 on.
+  const fromDate = isNextYear ? `${new Date().getFullYear() + 1}-01-01` : undefined
   const effectiveMonthsBack = ytdRecurring ? ytdMonthsBack() : monthsBack
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['cash-flow-forecast-full', effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance, seasonal, mostMonths],
-    queryFn: () => getCashFlowForecastFull(effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance, seasonal, mostMonths),
+    queryKey: ['cash-flow-forecast-full', effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance, seasonal, mostMonths, fromDate],
+    queryFn: () => getCashFlowForecastFull(effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance, seasonal, mostMonths, fromDate),
     enabled: presetReady,
     placeholderData: keepPreviousData,   // keep the page on screen while a changed horizon/preset reloads
     staleTime: 120_000,
@@ -8096,15 +8107,21 @@ function CashFlowSection() {
           </Tooltip>
           <div className="flex gap-1">
             {CF_HORIZONS.map(h => (
-              <button key={h.days} onClick={() => { setDays(h.days); setIsEoy(false) }}
-                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${!isEoy && days === h.days ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
+              <button key={h.days} onClick={() => { setDays(h.days); setIsEoy(false); setIsNextYear(false) }}
+                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${!isEoy && !isNextYear && days === h.days ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
                 {h.label}
               </button>
             ))}
             <Tooltip text="Project through Dec 31 of the current year.">
-              <button onClick={() => setIsEoy(true)}
-                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${isEoy ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
+              <button onClick={() => { setIsEoy(true); setIsNextYear(false) }}
+                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${isEoy && !isNextYear ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
                 EOY
+              </button>
+            </Tooltip>
+            <Tooltip text="Show next calendar year only, Jan 1 to Dec 31. Account alerts still cover everything from today to Dec 31 of next year.">
+              <button onClick={() => { setIsNextYear(true); setIsEoy(false) }}
+                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${isNextYear ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
+                Next Year
               </button>
             </Tooltip>
           </div>

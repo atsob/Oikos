@@ -3506,9 +3506,9 @@ def _seasonal_rows(today, cutoff, acct_ids, covered_payees: set, covered_pairs: 
     from the same dates one and two years back.
 
     Each past transaction is moved forward by one and by two years; a moved date that falls within
-    (today, cutoff] counts, divided by the number of years of history that date has (2 when the
-    accounts in scope go back far enough, else 1), so the result is the average of the last two
-    years. Transfers, categories excluded from the forecast, payees with a scheduled transaction or
+    (today, cutoff] counts, divided by the number of past years of history that date has (2 when the
+    accounts in scope go back far enough and the date is within a year from today, else 1), so the
+    result is the average of the last two years. Transfers, categories excluded from the forecast, payees with a scheduled transaction or
     template, and payee + category pairs already detected as recurring are left out, so a monthly
     rent filed under a seasonal category is not counted twice. Rows are summed per day, account and
     category; amounts are in EUR at the latest rate.
@@ -3556,7 +3556,10 @@ def _seasonal_rows(today, cutoff, acct_ids, covered_payees: set, covered_pairs: 
     if df.empty or first is None or pd.isna(first):
         return []
     first = pd.Timestamp(first).date()
-    years_of = lambda d: sum(1 for k in (1, 2) if d - relativedelta(years=k) >= first)
+    # Years of history behind a future date: the same date 1 and 2 years back, where that date is
+    # already past and within the accounts' history. Past the first 12 months of the horizon, the
+    # date a year back is itself still in the future, so only the one from two years back counts.
+    years_of = lambda d: sum(1 for k in (1, 2) if first <= d - relativedelta(years=k) <= today)
     agg: dict = {}
     for r in df.itertuples(index=False):
         pn = (r.payees_name or '').strip().lower()
@@ -3566,7 +3569,7 @@ def _seasonal_rows(today, cutoff, acct_ids, covered_payees: set, covered_pairs: 
         for k in (1, 2):
             d = d0 + relativedelta(years=k)
             n = years_of(d)
-            if not (today < d <= cutoff) or n < k:
+            if not (today < d <= cutoff) or n == 0:
                 continue
             key = (d.isoformat(), int(r.accounts_id), r.category)
             a = agg.setdefault(key, {'amount_eur': 0.0, 'payees': set(), 'currency': r.currency, 'years': n})
@@ -3594,6 +3597,7 @@ def get_cash_flow_forecast_full(
     with_alerts: bool = Query(True),
     seasonal: bool = Query(False),
     most_months: bool = Query(False),
+    from_date: Optional[str] = Query(None),
 ):
     """
     Full cash-flow forecast replicating the Streamlit view, plus recurring templates:
@@ -3624,6 +3628,10 @@ def get_cash_flow_forecast_full(
     with_alerts = with_alerts if isinstance(with_alerts, bool) else True
     seasonal = seasonal if isinstance(seasonal, bool) else False
     most_months = most_months if isinstance(most_months, bool) else False
+    # from_date (YYYY-MM-DD) limits the rows and totals returned to [from_date, cutoff], such as next
+    # calendar year. Everything is still projected from today, and the account alerts still cover
+    # today → cutoff, since a balance on from_date depends on what happens before it.
+    from_date = from_date if isinstance(from_date, str) and from_date else None
 
     today = _dt.date.today()
     cutoff = today + _dt.timedelta(days=days)
@@ -4253,18 +4261,6 @@ def get_cash_flow_forecast_full(
                 'currency': str(row['currency'] or 'EUR'),
             })
 
-    sched_in  = sum(r['amount_eur'] for r in scheduled if r['amount_eur'] > 0)
-    sched_out = sum(r['amount_eur'] for r in scheduled if r['amount_eur'] < 0)
-    tmpl_in   = sum(r['amount_eur'] for r in template_rows if r['amount_eur'] > 0)
-    tmpl_out  = sum(r['amount_eur'] for r in template_rows if r['amount_eur'] < 0)
-    seas_in   = sum(r['amount_eur'] for r in seasonal_rows if r['amount_eur'] > 0)
-    seas_out  = sum(r['amount_eur'] for r in seasonal_rows if r['amount_eur'] < 0)
-    recur_in  = sum(r['amount_eur'] for r in recur_rows if r['amount_eur'] > 0)
-    recur_out = sum(r['amount_eur'] for r in recur_rows if r['amount_eur'] < 0)
-    div_in    = sum(r['amount_eur'] for r in dividend_rows)
-    int_in    = sum(r['amount_eur'] for r in interest_rows)
-    bond_in   = sum(r['amount_eur'] for r in bond_rows)
-
     account_alerts = None
     if with_alerts:
         from api.routers.cash_alerts import build_account_alerts
@@ -4282,6 +4278,24 @@ def get_cash_flow_forecast_full(
                 rates[_aid] = (_tiered_interest(_sch, _bal, 365) / _bal * 100.0) if _bal > 0 else _sch['tiers'][0][2]
         with get_db() as conn:
             account_alerts = build_account_alerts(conn, today, cutoff, acct_ids, min_balance, recur_rows + seasonal_rows, interest_rows, rates)
+
+    if from_date:
+        _in = lambda rows: [r for r in rows if str(r.get('date', ''))[:10] >= from_date]
+        scheduled, template_rows, recur_rows, seasonal_rows = _in(scheduled), _in(template_rows), _in(recur_rows), _in(seasonal_rows)
+        dividend_rows, interest_rows, bond_rows = _in(dividend_rows), _in(interest_rows), _in(bond_rows)
+
+    sched_in  = sum(r['amount_eur'] for r in scheduled if r['amount_eur'] > 0)
+    sched_out = sum(r['amount_eur'] for r in scheduled if r['amount_eur'] < 0)
+    tmpl_in   = sum(r['amount_eur'] for r in template_rows if r['amount_eur'] > 0)
+    tmpl_out  = sum(r['amount_eur'] for r in template_rows if r['amount_eur'] < 0)
+    seas_in   = sum(r['amount_eur'] for r in seasonal_rows if r['amount_eur'] > 0)
+    seas_out  = sum(r['amount_eur'] for r in seasonal_rows if r['amount_eur'] < 0)
+    recur_in  = sum(r['amount_eur'] for r in recur_rows if r['amount_eur'] > 0)
+    recur_out = sum(r['amount_eur'] for r in recur_rows if r['amount_eur'] < 0)
+    div_in    = sum(r['amount_eur'] for r in dividend_rows)
+    int_in    = sum(r['amount_eur'] for r in interest_rows)
+    bond_in   = sum(r['amount_eur'] for r in bond_rows)
+
 
     return {
         'account_alerts': account_alerts,
