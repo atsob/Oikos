@@ -1926,6 +1926,20 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <H2>Importers</H2>
         <P>Bring in transactions from banks and brokers instead of entering them by hand, grouped into three families:</P>
         <Note>
+          <b>Oikos against the broker (Saxo, Interactive Brokers).</b> Under the preview, a review checks Oikos against
+          what the broker booked: each record already imported whose cash in Oikos differs from the broker's
+          (<i>≈ Amount differs</i>; <b>Update</b> gives the cash side the broker's amount and keeps it as the booked
+          amount), and each investment in Oikos in the period that no broker record names. One with a broker record of
+          the same day, action and amount not imported yet (typically entered by hand or from a PDF statement, so the
+          preview shows that record as a likely duplicate) is <i>🔗 Same as a broker record</i>, and <b>Link</b> gives it
+          the broker's reference so the record counts as imported; the rest are <i>📒 Only in Oikos</i>, to look into.
+          Saxo books exact amounts, so all its records are compared; IB records in another currency than the cash
+          account are not compared one by one, since IB converts them itself. A commission split over two fills is
+          compared as their sum. At the bottom, a <b>cash check</b> compares the cash account on the period's last day
+          with the broker's cash: Saxo's live balance when the period ends today, or one you type in (IB's Flex query has
+          no cash balance unless it includes the Cash Report section). Counters filter the list.
+        </Note>
+        <Note>
           <b>Last run is remembered.</b> The importers that take a date range — Interactive Brokers, Saxo, Coinbase and Crypto.com — keep the range you used the last time you fetched a preview or imported, with the time it ran, and put it back in the date fields when you open the tab (on any device; with the account and credentials they already remembered). Import &amp; Reconcile opens on the account you last chose there. A line under the dates says when the last run was; if its "To" date is in the past it warns that newer records would be left out. Replace mode is never remembered.
         </Note>
         <Ul>

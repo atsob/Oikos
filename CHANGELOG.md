@@ -2,6 +2,15 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-13
+
+### Added
+- **Saxo and Interactive Brokers imports: Oikos against the broker.** Under the preview, a review lists the records already in Oikos whose cash differs from what the broker booked (**Update** takes the broker's amount), and the investments in Oikos in the period that no broker record names. One that matches a broker record of the same day, action and amount, such as an entry from a PDF statement that the preview shows as a likely duplicate, can be **Linked** to it so it counts as imported; the rest are shown to look into. A **cash check** compares the cash account with the broker's cash balance: Saxo's live balance, or one you type in for IB.
+
+### Fixed
+- **IB import: transaction taxes.** Taxes IB charges on a trade (the Spanish daily trade charge, UK stamp duty) were left out, so the cash account ended up short of IB's by the tax. They are now added to the trade's cost or taken off its proceeds.
+- **Import & Reconcile: a receipt paid in two card payments.** When two payments of one day were matched to several items in Oikos, the explanation was shown under the first payment only, and the two rows could be apart. Each now shows the whole sum ("−8.20 + −93.50 = −101.70; in Oikos: … = −101.70"), and they sit together.
+
 ## 2026-12-12
 
 ### Added
@@ -9,7 +18,6 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Cash Flow Forecast: "Next Year" horizon.** Next to EOY, it shows next calendar year only, 1 January to 31 December. The account alerts still look at everything from today, since a balance in January depends on what is paid before it.
 - **Reports: Export to Excel.** A button at the top of every report saves all of its tables, as shown on screen, to one Excel file with a sheet per table, named after each table's heading. Amounts, percentages and dates arrive as numbers and dates that Excel can add up and sort.
 - **Cash Flow Forecast: "Most months".** With this box ticked, a payee counts as recurring when it misses at most one month of the Recurring window (2 of 3, 3 of 4) or, over 6 months or more, a quarter of them (5 of 6, 9 of 11), rather than appearing in every one, so a single missed month no longer drops a regular bill. With YTD in particular, few payments were seen in all 11 months, so the forecast left most of them out and looked better than it should.
-
 - **Import & Reconcile: what is in Oikos but not in the statement.** The review now also lists, in the same table, the transactions in Oikos within the statement's dates that no statement row matched, each with what it probably is and a proposed action: a **duplicate** (the same amount, payee and day as one that matched: Delete), **not posted yet** (in the statement's last days: Keep), or **only in Oikos** (Keep or Delete). Statement rows get three new findings too: **cents off** (even one cent, which was matched without a word: Update takes the bank's amount), **other date** (the same amount typed up to 45 days away: Update moves it), and **split in Oikos** (a receipt entered as several items that add up to it: Reconcile takes them all). Hovering a row highlights the one it relates to, the counters filter the list, deleted transactions can be put back with **Undo the deletes**, and a **balance check** at the bottom shows whether the account will match the statement's closing balance to the cent after Apply.
 
 ### Fixed

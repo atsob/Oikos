@@ -19,7 +19,7 @@ import {
   getBankAccounts, getAllAccounts, getImportProfiles, createImportProfile, deleteImportProfile,
   getPayeeRules, createPayeeRule, updatePayeeRule, deletePayeeRule,
   getBankPayees as getPayees, getBankCategories as getCategories, getPayeeCategoryUsage,
-  parseStatement, getAppTransactions, applyBankImport, getBalanceAt, undoImportDeletes,
+  parseStatement, getAppTransactions, applyBankImport, getBalanceAt, undoImportDeletes, brokerReconcile, brokerReconcileApply,
   getReconciliationHistoryAccounts, getReconciliationHistory, ibFlexFetch, ibFlexParse, ibFlexImport, saveSecurityMappings,
   revtParse, revtImport, revsParse, revsImport, importFile,
   getImporterSettings, saveImporterSettings, getLinkedAccount,
@@ -524,10 +524,16 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
         .sort((x, y) => daysApart(String(x.date), date) - daysApart(String(y.date), date))
       const markSplit = (group: Record<string, unknown>[], parts: Record<string, unknown>[]) => {
         parts.forEach(a => used.add(a.id))
-        const note = parts.map(a => `${String(a.payee ?? a.description ?? '')} ${fmt2(Number(a.amount))}`).join(' + ')
+        const items = parts.map(a => `${String(a.payee ?? a.description ?? '')} ${fmt2(Number(a.amount))}`).join(' + ')
+        const total = parts.reduce((t, a) => t + cents(a.amount), 0) / 100
+        // One statement row: "Kiosk −2.80 + Kiosk −12.00". Several payments of one day: every row shows the whole sum,
+        // "−8.20 + −93.50 = −101.70 in Oikos: Kiosk −11.70 + Kiosk −90.00", so each can be checked on its own.
+        const note = group.length === 1 ? `In Oikos: ${items}`
+          : `Payments of this day ${group.map(g => fmt2(Number(g.amount))).join(' + ')} = ${fmt2(total)}; in Oikos: ${items} = ${fmt2(total)}`
+        const allRec = parts.every(a => a.reconciled)
         group.forEach((row, k) => Object.assign(row, { status: 'split', action: 'Reconcile', match_tx_id: k === 0 ? parts[0].id : null,
-          match_tx_ids: k === 0 ? parts.map(a => a.id) : [], already_reconciled: k === 0 && parts.every(a => a.reconciled),
-          split_note: k === 0 ? note : 'with the row it is grouped with', split_of: group.map(g => g._idx) }))
+          match_tx_ids: k === 0 ? parts.map(a => a.id) : [], already_reconciled: allRec, split_member: k > 0,
+          split_note: note, split_of: group.length > 1 ? group.map(g => g._idx) : undefined }))
       }
       // Oldest first, so each receipt takes the items nearest its own day rather than a later receipt's.
       const byDate = [...matched].sort((x, y) => String(x.date).localeCompare(String(y.date)))
@@ -564,7 +570,14 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
         })
       // One list: each app-only row next to its twin, the rest at their date, in the statement's own order.
       const descending = String(rows[0].date) > String(rows[rows.length - 1].date)
-      const combined: Record<string, unknown>[] = [...matched]
+      // The payments of one day that make up one split receipt sit together, under the first of them.
+      const combined: Record<string, unknown>[] = matched.filter(r => !r.split_member)
+      for (const r of matched) if (r.split_member) {
+        const first = (r.split_of as number[])[0]
+        let at = combined.findIndex(x => x._idx === first) + 1
+        while (at < combined.length && combined[at].split_member && (combined[at].split_of as number[])[0] === first) at++
+        combined.splice(at, 0, r)
+      }
       for (const o of oikosRows) {
         let at = o.twin_idx != null ? combined.findIndex(r => r._idx === o.twin_idx) + 1
           : combined.findIndex(r => descending ? String(r.date) < String(o.date) : String(r.date) > String(o.date))
@@ -795,7 +808,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
                           <div className="text-[11px] text-red-600">The same amount is matched to the statement row above: this one looks entered twice.</div>
                         )}
                         {r.status === 'split' && (
-                          <div className="text-[11px] text-slate-500 truncate" title={r.split_note as string}>In Oikos: {r.split_note as string}</div>
+                          <div className="text-[11px] text-slate-500 truncate" title={r.split_note as string}>{r.split_note as string}</div>
                         )}
                         {!isOikos(r) && r.status !== 'split' && r.match_tx_id != null && differs(r) && (
                           <div className="text-[11px] text-slate-500 truncate" title="The transaction in Oikos it was matched to">
@@ -811,7 +824,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
                         {fmt2(Number(r.amount))}
                       </td>
                       <td className="py-1 px-2"><StatusBadge status={r.status as string}
-                        reconciled={r.status !== 'new' && !(r.status === 'split' && r.match_tx_id == null) ? Boolean(r.already_reconciled) : undefined} /></td>
+                        reconciled={r.status !== 'new' ? Boolean(r.already_reconciled) : undefined} /></td>
                       <td className="py-1 px-2">
                         <select
                           value={r.action as string}
@@ -1883,6 +1896,168 @@ function SecurityMappingPanel({
 
 // ── Brokerage → Interactive Brokers ──────────────────────────────────────────
 
+// ── Broker review (Saxo / IB): what Oikos has against what the broker booked ─────────────────────────────────
+
+const BR_KIND: Record<string, [string, string]> = {
+  amount_diff: ['≈ Amount differs', 'bg-yellow-100 text-yellow-700'],
+  oikos_link: ['🔗 Same as a broker record', 'bg-sky-100 text-sky-700'],
+  oikos_only: ['📒 Only in Oikos', 'bg-orange-100 text-orange-700'],
+}
+
+/** Under a Saxo or IB preview: the records already imported whose cash in Oikos is not what the broker booked, the
+ *  investments in Oikos that no broker record names (linked to the broker's record of the same day and amount where
+ *  there is one), and the cash account against the broker's cash balance. */
+function BrokerReconcilePanel({ broker, records, invAccountIds, cashAccountId, dateFrom, dateTo, onApplied }: {
+  broker: 'saxo' | 'ib'; records: Record<string, unknown>[]; invAccountIds: number[]; cashAccountId?: number | null
+  dateFrom?: string | null; dateTo?: string | null; onApplied?: () => void
+}) {
+  const qc = useQueryClient()
+  const brokerName = broker === 'saxo' ? 'Saxo' : 'Interactive Brokers'
+  const enabled = records.length > 0 && invAccountIds.length > 0
+  const q = useQuery({
+    queryKey: ['broker-reconcile', broker, invAccountIds, cashAccountId, dateFrom, dateTo, records.length,
+      records.filter(r => r.status === 'exists').length],
+    queryFn: () => brokerReconcile({ broker, records, inv_account_ids: invAccountIds, cash_account_id: cashAccountId ?? null,
+      date_from: dateFrom || null, date_to: dateTo || null }),
+    enabled, staleTime: 0,
+  })
+  const [actions, setActions] = useState<Record<string, string>>({})
+  const [filter, setFilter] = useState<string | null>(null)
+  const [typedCash, setTypedCash] = useState('')
+  const rows = (q.data?.rows ?? []) as Record<string, unknown>[]
+  const keyOf = (r: Record<string, unknown>) => `${r.kind}|${r.inv_id}|${r.desc ?? ''}`
+  const defaultAction = (r: Record<string, unknown>) =>
+    r.kind === 'amount_diff' ? (r.can_update ? 'Update' : 'Keep') : r.kind === 'oikos_link' ? 'Link' : 'Keep'
+  const actionOf = (r: Record<string, unknown>) => actions[keyOf(r)] ?? defaultAction(r)
+  const applyMut = useMutation({
+    mutationFn: () => brokerReconcileApply({ items: rows.filter(r => actionOf(r) !== 'Keep').map(r => ({
+      action: actionOf(r), inv_id: r.inv_id, tx_id: r.tx_id, broker_amount: r.broker_amount, link_desc: r.link_desc,
+      date: r.date, label: r.symbol || r.description || r.desc })) }),
+    onSuccess: () => {
+      setActions({})
+      qc.invalidateQueries({ queryKey: ['broker-reconcile'] })
+      qc.invalidateQueries({ queryKey: ['bank-accounts'] })
+      onApplied?.()
+    },
+  })
+  if (!enabled) return null
+  const cash = q.data?.cash as Record<string, unknown> | null | undefined
+  const typed = typedCash.trim() !== '' && !isNaN(Number(typedCash.replace(',', '.'))) ? Number(typedCash.replace(',', '.')) : null
+  const brokerCash = cash?.broker != null ? Number(cash.broker) : typed
+  // Oikos's cash after Apply: the updates change it by the difference
+  const delta = rows.reduce((t, r) => t + (actionOf(r) === 'Update' && r.kind === 'amount_diff'
+    && String(r.date) <= String(cash?.date ?? '9999') ? Number(r.broker_amount) - Number(r.oikos_amount) : 0), 0)
+  const oikosAfter = cash ? Math.round((Number(cash.oikos) + delta) * 100) / 100 : null
+  const cashDiff = brokerCash != null && oikosAfter != null ? Math.round((brokerCash - oikosAfter) * 100) / 100 : null
+  const counts = Object.keys(BR_KIND).map(k => [k, rows.filter(r => r.kind === k).length] as const).filter(([, n]) => n > 0)
+  const shown = filter ? rows.filter(r => r.kind === filter) : rows
+  const nChanges = rows.filter(r => actionOf(r) !== 'Keep').length
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>🔎 Oikos against {brokerName}</CardTitle>
+        <p className="text-xs text-slate-500 mt-1">
+          The records above that are already in Oikos, checked against the cash {brokerName} booked, and the investments in
+          Oikos{q.data?.date_from ? <> from {String(q.data.date_from)} to {String(q.data.date_to)}</> : null} that no {brokerName} record names.
+          {broker === 'ib' && ' Records in another currency are not compared one by one: IB converts them itself, so the cash check below covers them.'}
+        </p>
+        {counts.length > 0 && (
+          <div className="flex flex-wrap gap-2 text-sm mt-1">
+            {counts.map(([k, n]) => (
+              <button key={k} type="button" onClick={() => setFilter(filter === k ? null : k)}
+                className={`px-2 py-0.5 rounded ${filter === k ? 'bg-slate-200 font-semibold' : 'hover:bg-slate-100'}`}>
+                {BR_KIND[k][0]} · {n}
+              </button>
+            ))}
+          </div>
+        )}
+      </CardHeader>
+      <CardBody className="space-y-3">
+        {q.isLoading && <div className="text-sm text-slate-500 flex items-center gap-2"><Spinner size={14} /> Checking…</div>}
+        {q.isError && <ErrorBox msg={apiErrorMsg(q.error)} />}
+        {q.data && rows.length === 0 && (
+          <SuccessBox msg={`Every record already in Oikos has the cash ${brokerName} booked, and every investment in the period is a ${brokerName} record.`} />
+        )}
+        {shown.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-1 px-2 text-left">Date</th>
+                  <th className="py-1 px-2 text-left">Investment</th>
+                  <th className="py-1 px-2 text-right">Oikos cash</th>
+                  <th className="py-1 px-2 text-right">{brokerName}</th>
+                  <th className="py-1 px-2 text-left">Finding</th>
+                  <th className="py-1 px-2 text-left">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map(r => {
+                  const opts = r.kind === 'amount_diff' ? (r.can_update ? ['Update', 'Keep'] : ['Keep'])
+                    : r.kind === 'oikos_link' ? ['Link', 'Keep'] : ['Keep']
+                  const diff = r.oikos_amount != null && r.broker_amount != null && Math.abs(Number(r.oikos_amount) - Number(r.broker_amount)) >= 0.005
+                  return (
+                    <tr key={keyOf(r)} className="border-b border-slate-100 hover:bg-slate-50">
+                      <td className="py-1 px-2 whitespace-nowrap">{String(r.date)}</td>
+                      <td className="py-1 px-2 max-w-[320px]">
+                        <div className="truncate">{String(r.action)} · {String(r.symbol || r.name || '')}</div>
+                        {r.kind !== 'amount_diff' && <div className="text-[11px] text-slate-500 truncate" title={String(r.description)}>In Oikos as {String(r.description || '(no reference)')}</div>}
+                        {r.kind === 'oikos_link' && <div className="text-[11px] text-sky-700 truncate" title={String(r.link_desc)}>{brokerName} record {String(r.link_desc)} (shown above as a likely duplicate)</div>}
+                        {!!r.why && <div className="text-[11px] text-slate-500">{String(r.why)}</div>}
+                      </td>
+                      <td className={`py-1 px-2 text-right font-mono ${diff ? 'text-amber-700 font-semibold' : ''}`}>{r.oikos_amount != null ? fmtNum(Number(r.oikos_amount), Math.abs(Number(r.oikos_amount) * 100 % 1) > 1e-6 ? 6 : 2) : '—'}</td>
+                      <td className="py-1 px-2 text-right font-mono">{r.broker_amount != null ? fmtNum(Number(r.broker_amount), Math.abs(Number(r.broker_amount) * 100 % 1) > 1e-6 ? 6 : 2) : '—'}</td>
+                      <td className="py-1 px-2"><span className={`px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${BR_KIND[String(r.kind)][1]}`}>{BR_KIND[String(r.kind)][0]}</span></td>
+                      <td className="py-1 px-2">
+                        <select value={actionOf(r)} onChange={e => setActions(prev => ({ ...prev, [keyOf(r)]: e.target.value }))}
+                          className="text-xs border border-slate-200 rounded px-1 py-0.5"
+                          title={actionOf(r) === 'Update' ? `Give the cash side ${brokerName}'s amount, kept as the booked amount so later edits keep it`
+                            : actionOf(r) === 'Link' ? `Give this investment the ${brokerName} record's reference, so that record counts as imported` : undefined}>
+                          {opts.map(o => <option key={o}>{o}</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {cash && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm bg-slate-50 rounded-lg px-3 py-2">
+            <span className="text-slate-500">Cash check, {String(cash.account_name)} on {String(cash.date)}:</span>
+            {cash.broker != null ? <span>{String(cash.broker_source)} <span className="font-mono">{fmt2(Number(cash.broker))}</span></span> : (
+              <label className="flex items-center gap-1">{brokerName} cash
+                <input value={typedCash} onChange={e => setTypedCash(e.target.value)} placeholder="type it in"
+                  className="w-28 border border-slate-300 rounded px-2 py-0.5 text-sm font-mono" />
+              </label>
+            )}
+            <span>Oikos{delta ? ' after Apply' : ''} <span className="font-mono">{oikosAfter != null ? fmt2(oikosAfter) : '…'}</span></span>
+            {cashDiff != null && (cashDiff === 0
+              ? <span className="text-green-700 font-semibold">✅ matches to the cent</span>
+              : <span className="text-amber-700 font-semibold">difference <span className="font-mono">{fmt2(cashDiff)}</span></span>)}
+            {cash.broker == null && broker === 'saxo' && <span className="text-xs text-slate-500">(Saxo's live balance is today's: it is fetched when the period ends today)</span>}
+          </div>
+        )}
+        {rows.length > 0 && (
+          <div className="flex items-center gap-3">
+            <Button onClick={() => applyMut.mutate()} disabled={applyMut.isPending || nChanges === 0}>
+              {applyMut.isPending ? <><Spinner size={14} /> Applying…</> : <>✅ Apply ({nChanges})</>}
+            </Button>
+            {applyMut.isSuccess && (
+              <span className="text-sm text-green-700">
+                {applyMut.data.updated ? `${applyMut.data.updated} updated. ` : ''}{applyMut.data.linked ? `${applyMut.data.linked} linked. ` : ''}
+                {(applyMut.data.errors as string[])?.length ? <span className="text-amber-700">Not done: {(applyMut.data.errors as string[]).join('; ')}</span> : null}
+              </span>
+            )}
+            {applyMut.isError && <ErrorBox msg={apiErrorMsg(applyMut.error)} />}
+          </div>
+        )}
+      </CardBody>
+    </Card>
+  )
+}
+
 function IBFlexTab() {
   const [sourceMode, setSourceMode] = useState<'api' | 'paste'>('api')
   const [token, setToken] = useState('')
@@ -2279,6 +2454,19 @@ function IBFlexTab() {
               overrides={secMappingOverrides}
               onChange={(key, val) => setSecMappingOverrides(prev => ({ ...prev, [key]: val }))}
             />
+          )}
+
+          {accountId && (
+            <BrokerReconcilePanel broker="ib" records={(parseResult.inv_records ?? []) as Record<string, unknown>[]}
+              invAccountIds={[accountId]} cashAccountId={cashAccountId} dateFrom={filterFrom || null} dateTo={filterTo || null}
+              onApplied={async () => {
+                const src = xml || rawXml
+                if (!src) return
+                const d = await ibFlexParse(src, accountId, cashAccountId ?? undefined)
+                setParseResult(d)
+                setSelectedInv(defaultSelection(d.inv_records ?? []))
+                setSelectedTx(defaultSelection(d.tx_records ?? []))
+              }} />
           )}
 
           {importableInv + importableTx > 0 ? (
@@ -3020,6 +3208,11 @@ function SaxoTab() {
                 onChange={(key, val) => setSecMappingOverrides(prev => ({ ...prev, [key]: val }))}
               />
             )}
+            <BrokerReconcilePanel broker="saxo"
+              records={(preview.inv_records as Record<string, unknown>[]).concat((preview.charge_records as Record<string, unknown>[]) ?? [])}
+              invAccountIds={saxoAccounts.filter(a => a.app_account_id).map(a => Number(a.app_account_id))}
+              dateFrom={dateFrom || null} dateTo={dateTo || todayLocal()}
+              onApplied={() => fetchTradesMut.mutate()} />
             {(() => {
               const recs = preview.inv_records as Array<Record<string, unknown>>
               const chg = preview.charge_records as Array<Record<string, unknown>>

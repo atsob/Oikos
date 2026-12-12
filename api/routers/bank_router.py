@@ -366,6 +366,212 @@ def undo_import_deletes(session_id: int):
         conn.close()
 
 
+
+# ── Broker reconcile (Saxo / IB): what Oikos has against what the broker booked ──
+
+# The sign of an investment's cash effect, by action, where the broker record gives an unsigned total
+_CASH_SIGN = {"Buy": -1, "BuyToCover": -1, "MiscExp": -1, "IntExp": -1, "CashOut": -1,
+              "Sell": 1, "ShortSell": 1, "Dividend": 1, "RtrnCap": 1, "IntInc": 1, "MiscInc": 1, "CashIn": 1}
+
+
+def _broker_cash(r: dict) -> float | None:
+    """The cash a broker record moves in the account's currency: Saxo's booked amount where it gives one, else the
+    total with the action's sign, a dividend net of its withholding."""
+    if r.get("booked_cash") is not None:
+        return float(r["booked_cash"])
+    sign = _CASH_SIGN.get(r.get("action"))
+    if sign is None or r.get("total_eur") is None:
+        return None
+    return sign * float(r["total_eur"]) + float(r.get("tax_amount_eur") or 0)
+
+
+@router.post("/broker-reconcile")
+def broker_reconcile(data: dict):
+    """Compare a Saxo or IB preview with Oikos.
+
+    data = {broker: 'saxo' | 'ib', records: [preview records, with status], inv_account_ids: [int],
+            cash_account_id: int | null, date_from: str | null, date_to: str | null}
+
+    Returns rows of three kinds and a cash check:
+      amount_diff  an imported record whose cash in Oikos is not what the broker booked (Saxo: every record, it books
+                   exact amounts; IB: records in the account's currency, a commission split over several rows compared
+                   as their sum; IB's own conversions of other currencies are not recomputed here)
+      oikos_link   an Oikos investment in the period that no broker record names, with a not-yet-imported broker
+                   record of the same day, action and amount: Link gives it that record's reference
+      oikos_only   an Oikos investment in the period that no broker record names, and none to link it to
+    """
+    import re
+    from datetime import date as _d
+    broker = data.get("broker")
+    recs = [r for r in (data.get("records") or []) if r.get("desc")]
+    acc_ids = [int(a) for a in (data.get("inv_account_ids") or []) if a]
+    if broker not in ("saxo", "ib") or not acc_ids:
+        raise HTTPException(400, "broker and inv_account_ids are required")
+    dates = sorted(str(r.get("date"))[:10] for r in recs if r.get("date"))
+    d_from = data.get("date_from") or (dates[0] if dates else None)
+    d_to = data.get("date_to") or (dates[-1] if dates else None)
+    rows: list = []
+    with get_db() as conn:
+        cur = conn.cursor()
+        descs = [r["desc"] for r in recs]
+        cur.execute("""SELECT i.Description, i.Investments_Id, i.Transactions_Id, t.Total_Amount, t.Accounts_Id,
+                              i.Booked_Cash_AccCur
+                       FROM Investments i LEFT JOIN Transactions t ON t.Transactions_Id = i.Transactions_Id
+                       WHERE i.Description = ANY(%s)""", (descs,))
+        in_db = {d: (iid, tid, amt, cacc, booked) for d, iid, tid, amt, cacc, booked in cur.fetchall()}
+
+        # 1. amounts of what is already imported
+        groups: dict = {}
+        for r in recs:
+            if r["desc"] not in in_db:
+                continue
+            key = re.sub(r"#\d+$", "", r["desc"]) if broker == "ib" else r["desc"]
+            groups.setdefault(key, []).append(r)
+        for key, grp in groups.items():
+            if broker == "ib" and any(float(r.get("fx_rate") or 1) != 1 for r in grp):
+                continue
+            bc = [_broker_cash(r) for r in grp]
+            have = [in_db[r["desc"]] for r in grp]
+            if any(b is None for b in bc) or any(h[1] is None for h in have):
+                continue
+            broker_amt, oikos_amt = round(sum(bc), 8), round(sum(float(h[2]) for h in have), 8)
+            if abs(broker_amt - oikos_amt) < 0.005:
+                continue
+            r0 = grp[0]
+            rows.append({
+                "kind": "amount_diff", "desc": key, "date": str(r0.get("date"))[:10], "action": r0.get("action"),
+                "symbol": r0.get("symbol") or "", "name": r0.get("name") or "",
+                "oikos_amount": oikos_amt, "broker_amount": broker_amt,
+                "inv_id": have[0][0], "tx_id": have[0][1],
+                "can_update": len(grp) == 1,
+                "why": "" if len(grp) == 1 else "a commission split over several rows: edit them in Investments",
+            })
+
+        # 2. Oikos investments in the period that no broker record names
+        if d_from and d_to:
+            cur.execute("""SELECT i.Investments_Id, i.Accounts_Id, i.Date::text, i.Action::text,
+                                  COALESCE(i.Description, ''), i.Total_Amount_AccCur, i.Transactions_Id, t.Total_Amount,
+                                  COALESCE(s.Ticker, ''), COALESCE(s.Securities_Name, '')
+                           FROM Investments i
+                           LEFT JOIN Transactions t ON t.Transactions_Id = i.Transactions_Id
+                           LEFT JOIN Securities s ON s.Securities_Id = i.Securities_Id
+                           WHERE i.Accounts_Id = ANY(%s) AND i.Date BETWEEN %s AND %s
+                           ORDER BY i.Date""", (acc_ids, d_from, d_to))
+            known = set(descs)
+            free = [r for r in recs if r["desc"] not in in_db]      # broker records not imported yet
+            taken: set = set()
+            for iid, acc, dt, action, desc, tot, tid, cash, ticker, sname in cur.fetchall():
+                if desc in known:
+                    continue
+                amount = float(cash) if cash is not None else None
+                link = None
+                for r in free:
+                    if r["desc"] in taken or str(r.get("date"))[:10] != dt or r.get("action") != action:
+                        continue
+                    bc = _broker_cash(r)
+                    same_amt = bc is not None and amount is not None and abs(bc - amount) < 0.006
+                    same_tot = r.get("total_eur") is not None and tot is not None and abs(abs(float(r["total_eur"])) - abs(float(tot))) < 0.006
+                    if same_amt or same_tot:
+                        link = r
+                        break
+                if link:
+                    taken.add(link["desc"])
+                rows.append({
+                    "kind": "oikos_link" if link else "oikos_only", "inv_id": iid, "tx_id": tid, "date": dt,
+                    "action": action, "symbol": ticker, "name": sname, "description": desc,
+                    "oikos_amount": amount, "broker_amount": _broker_cash(link) if link else None,
+                    "link_desc": link["desc"] if link else None,
+                    "link_name": (link.get("name") or link.get("symbol") or "") if link else None,
+                })
+
+        # 3. cash check
+        cash_acc = data.get("cash_account_id")
+        if not cash_acc:
+            cur.execute("""SELECT t.Accounts_Id FROM Investments i JOIN Transactions t ON t.Transactions_Id = i.Transactions_Id
+                           WHERE i.Accounts_Id = ANY(%s) GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1""", (acc_ids,))
+            r = cur.fetchone()
+            cash_acc = r[0] if r else None
+        cash = None
+        if cash_acc:
+            on = d_to or str(_d.today())
+            cur.execute("SELECT Accounts_Name FROM Accounts WHERE Accounts_Id = %s", (cash_acc,))
+            name = (cur.fetchone() or [""])[0]
+            cur.execute("""SELECT COALESCE(SUM(Total_Amount), 0) FROM Transactions
+                           WHERE Accounts_Id = %s AND Date <= %s AND NOT COALESCE(Is_Draft, FALSE)""", (cash_acc, on))
+            cash = {"account_id": cash_acc, "account_name": name, "date": on,
+                    "oikos": round(float(cur.fetchone()[0]), 8), "broker": None, "broker_source": None}
+            # Saxo gives its cash balance live; it is today's, so it is compared only when the period ends today
+            if broker == "saxo" and on >= str(_d.today()):
+                try:
+                    from data.saxo_margin import fetch_margin
+                    for acc in acc_ids:
+                        m = fetch_margin(acc)
+                        if m.get("cash") is not None:
+                            cash["broker"] = float(m["cash"]); cash["broker_source"] = "Saxo, live"
+                            break
+                except Exception:
+                    pass
+    rows.sort(key=lambda x: x["date"])
+    return {"rows": rows, "cash": cash, "date_from": d_from, "date_to": d_to}
+
+
+@router.post("/broker-reconcile-apply")
+def broker_reconcile_apply(data: dict):
+    """Apply the broker review's choices.
+
+    data = {items: [{action: 'Update', inv_id, tx_id, broker_amount}    the cash leg takes the broker's amount, kept
+                                                                         as the booked amount so later edits keep it
+                   | {action: 'Link', inv_id, link_desc}]}              the investment takes the broker's reference
+    """
+    from database.margin import refuse_if_managed
+    items = data.get("items") or []
+    done = {"updated": 0, "linked": 0}
+    errors: list = []
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        touched: set = set()
+        for it in items:
+            cur.execute("SAVEPOINT br")
+            try:
+                if it.get("action") == "Update":
+                    tid, amt = int(it["tx_id"]), round(float(it["broker_amount"]), 8)
+                    refuse_if_managed(cur, [tid], {"total_amount"})
+                    cur.execute("SELECT Accounts_Id, Transfers_Id FROM Transactions WHERE Transactions_Id = %s", (tid,))
+                    acc, tr = cur.fetchone()
+                    if tr:
+                        raise ValueError("its cash side is a transfer: edit it in the Cash Register")
+                    cur.execute("UPDATE Transactions SET Total_Amount = %s WHERE Transactions_Id = %s", (amt, tid))
+                    cur.execute("""SELECT Splits_Id, Amount FROM Splits WHERE Transactions_Id = %s
+                                   ORDER BY ABS(Amount) DESC""", (tid,))
+                    sp = cur.fetchall()
+                    if sp:   # the difference goes to the largest split, so the splits still add up
+                        diff = amt - sum(float(a) for _, a in sp)
+                        cur.execute("UPDATE Splits SET Amount = Amount + %s WHERE Splits_Id = %s", (diff, sp[0][0]))
+                    cur.execute("UPDATE Investments SET Booked_Cash_AccCur = %s WHERE Investments_Id = %s",
+                                (amt, int(it["inv_id"])))
+                    touched.add(acc)
+                    done["updated"] += 1
+                elif it.get("action") == "Link":
+                    cur.execute("SELECT 1 FROM Investments WHERE Description = %s", (it["link_desc"],))
+                    if cur.fetchone():
+                        raise ValueError("another investment already has that reference")
+                    cur.execute("UPDATE Investments SET Description = %s WHERE Investments_Id = %s",
+                                (it["link_desc"], int(it["inv_id"])))
+                    done["linked"] += 1
+                cur.execute("RELEASE SAVEPOINT br")
+            except Exception as e:
+                cur.execute("ROLLBACK TO SAVEPOINT br")
+                errors.append(f"{it.get('date', '')} {it.get('label', '')}: {getattr(e, 'detail', None) or e}")
+        crud.refresh_account_balance(cur, *touched)
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(500, str(e))
+    finally:
+        conn.close()
+    return {**done, "errors": errors}
+
 # ── Apply Import ──────────────────────────────────────────────────────────────
 
 @router.post("/apply-import")

@@ -674,6 +674,30 @@ def _route_security_fees(inv_records: list, tx_records: list) -> tuple[list, lis
     return inv_records + moved, keep
 
 
+def _add_transaction_taxes(stmt, trade_records: list) -> None:
+    """Add IB's transaction taxes (Spanish daily trade charge, UK stamp duty, French FTT…) to the trades they were
+    charged on. IB books them as their own cash entries and the Trade's netCash leaves them out, so a trade imported
+    without them left the cash account short of IB's by the tax. The <TransactionTax> rows name no order, only the
+    symbol and day, so a day's tax goes to the first order of that symbol that day (its first fill)."""
+    taxes: dict = {}
+    for el in stmt.iter("TransactionTax"):
+        day = _parse_ib_date(_s(el, "date").split(";")[0])
+        amt = _f(el, "taxAmount", 0.0) * (_f(el, "fxRateToBase", 1.0) or 1.0)
+        if day and amt:
+            key = (_s(el, "symbol"), day)
+            taxes[key] = taxes.get(key, 0.0) + amt
+    if not taxes:
+        return
+    for r in trade_records:
+        key = (r.get("symbol"), r.get("date"))
+        if key not in taxes or r.get("action") not in ("Buy", "Sell") or "#" in str(r.get("desc", "")):
+            continue
+        tax = abs(taxes.pop(key))
+        total = float(r.get("total_eur") or 0) + (tax if r["action"] == "Buy" else -tax)
+        r["total_eur"] = round(total, 8) if float(r.get("fx_rate") or 1) == 1 else round(total, 2)
+        r["transaction_tax_eur"] = round(tax, 8)
+
+
 def parse_flex_xml(xml_text: str) -> tuple[list, list, dict]:
     """Parse IB Flex XML into (inv_records, tx_records, meta).
 
@@ -697,6 +721,7 @@ def parse_flex_xml(xml_text: str) -> tuple[list, list, dict]:
         section_names = [child.tag for child in stmt]
 
         trade_records, trade_el_count = _parse_trades(stmt)
+        _add_transaction_taxes(stmt, trade_records)
         inv_cash, tx_cash, cash_el_count = _parse_cash_transactions(stmt)
 
         all_inv.extend(trade_records)

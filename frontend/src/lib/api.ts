@@ -855,6 +855,8 @@ export const getAppTransactions = (accountId: number, dateFrom: string, dateTo: 
 export const applyBankImport = (data: Record<string, unknown>) => api.post('/bank/apply-import', data).then(r => r.data)
 export const getBalanceAt = (accountId: number, date: string) =>
   api.get('/bank/balance-at', { params: { account_id: accountId, date } }).then(r => r.data as { balance: number })
+export const brokerReconcile = (data: object) => api.post('/bank/broker-reconcile', data).then(r => r.data)
+export const brokerReconcileApply = (data: object) => api.post('/bank/broker-reconcile-apply', data).then(r => r.data)
 export const undoImportDeletes = (sessionId: number) => api.post(`/bank/undo-deletes/${sessionId}`).then(r => r.data as { restored: number })
 export const getReconciliationHistoryAccounts = () => api.get('/bank/reconciliation-history-accounts').then(r => r.data)
 export const getReconciliationHistory = (accountId: number) => api.get(`/bank/reconciliation-history/${accountId}`).then(r => r.data)
