@@ -3501,6 +3501,90 @@ def _ttl_cached(key: str, ttl_seconds: float, fn):
     return df.copy()
 
 
+def _seasonal_rows(today, cutoff, acct_ids, covered_payees: set, covered_pairs: set = frozenset()) -> list:
+    """Spending in Seasonal categories (a flagged category and every category below it), projected
+    from the same dates one and two years back.
+
+    Each past transaction is moved forward by one and by two years; a moved date that falls within
+    (today, cutoff] counts, divided by the number of years of history that date has (2 when the
+    accounts in scope go back far enough, else 1), so the result is the average of the last two
+    years. Transfers, categories excluded from the forecast, payees with a scheduled transaction or
+    template, and payee + category pairs already detected as recurring are left out, so a monthly
+    rent filed under a seasonal category is not counted twice. Rows are summed per day, account and
+    category; amounts are in EUR at the latest rate.
+    """
+    import datetime as _dt
+    from dateutil.relativedelta import relativedelta
+    acct_clause = _acct_clause(acct_ids, 't.Accounts_Id')
+    start = today - relativedelta(years=2)
+    with get_db() as conn:
+        df = pd.read_sql(f"""
+            WITH RECURSIVE seas AS (
+                SELECT Categories_Id FROM Categories WHERE COALESCE(Seasonal, FALSE)
+                UNION
+                SELECT c.Categories_Id FROM Categories c JOIN seas ON c.Categories_Id_Parent = seas.Categories_Id
+            ),
+            ch AS (
+                SELECT Categories_Id, Categories_Name::TEXT AS Full_Path FROM Categories WHERE Categories_Id_Parent IS NULL
+                UNION ALL
+                SELECT c.Categories_Id, ch.Full_Path || ' : ' || c.Categories_Name FROM Categories c JOIN ch ON c.Categories_Id_Parent = ch.Categories_Id
+            ),
+            fx AS (
+                SELECT c0.Currencies_Id,
+                       (SELECT h.FX_Rate FROM Historical_FX h WHERE h.Currencies_Id_1 = c0.Currencies_Id
+                        ORDER BY h.Date DESC LIMIT 1) AS FX_Rate
+                FROM Currencies c0
+            )
+            SELECT t.Date AS date, t.Accounts_Id AS accounts_id, COALESCE(p.Payees_Name, '') AS payees_name,
+                   ch.Full_Path AS category, c.Currencies_ShortName AS currency,
+                   (s.Amount * COALESCE(fx.FX_Rate, 1))::float AS amount_eur
+            FROM Transactions t
+            JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
+            JOIN Currencies c ON c.Currencies_Id = a.Currencies_Id
+            LEFT JOIN fx ON fx.Currencies_Id = a.Currencies_Id
+            JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
+            JOIN seas ON seas.Categories_Id = s.Categories_Id
+            JOIN Categories cat ON cat.Categories_Id = s.Categories_Id
+            JOIN ch ON ch.Categories_Id = s.Categories_Id
+            LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
+            WHERE t.Date > %(start)s AND t.Date <= %(today)s
+              AND t.Transfers_Id IS NULL
+              AND NOT COALESCE(cat.Exclude_From_Forecast, FALSE)
+              {acct_clause}
+        """, conn, params={'start': start, 'today': today})
+        first = pd.read_sql(f"SELECT MIN(t.Date) AS d FROM Transactions t WHERE TRUE {acct_clause}", conn)['d'].iloc[0]
+    if df.empty or first is None or pd.isna(first):
+        return []
+    first = pd.Timestamp(first).date()
+    years_of = lambda d: sum(1 for k in (1, 2) if d - relativedelta(years=k) >= first)
+    agg: dict = {}
+    for r in df.itertuples(index=False):
+        pn = (r.payees_name or '').strip().lower()
+        if pn in covered_payees or (pn, r.category) in covered_pairs:
+            continue
+        d0 = pd.Timestamp(r.date).date()
+        for k in (1, 2):
+            d = d0 + relativedelta(years=k)
+            n = years_of(d)
+            if not (today < d <= cutoff) or n < k:
+                continue
+            key = (d.isoformat(), int(r.accounts_id), r.category)
+            a = agg.setdefault(key, {'amount_eur': 0.0, 'payees': set(), 'currency': r.currency, 'years': n})
+            a['amount_eur'] += float(r.amount_eur) / n
+            if r.payees_name:
+                a['payees'].add(r.payees_name)
+    rows = []
+    for (d, aid, cat), a in agg.items():
+        if abs(a['amount_eur']) < 0.005:
+            continue
+        p = sorted(a['payees'])
+        rows.append({'accounts_id': aid, 'date': d, 'category': cat, 'amount_eur': round(a['amount_eur'], 2),
+                     'payees_name': p[0] if len(p) == 1 else (f"{p[0]} +{len(p) - 1} more" if p else ''),
+                     'years': a['years'], 'currency': a['currency']})
+    rows.sort(key=lambda x: x['date'])
+    return rows
+
+
 @router.get("/cash-flow-forecast-full")
 def get_cash_flow_forecast_full(
     days: int = Query(60),
@@ -3508,6 +3592,8 @@ def get_cash_flow_forecast_full(
     account_ids: Optional[str] = Query(None),
     min_balance: float = Query(0.0),
     with_alerts: bool = Query(True),
+    seasonal: bool = Query(False),
+    most_months: bool = Query(False),
 ):
     """
     Full cash-flow forecast replicating the Streamlit view, plus recurring templates:
@@ -3518,6 +3604,12 @@ def get_cash_flow_forecast_full(
       to avoid the same bill being counted twice)
     account_ids (comma-separated), when given, scopes every source to just those accounts —
     same Account Preset mechanism as Net Worth/Inv. Portfolio/Inv. Performance.
+    seasonal: add "Seasonal (est.)" rows — spending in categories flagged Seasonal (or below one),
+      taken from the same dates one and two years back and averaged, minus payees the other
+      sources already project (see _seasonal_rows).
+    most_months: a payee + category counts as recurring when it appears in at least 3/4 of the
+      window's months (not every one), and its interval is the median gap, so one missed month
+      neither drops a regular bill nor stretches its interval.
     min_balance / with_alerts control the account-level alerts (api/routers/cash_alerts.py):
     min_balance is the floor a cash account should not fall below; with_alerts=False skips them
     (the Dashboard only needs the totals).
@@ -3530,6 +3622,8 @@ def get_cash_flow_forecast_full(
     # Called directly (the Dashboard does) the Query defaults above arrive as Query objects.
     min_balance = float(min_balance) if isinstance(min_balance, (int, float)) else 0.0
     with_alerts = with_alerts if isinstance(with_alerts, bool) else True
+    seasonal = seasonal if isinstance(seasonal, bool) else False
+    most_months = most_months if isinstance(most_months, bool) else False
 
     today = _dt.date.today()
     cutoff = today + _dt.timedelta(days=days)
@@ -3542,6 +3636,8 @@ def get_cash_flow_forecast_full(
     # Upper bound raised from 6 to 12 to accommodate the frontend's YTD option (complete
     # calendar months elapsed this year), which can be as high as 11 in December.
     mb = max(2, min(12, int(months_back)))
+    import math as _math
+    min_months = max(2, _math.ceil(mb * 0.75)) if most_months else mb
     acct_ids = _parse_account_ids(account_ids)
     acct_clause_a = _acct_clause(acct_ids, 'a.Accounts_Id')
 
@@ -3664,7 +3760,7 @@ def get_cash_flow_forecast_full(
                 SELECT Payees_Id, Categories_Id, Currencies_Id
                 FROM   recent
                 GROUP  BY Payees_Id, Categories_Id, Currencies_Id
-                HAVING COUNT(DISTINCT month_start) = {mb}
+                HAVING COUNT(DISTINCT month_start) >= {min_months}
             ),
             tx_freq AS (
                 SELECT r.Payees_Id, r.Categories_Id, r.Currencies_Id,
@@ -3703,7 +3799,7 @@ def get_cash_flow_forecast_full(
             ),
             interval_monthly AS (
                 SELECT Payees_Id, Categories_Id, Currencies_Id,
-                       COALESCE(AVG(days_since_prev), 30) AS avg_interval
+                       COALESCE({'PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY days_since_prev)' if most_months else 'AVG(days_since_prev)'}, 30) AS avg_interval
                 FROM   monthly_lag
                 GROUP  BY Payees_Id, Categories_Id, Currencies_Id
             ),
@@ -3967,6 +4063,18 @@ def get_cash_flow_forecast_full(
 
     recur_rows.sort(key=lambda x: x['date'])
 
+    seasonal_rows = []
+    if seasonal:
+        # scheduled transactions and templates cover their payee outright; a detected pattern only
+        # covers its own payee + category (a supermarket that recurs under Groceries still counts
+        # under Vacation)
+        covered = set()
+        for df_ in (df_f, df_templates):
+            if not df_.empty:
+                covered |= set(df_['payees_name'].dropna().str.strip().str.lower())
+        covered_pairs = {(r['payees_name'].strip().lower(), r.get('category') or '') for r in recur_rows if r.get('payees_name')}
+        seasonal_rows = _seasonal_rows(today, cutoff, acct_ids, covered, covered_pairs)
+
     # Project dividend income for currently-held dividend-paying securities with the same shared
     # projection as the Dividend Tracker's Forecast view (_project_security_dividends: declared
     # dividends first, then provider rate/yield → dividend history → own income), up to this horizon.
@@ -4149,6 +4257,8 @@ def get_cash_flow_forecast_full(
     sched_out = sum(r['amount_eur'] for r in scheduled if r['amount_eur'] < 0)
     tmpl_in   = sum(r['amount_eur'] for r in template_rows if r['amount_eur'] > 0)
     tmpl_out  = sum(r['amount_eur'] for r in template_rows if r['amount_eur'] < 0)
+    seas_in   = sum(r['amount_eur'] for r in seasonal_rows if r['amount_eur'] > 0)
+    seas_out  = sum(r['amount_eur'] for r in seasonal_rows if r['amount_eur'] < 0)
     recur_in  = sum(r['amount_eur'] for r in recur_rows if r['amount_eur'] > 0)
     recur_out = sum(r['amount_eur'] for r in recur_rows if r['amount_eur'] < 0)
     div_in    = sum(r['amount_eur'] for r in dividend_rows)
@@ -4171,13 +4281,14 @@ def get_cash_flow_forecast_full(
                 _bal = max(_info['balance'], 0.0)
                 rates[_aid] = (_tiered_interest(_sch, _bal, 365) / _bal * 100.0) if _bal > 0 else _sch['tiers'][0][2]
         with get_db() as conn:
-            account_alerts = build_account_alerts(conn, today, cutoff, acct_ids, min_balance, recur_rows, interest_rows, rates)
+            account_alerts = build_account_alerts(conn, today, cutoff, acct_ids, min_balance, recur_rows + seasonal_rows, interest_rows, rates)
 
     return {
         'account_alerts': account_alerts,
         'scheduled': scheduled,
         'templates': template_rows,
         'recurring': recur_rows,
+        'seasonal': seasonal_rows,
         'dividends': dividend_rows,
         'interest': interest_rows,
         'bonds': bond_rows,
@@ -4188,10 +4299,12 @@ def get_cash_flow_forecast_full(
             'tmpl_out':  round(tmpl_out,  2),
             'recur_in':  round(recur_in,  2),
             'recur_out': round(recur_out, 2),
+            'seas_in':   round(seas_in,   2),
+            'seas_out':  round(seas_out,  2),
             'div_in':    round(div_in,    2),
             'int_in':    round(int_in,    2),
             'bond_in':   round(bond_in,   2),
-            'net_total': round(sched_in + sched_out + tmpl_in + tmpl_out + recur_in + recur_out + div_in + int_in + bond_in, 2),
+            'net_total': round(sched_in + sched_out + tmpl_in + tmpl_out + recur_in + recur_out + seas_in + seas_out + div_in + int_in + bond_in, 2),
         },
     }
 

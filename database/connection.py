@@ -848,6 +848,10 @@ def _run_startup_migrations():
         # affect explicitly Scheduled Transactions or active Recurring_Templates,
         # since those reflect real user intent rather than an inferred pattern.
         "ALTER TABLE Categories ADD COLUMN IF NOT EXISTS Exclude_From_Forecast BOOLEAN DEFAULT FALSE",
+        # Cash Flow Forecast -> Seasonal spending: a flagged category (and every category below it)
+        # is projected from the same months of the last two years, for spending that comes back
+        # every summer or Christmas but not every month (holidays, gifts).
+        "ALTER TABLE Categories ADD COLUMN IF NOT EXISTS Seasonal BOOLEAN DEFAULT FALSE",
         # Inv. Portfolio -> Expense Ratio: manual expense-ratio override for funds
         # Yahoo doesn't report one for (e.g. some non-US/simulated ETFs), stored as
         # a fraction like the Yahoo-sourced Expense_Ratio_Pct it overrides (0.0020 =

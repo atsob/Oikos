@@ -721,8 +721,10 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Projects future cash flow from six sources, shown separately: <b>explicitly scheduled</b> future
           transactions already entered, <b>active Recurring Templates</b> (see Recurring) projected forward from
           each template's own due date and frequency, <b>statistically-detected patterns</b> — payee/category
-          combinations seen in every one of the last few complete months, for recurring bills you haven't set up
-          a template for — <b>projected dividend income</b> for currently-held securities, using the same
+          combinations seen in every one of the last few complete months (or, with <b>Most months</b> ticked, in at
+          least 3 of every 4 of them, so one missed month does not drop a regular bill — useful with YTD), for recurring
+          bills you haven't set up a template for — <b>seasonal spending</b> (with <b>Seasonal</b> ticked): categories
+          marked Seasonal, projected from the same dates one and two years back and averaged — <b>projected dividend income</b> for currently-held securities, using the same
           same projection as Dividend Tracker's Forecast view (declared dividends first, then Dividend Rate →
           Forward Yield → Dividend History → Trailing 12m),{' '}
           <b>projected interest income</b>: for a Savings or Checking account with a manually-defined rate schedule
@@ -778,6 +780,15 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           out of the statistically-detected patterns specifically — useful for a category that only recurs when
           an unpredictable event happens (e.g. reimbursed medical expenses), which the pattern detection
           otherwise mistakes for a regular bill. Scheduled Transactions and Recurring Templates are unaffected.
+        </Note>
+        <Note>
+          A category can also be marked <b>Seasonal</b> (Static Data → Categories) for spending that comes back at the
+          same time each year but not every month — summer holidays, Christmas gifts. Marking a parent (e.g. Vacation)
+          covers every category below it; the Seasonal column shows "From parent" for those. With <b>Seasonal</b> ticked
+          on the report, each past transaction in them is moved forward one and two years, and what lands within the
+          horizon is averaged over the years of history you have (one or two). Payees with a scheduled transaction or a
+          Recurring Template, and payee + category pairs already detected as recurring, are left out so nothing is
+          counted twice. Seasonal amounts count in the account alerts, on the account they were usually paid from.
         </Note>
         <Note>
           Each <b>KPI tile</b> at the top (Scheduled/Template/Recurring In-Out, Dividend Income, Interest Income,

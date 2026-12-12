@@ -2,6 +2,12 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-12
+
+### Added
+- **Cash Flow Forecast: seasonal spending.** Mark a category as **Seasonal** in Static Data → Categories (marking a parent such as Vacation covers every category below it), and with the new **Seasonal** box ticked the forecast adds that spending from the same months of the last two years, averaged — summer holidays in July and August, gifts in December — where before only spending seen every month was projected. It shows as its own colour in the chart, its own total and table, and counts in the account alerts. Payees already projected from a template, a scheduled transaction or a detected recurring payment are left out, so nothing is counted twice.
+- **Cash Flow Forecast: "Most months".** With this box ticked, a payee counts as recurring when it appears in at least 3 of every 4 months of the Recurring window rather than every one, so a single missed month no longer drops a regular bill. With YTD in particular, few payments were seen in all 11 months, so the forecast left most of them out and looked better than it should.
+
 ## 2026-12-10
 
 ### Added

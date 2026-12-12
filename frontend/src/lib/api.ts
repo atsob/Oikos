@@ -284,8 +284,8 @@ export const saveBudget = (data: { year: number; categories_id: number; budget_a
 export const getCashFlowForecast = (monthsAhead = 6) =>
   api.get('/reports/cash-flow-forecast', { params: { months_ahead: monthsAhead } }).then(r => r.data)
 
-export const getCashFlowForecastFull = (days = 60, monthsBack = 2, accountIds?: number[], minBalance = 0) =>
-  api.get('/reports/cash-flow-forecast-full', { params: { days, months_back: monthsBack, account_ids: accountIds?.join(',') || undefined, min_balance: minBalance } }).then(r => r.data)
+export const getCashFlowForecastFull = (days = 60, monthsBack = 2, accountIds?: number[], minBalance = 0, seasonal = false, mostMonths = false) =>
+  api.get('/reports/cash-flow-forecast-full', { params: { days, months_back: monthsBack, account_ids: accountIds?.join(',') || undefined, min_balance: minBalance, seasonal, most_months: mostMonths } }).then(r => r.data)
 
 export const searchAllTransactions = (q: string, limit = 50) =>
   api.get('/register/search', { params: { q, limit } }).then(r => r.data)

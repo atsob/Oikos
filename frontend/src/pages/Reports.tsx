@@ -34,7 +34,7 @@ import {
 } from '@/lib/api'
 import { Card, CardBody, Input, Select, Spinner, Button, Tooltip, ColHeader, MobileSort, ColumnsMenu, CopyToExcelButton, useSortTable, useSortTablePersisted, ACCOUNT_TYPE_ORDER, AG_GRID_COLUMN_TYPES, AccountLink, DateInput } from '@/components/ui'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
-import { fmtEur, fmtPct, fmtNum, fmtDate, plotLayout, todayLocal, toLocalISODate } from '@/lib/utils'
+import { fmtEur, fmtPct, fmtNum, fmtDate, fmtDateOrMonth, plotLayout, todayLocal, toLocalISODate } from '@/lib/utils'
 import { getCurrencySymbol } from '@/lib/settings'
 import { LINKABLE_ACCOUNT_TYPES } from '@/lib/accountTypes'
 import { useTheme } from '@/lib/theme'
@@ -7760,6 +7760,8 @@ const CF_COLOR_MAP: Record<string, string> = {
   'Expense · Recurring Template': '#F39C12',
   'Income · Recurring (est.)':    '#82E0AA',
   'Expense · Recurring (est.)':   '#F1948A',
+  'Income · Seasonal (est.)':     '#A9DFBF',
+  'Expense · Seasonal (est.)':    '#C0392B',
   'Income · Dividends (est.)':    '#9B59B6',
   'Income · Interest (est.)':     '#1ABC9C',
   'Income · Bonds (est.)':        '#B7950B',
@@ -7971,6 +7973,8 @@ function CashFlowSection() {
   const [monthsBack, setMonthsBack] = usePersist<number>('cf_months_back', 2)
   const [ytdRecurring, setYtdRecurring] = usePersist<boolean>('cf_recurring_ytd', false)
   const [includeBonds, setIncludeBonds] = usePersist<boolean>('cf_include_bonds', false)
+  const [seasonal, setSeasonal] = usePersist<boolean>('cf_seasonal', true)
+  const [mostMonths, setMostMonths] = usePersist<boolean>('cf_most_months', true)
   const [highlighted, setHighlighted] = useState<string | null>(null)
   const [presetAccountIds, setPresetAccountIds] = useState<number[] | undefined>(undefined)
   // The query waits for the account preset to report its choice: starting it with "all accounts"
@@ -7987,8 +7991,8 @@ function CashFlowSection() {
   const effectiveMonthsBack = ytdRecurring ? ytdMonthsBack() : monthsBack
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['cash-flow-forecast-full', effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance],
-    queryFn: () => getCashFlowForecastFull(effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance),
+    queryKey: ['cash-flow-forecast-full', effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance, seasonal, mostMonths],
+    queryFn: () => getCashFlowForecastFull(effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance, seasonal, mostMonths),
     enabled: presetReady,
     placeholderData: keepPreviousData,   // keep the page on screen while a changed horizon/preset reloads
     staleTime: 120_000,
@@ -7999,10 +8003,11 @@ function CashFlowSection() {
     scheduled: Row[]
     templates: Row[]
     recurring: Row[]
+    seasonal?: Row[]
     dividends: Row[]
     interest: Row[]
     bonds: Row[]
-    metrics: { sched_in: number; sched_out: number; tmpl_in: number; tmpl_out: number; recur_in: number; recur_out: number; div_in: number; int_in: number; bond_in: number; net_total: number }
+    metrics: { sched_in: number; sched_out: number; tmpl_in: number; tmpl_out: number; recur_in: number; recur_out: number; seas_in?: number; seas_out?: number; div_in: number; int_in: number; bond_in: number; net_total: number }
   } | undefined
 
   // Build chart data: aggregate scheduled + templates + recurring + dividends by calendar month
@@ -8019,6 +8024,7 @@ function CashFlowSection() {
     for (const r of result.scheduled) addRow(String(r.date), Number(r.amount_eur), 'Scheduled')
     for (const r of result.templates) addRow(String(r.date), Number(r.amount_eur), 'Recurring Template')
     for (const r of result.recurring) addRow(String(r.date), Number(r.amount_eur), 'Recurring (est.)')
+    for (const r of result.seasonal ?? []) addRow(String(r.date), Number(r.amount_eur), 'Seasonal (est.)')
     for (const r of result.dividends ?? []) addRow(String(r.date), Number(r.amount_eur), 'Dividends (est.)')
     for (const r of result.interest ?? []) addRow(String(r.date), Number(r.amount_eur), 'Interest (est.)')
     if (includeBonds) for (const r of result.bonds ?? []) addRow(String(r.date), Number(r.amount_eur), 'Bonds (est.)')
@@ -8040,6 +8046,18 @@ function CashFlowSection() {
   const scheduled = result?.scheduled ?? []
   const templates = result?.templates ?? []
   const recurring = result?.recurring ?? []
+  const seasonalRows = result?.seasonal ?? []
+  // the seasonal table: one line per month and category (the API gives one per day, account and category)
+  const seasonalByMonth = useMemo(() => {
+    const acc: Record<string, { month: string; category: string; amount: number; payees: Set<string> }> = {}
+    for (const r of seasonalRows) {
+      const month = String(r.date).slice(0, 7), category = String(r.category || '—'), k = `${month}|${category}`
+      acc[k] ??= { month, category, amount: 0, payees: new Set() }
+      acc[k].amount += Number(r.amount_eur)
+      if (r.payees_name) acc[k].payees.add(String(r.payees_name).replace(/ \+\d+ more$/, ''))
+    }
+    return Object.values(acc).sort((a, b) => a.month.localeCompare(b.month) || a.amount - b.amount)
+  }, [seasonalRows])
   const dividends = result?.dividends ?? []
   const interest = result?.interest ?? []
   const bonds = includeBonds ? (result?.bonds ?? []) : []
@@ -8053,10 +8071,11 @@ function CashFlowSection() {
     { label: 'Template Out',  value: fmtEur(m.tmpl_out),  color: 'text-orange-600', tip: 'Total expenses projected from your active Recurring Templates within the horizon.', target: 'cf-templates' },
     { label: 'Recurring In',  value: fmtEur(m.recur_in),  color: 'text-green-600', tip: 'Estimated income from statistically-detected recurring patterns not already covered by a template, projected forward.', target: 'cf-recurring' },
     { label: 'Recurring Out', value: fmtEur(m.recur_out), color: 'text-red-500',   tip: 'Estimated expenses from statistically-detected recurring patterns not already covered by a template, projected forward.', target: 'cf-recurring' },
+    { label: 'Seasonal', value: fmtEur((m.seas_in ?? 0) + (m.seas_out ?? 0)), color: 'text-red-700', tip: seasonal ? 'Spending in categories marked Seasonal (Static Data → Categories; a parent covers every category below it), taken from the same dates one and two years back and averaged. Payees already projected above are left out.' : "Off — tick 'Seasonal' above to project holiday and other seasonal spending from the same months of the last two years.", target: 'cf-seasonal' },
     { label: 'Dividend Income', value: fmtEur(m.div_in),  color: 'text-purple-700', tip: 'Projected dividend income from currently-held securities within the horizon (Dividend Rate > Fwd Yield > Trailing 12m actual income).', target: 'cf-dividends' },
     { label: 'Interest Income', value: fmtEur(m.int_in),  color: 'text-teal-700', tip: "Projected interest within the horizon. Uses each account's manually-defined rate schedule (Static Data → Accounts → Interest Rates) where one exists, otherwise falls back to compounding the current balance forward at its last real interest period's APY% and payment cadence — same basis as the Savings tab's own Forecast view.", target: 'cf-interest' },
     { label: 'Bond Cash Flow', value: fmtEur(effectiveBondIn), color: 'text-amber-700', tip: includeBonds ? "Coupon payments and face-value maturity redemptions for currently-held bonds falling within the horizon. Zero-coupon instruments (e.g. T-Bills, Coupon Frequency = 'At Maturity') only contribute their face value at maturity — their return is embedded in the discount purchase price, not paid as a separate coupon." : "Excluded — enable 'Include Bonds' above to project bond coupon payments and maturity redemptions within the horizon.", target: 'cf-bonds' },
-    { label: 'Total Net',     value: fmtEur(effectiveNetTotal), color: effectiveNetTotal >= 0 ? 'text-green-700' : 'text-red-600', tip: `Net cash flow: sum of all scheduled, template, recurring, dividend, and interest in/out amounts within the horizon${includeBonds ? ', plus bonds' : ' (bonds excluded — enable \'Include Bonds\' above)'}.`, target: 'cf-chart' },
+    { label: 'Total Net',     value: fmtEur(effectiveNetTotal), color: effectiveNetTotal >= 0 ? 'text-green-700' : 'text-red-600', tip: `Net cash flow: sum of all scheduled, template, recurring, seasonal, dividend, and interest in/out amounts within the horizon${includeBonds ? ', plus bonds' : ' (bonds excluded — enable \'Include Bonds\' above)'}.`, target: 'cf-chart' },
   ] : []
 
   const scrollToSection = (id: string) => {
@@ -8091,7 +8110,7 @@ function CashFlowSection() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Tooltip text={`A payee + category pair must appear in every one of the last ${effectiveMonthsBack} complete calendar months to be classified as recurring. Increase to require a longer consistent history; decrease to catch newer patterns.`}>
+          <Tooltip text={`A payee + category pair must appear in ${mostMonths ? `at least ${Math.max(2, Math.ceil(effectiveMonthsBack * 0.75))} of` : 'every one of'} the last ${effectiveMonthsBack} complete calendar months to be classified as recurring. Increase to require a longer consistent history; decrease to catch newer patterns.`}>
             <span className="text-sm text-slate-500 cursor-help underline decoration-dotted">Recurring window: <strong>{effectiveMonthsBack}m</strong></span>
           </Tooltip>
           <input type="range" min={2} max={6} step={1} value={monthsBack} disabled={ytdRecurring}
@@ -8102,6 +8121,20 @@ function CashFlowSection() {
               <input type="checkbox" checked={ytdRecurring} onChange={e => setYtdRecurring(e.target.checked)}
                 className="accent-blue-600" />
               YTD
+            </label>
+          </Tooltip>
+          <Tooltip text="Count a payee + category as recurring when it appears in at least 3 of every 4 months of the window, not every one, so one missed month (a late bill, a month away) does not drop a regular payment. Its interval is then the median gap between months. Matters most with YTD.">
+            <label className="flex items-center gap-1.5 text-sm text-slate-500 cursor-pointer">
+              <input type="checkbox" checked={mostMonths} onChange={e => setMostMonths(e.target.checked)}
+                className="accent-blue-600" />
+              Most months
+            </label>
+          </Tooltip>
+          <Tooltip text="Add spending that comes back every summer or Christmas but not every month: categories marked Seasonal in Static Data → Categories (a parent such as Vacation covers every category below it), projected from the same dates one and two years back and averaged.">
+            <label className="flex items-center gap-1.5 text-sm text-slate-500 cursor-pointer">
+              <input type="checkbox" checked={seasonal} onChange={e => setSeasonal(e.target.checked)}
+                className="accent-blue-600" />
+              Seasonal
             </label>
           </Tooltip>
           <Tooltip text="Project coupon payments and face-value maturity redemptions for currently-held bonds within the horizon. Off by default since a maturing bond's face value can be a large lump sum that dominates the chart.">
@@ -8135,7 +8168,7 @@ function CashFlowSection() {
 
       {/* KPI metrics */}
       {KPI_METRICS.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-10 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-11 gap-3">
           {KPI_METRICS.map(k => (
             <button
               key={k.label} type="button" onClick={() => scrollToSection(k.target)}
@@ -8261,7 +8294,7 @@ function CashFlowSection() {
       <div id="cf-recurring" className={highlighted === 'cf-recurring' ? 'ring-2 ring-blue-400 rounded-lg p-2 -m-2 transition-shadow' : 'p-2 -m-2 transition-shadow'}>
         <h3 className="text-sm font-semibold text-slate-700 mb-1">🔁 Projected Recurring Payments</h3>
         <p className="text-xs text-slate-400 mb-2">
-          Payee + Category combinations detected in <strong>every one</strong> of the last <strong>{monthsBack} complete months</strong>,
+          Payee + Category combinations detected in <strong>{mostMonths ? `at least ${Math.max(2, Math.ceil(effectiveMonthsBack * 0.75))}` : 'every one'}</strong> of the last <strong>{effectiveMonthsBack} complete months</strong>,
           projected forward at their average payment interval. Payees already covered by an explicit scheduled entry or an active
           Recurring Template above are excluded to avoid double-counting.
         </p>
@@ -8292,6 +8325,46 @@ function CashFlowSection() {
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-500">{String(r.avg_days_between)}</td>
                     <td className="px-3 py-2 text-slate-400 text-xs"><CurrencyLink code={r.currency || 'EUR'} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          </WithCopy>
+        )}
+      </div>
+
+      {/* Seasonal spending */}
+      <div id="cf-seasonal" className={highlighted === 'cf-seasonal' ? 'ring-2 ring-blue-400 rounded-lg p-2 -m-2 transition-shadow' : 'p-2 -m-2 transition-shadow'}>
+        <h3 className="text-sm font-semibold text-slate-700 mb-1">🏖️ Projected Seasonal Spending</h3>
+        <p className="text-xs text-slate-400 mb-2">
+          Spending in categories marked <strong>Seasonal</strong> (Static Data → Categories; a parent covers every category below it),
+          taken from the same dates one and two years back and averaged. Payees with a scheduled entry or Recurring Template, and payee +
+          category pairs already projected as recurring above, are left out.
+        </p>
+        {!seasonal ? (
+          <p className="text-sm text-slate-400">Off — tick <strong>Seasonal</strong> above to include it.</p>
+        ) : seasonalByMonth.length === 0 ? (
+          <p className="text-sm text-slate-400">Nothing projected: no category is marked Seasonal, or there was no spending in them in these months of the last two years.</p>
+        ) : (
+          <WithCopy>
+          <div className="overflow-x-auto overflow-y-auto max-h-72 border border-slate-200 rounded-lg">
+            <table data-cards className="w-full text-sm">
+              <thead className="sticky top-0 z-10 bg-slate-50">
+                <tr className="text-xs text-slate-500 uppercase tracking-wide">
+                  <th className="px-3 py-2 text-left">Month</th>
+                  <th className="px-3 py-2 text-left">Category</th>
+                  <th className="px-3 py-2 text-left">Usual payees</th>
+                  <th className="px-3 py-2 text-right">Est. Amount (€)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {seasonalByMonth.map(r => (
+                  <tr key={`${r.month}|${r.category}`} className="hover:bg-slate-50">
+                    <td className="px-3 py-2 tabular-nums text-slate-600">{fmtDateOrMonth(r.month)}</td>
+                    <td className="px-3 py-2 text-slate-600 text-xs">{r.category}</td>
+                    <td className="px-3 py-2 text-slate-500 text-xs">{[...r.payees].slice(0, 3).join(', ')}{r.payees.size > 3 ? ` +${r.payees.size - 3}` : ''}</td>
+                    <td className={`px-3 py-2 text-right tabular-nums font-semibold ${r.amount < 0 ? 'text-red-600' : 'text-green-700'}`}>{fmtEur(r.amount)}</td>
                   </tr>
                 ))}
               </tbody>
