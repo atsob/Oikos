@@ -1505,7 +1505,7 @@ async def saxo_pdf_preview(
     import tempfile, os
     try:
         from data.saxo_pdf_parser import parse_saxo_transactions_pdf
-        from data.saxo_connector import preview_pdf_charge_security_matches, check_existing_records
+        from data.saxo_connector import preview_pdf_charge_security_matches, check_existing_records, align_pdf_charge_descs
         data = await file.read()
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
             tmp.write(data); tmp_path = tmp.name
@@ -1513,6 +1513,7 @@ async def saxo_pdf_preview(
             records = parse_saxo_transactions_pdf(tmp_path, account_id_override=account_id_override)
         finally:
             os.unlink(tmp_path)
+        records = align_pdf_charge_descs(records)   # the Saxo connection's references, where the symbol is known
         # Annotate with existing status
         from database.connection import get_db
         with get_db() as conn:
@@ -1523,7 +1524,7 @@ async def saxo_pdf_preview(
         annotated = []
         for r in records:
             d = dict(r)
-            d["status"] = "exists" if d.get("desc", "") in in_db else "new"
+            d["status"] = "exists" if d.get("desc", "") in in_db or d.get("pdf_desc") in in_db else "new"
             if hasattr(d.get("date"), "isoformat"):
                 d["date"] = d["date"].isoformat()
             annotated.append(d)
@@ -1543,7 +1544,7 @@ async def saxo_pdf_import(
     import tempfile, os
     try:
         from data.saxo_pdf_parser import parse_saxo_transactions_pdf
-        from data.saxo_connector import run_charges_import
+        from data.saxo_connector import run_charges_import, align_pdf_charge_descs
         data = await file.read()
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
             tmp.write(data); tmp_path = tmp.name
@@ -1551,6 +1552,15 @@ async def saxo_pdf_import(
             records = parse_saxo_transactions_pdf(tmp_path, account_id_override=account_id_saxo)
         finally:
             os.unlink(tmp_path)
+        records = align_pdf_charge_descs(records)
+        # One imported from a PDF before, under the PDF's own reference, is not imported again
+        with get_db() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT Description FROM Investments WHERE Description = ANY(%s)",
+                        ([r["pdf_desc"] for r in records if r.get("pdf_desc")],))
+            old_refs = {row[0] for row in cur.fetchall()}
+        if not replace_mode:
+            records = [r for r in records if r.get("pdf_desc") not in old_refs]
         # Build account_map: saxo account id str → db account id
         # Extract the saxo account id from records if not overridden
         saxo_ids = {r.get("account_id_str", "") for r in records if r.get("account_id_str")}

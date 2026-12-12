@@ -1722,6 +1722,45 @@ def _find_security_by_name(
     return min(candidates, key=lambda x: x[0])[0]
 
 
+def align_pdf_charge_descs(records: list) -> list:
+    """Give PDF charge records the reference the Saxo connection gives the same charge.
+
+    The PDF names an instrument (VanEck Uranium and Nuclear ETF), where the connection uses Saxo's symbol (NLR:arcx),
+    so the same CFD financing or dividend got two references and neither import recognised the other's. The PDF's
+    instrument is resolved to a security as for the import, and the symbol taken from that security's charges already
+    imported through the connection: the reference becomes SAXO|CHARGE|<type>|<symbol>|<date>, as the connection
+    writes it. Without such a charge (an instrument never fetched through the connection) the PDF's own reference
+    stays. Account-level fees already have the same reference in both. The PDF's own reference is kept as pdf_desc,
+    so a charge imported from a PDF before is still recognised."""
+    inst = [r for r in records if r.get("desc", "").startswith(_SAXO_PREFIX + "CHARGE|")
+            and r["desc"].split("|")[3] and ":" not in r["desc"].split("|")[3]]
+    if not inst:
+        return records
+    matches = preview_pdf_charge_security_matches(inst)
+    sec_ids = {v[0] for v in matches.values() if v and v[0]}
+    symbol_of: dict = {}
+    if sec_ids:
+        with get_db() as conn:
+            cur = conn.cursor()
+            cur.execute("""SELECT Securities_Id, split_part(Description, '|', 4) AS sym, COUNT(*)
+                           FROM Investments
+                           WHERE Securities_Id = ANY(%s) AND Description LIKE 'SAXO|CHARGE|%%'
+                             AND split_part(Description, '|', 4) LIKE '%%:%%'
+                           GROUP BY 1, 2 ORDER BY 3 DESC""", (list(sec_ids),))
+            for sid, sym, _n in cur.fetchall():
+                symbol_of.setdefault(sid, sym)
+    for r in inst:
+        sid = (matches.get(r.get("name", "")) or (None,))[0]
+        sym = symbol_of.get(sid)
+        if not sym:
+            continue
+        parts = r["desc"].split("|")
+        r["pdf_desc"] = r["desc"]
+        r["desc"] = "|".join(parts[:3] + [sym] + parts[4:])
+        r["symbol"] = sym
+    return records
+
+
 def preview_pdf_charge_security_matches(
     charge_records: list,
 ) -> dict[str, tuple]:
