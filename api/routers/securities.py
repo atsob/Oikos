@@ -567,8 +567,9 @@ def _cascade_dividend_amount(cur, ca_id: int, sec_id: int, gross_per_share, tax_
                                   gross_per_share, tr, reinvest_price)
             continue
         qty = float(qty)
-        gross_total = round(qty * gross_per_share, 6)
-        tax_amt = -round(gross_total * tr, 6) if tr else None
+        # brokers round the gross and the withholding to cents in the security's currency, then convert each to the account's
+        gross_total = _cents(qty * gross_per_share)
+        tax_amt = -_cents(gross_total * tr) if tr else None
         if sec_cid and acc_cid and sec_cid != acc_cid:
             cur.execute("""
                 SELECT FX_Rate FROM Historical_FX
@@ -1248,8 +1249,8 @@ def preview_corporate_action(sec_id: int, data: dict):
         for _, r in df.iterrows():
             qty = float(r["qty_held"])
             if qty > 0:
-                gross = round(qty * gross_per_share, 6)
-                tax_amt = round(gross * tax_rate, 6)
+                gross = round(qty * gross_per_share, 6) if units else _cents(qty * gross_per_share)
+                tax_amt = round(gross * tax_rate, 6) if units else _cents(gross * tax_rate)
                 net = round(gross - tax_amt, 6)
                 sec_cid = int(r["sec_currencies_id"]) if r.get("sec_currencies_id") is not None else None
                 acc_cid = int(r["acc_currencies_id"]) if r.get("acc_currencies_id") is not None else None
@@ -1433,8 +1434,12 @@ def execute_corporate_action(sec_id: int, data: dict):
                 inv_qty = qty
                 _needs_fx = True
                 price = gross_per_share
-                total = round(qty * gross_per_share, 6)
-                tax_amount = -round(total * tax_rate, 6) if tax_rate else None
+                if div_units:
+                    total = round(qty * gross_per_share, 6)
+                    tax_amount = -round(total * tax_rate, 6) if tax_rate else None
+                else:   # paid in cash: rounded to cents in the security's currency first, as brokers book it
+                    total = _cents(qty * gross_per_share)
+                    tax_amount = -_cents(total * tax_rate) if tax_rate else None
                 if div_units:
                     # new units bought with the net amount; the amount is that net value (the new units' cost), withholding in tax
                     total = round(total + (tax_amount or 0), 6)

@@ -985,7 +985,8 @@ _BOOKING_TYPES: dict[str, tuple[str, bool]] = {
     "CFD Cash Adjustment":                  ("CFDcashadjustment", False),
     "Corporate Actions - Cash Dividends":   ("Cashdividend", False),
     "Depository Charges":                   ("DepositoryCharges", False),
-    "Custody Fee":                          ("CustodyFee", True),
+    "Securities Lending Client Fee":        ("SecuritiesLending", False),   # the client's share of lending fees on a holding: income
+    "Custody Fee":                         ("CustodyFee", True),
     "VAT":                                  ("VAT", True),
     "Financing Cost":                       ("FinancingCost", True),
     "Interest":                             ("FinancingCost", True),
