@@ -2808,6 +2808,29 @@ def get_income_expense_data(start_date, end_date, category_id=None, cash_account
 # silently left the target account's inflow missing. Centralising the logic
 # here means there's only one place to get this right.
 
+def _instalment_cents(amount, n: int) -> list[float]:
+    """The n instalment amounts of a series whose instalment is `amount`, in whole cents: the series total (amount × n,
+    rounded half up) split evenly, the cents left over going to the last instalment (−314.66 in 12 → 11 × −26.22 and
+    −26.24). An amount already in whole cents gives n equal instalments, as before."""
+    from decimal import Decimal, ROUND_HALF_UP
+    total_c = int((Decimal(str(amount)) * n * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    base_c = int(total_c / n)                      # towards zero, for debits and credits alike
+    cents = [base_c] * (n - 1) + [total_c - base_c * (n - 1)]
+    return [c / 100 for c in cents]
+
+
+def _fit_splits(cur, tx_id: int, amount: float) -> None:
+    """After an instalment's amount was rounded to cents, make its splits add up to it again (the difference goes to the
+    largest split)."""
+    cur.execute("SELECT Splits_Id, Amount FROM Splits WHERE Transactions_Id = %s ORDER BY ABS(Amount) DESC", (tx_id,))
+    rows = cur.fetchall()
+    if not rows:
+        return
+    diff = round(float(amount) - sum(float(r[1]) for r in rows), 8)
+    if diff:
+        cur.execute("UPDATE Splits SET Amount = Amount + %s WHERE Splits_Id = %s", (diff, rows[0][0]))
+
+
 def _confirm_draft_row(cur, tx_id: int) -> None:
     """Confirm one draft transaction, creating its transfer mirror leg if needed.
 
@@ -2826,6 +2849,21 @@ def _confirm_draft_row(cur, tx_id: int) -> None:
     if row is None:
         return
     src_account, date, description, amount, payees_id, target_account, existing_transfers_id, templates_id = row
+
+    # The first draft of an instalment series not yet expanded: its amount becomes the series' first instalment in
+    # whole cents (the series total is kept, see _instalment_cents), before anything is booked from it.
+    series_amount = None
+    if templates_id is not None and amount is not None:
+        cur.execute("""SELECT rt.Total_Occurrences FROM Recurring_Templates rt JOIN Transactions t ON t.Transactions_Id = %s
+                       WHERE rt.Templates_Id = %s AND t.Installment_Group_Id IS NULL""", (tx_id, templates_id))
+        tmpl = cur.fetchone()
+        if tmpl and tmpl[0]:
+            series_amount = float(amount)
+            first = _instalment_cents(series_amount, int(tmpl[0]))[0]
+            if first != series_amount:
+                cur.execute("UPDATE Transactions SET Total_Amount = %s WHERE Transactions_Id = %s", (first, tx_id))
+                _fit_splits(cur, tx_id, first)
+                amount = first
 
     cur.execute("UPDATE Transactions SET Is_Draft = FALSE WHERE Transactions_Id = %s", (tx_id,))
 
@@ -2857,10 +2895,10 @@ def _confirm_draft_row(cur, tx_id: int) -> None:
         _refresh(target_account)
 
     if templates_id is not None:
-        _maybe_expand_installment_series(cur, templates_id, tx_id, date)
+        _maybe_expand_installment_series(cur, templates_id, tx_id, date, series_amount)
 
 
-def _maybe_expand_installment_series(cur, templates_id: int, tx_id: int, confirmed_date) -> None:
+def _maybe_expand_installment_series(cur, templates_id: int, tx_id: int, confirmed_date, series_amount=None) -> None:
     """If `templates_id` is an installment-series template (Total_Occurrences set) and the
     row just confirmed (`tx_id`) hasn't already been expanded, generate the remaining N-1
     occurrences (dates stepped from `confirmed_date` by the template's Installment_Frequency —
@@ -2923,6 +2961,8 @@ def _maybe_expand_installment_series(cur, templates_id: int, tx_id: int, confirm
 
     from database.crud import periodicity_advance_fn
     adv = periodicity_advance_fn(installment_frequency)
+    # whole cents: the series total split evenly, the leftover cents on the last instalment
+    amounts = _instalment_cents(series_amount if series_amount is not None else total_amount, total_occurrences)
 
     next_date = confirmed_date
     for seq in range(2, total_occurrences + 1):
@@ -2934,7 +2974,7 @@ def _maybe_expand_installment_series(cur, templates_id: int, tx_id: int, confirm
                  Installment_Group_Id, Installment_Seq)
             VALUES (%s, %s, %s, %s, %s, TRUE, %s, FALSE, %s, %s, %s)
             RETURNING Transactions_Id
-        """, (accounts_id, next_date, payees_id, _seq_description(seq), total_amount, templates_id,
+        """, (accounts_id, next_date, payees_id, _seq_description(seq), amounts[seq - 1], templates_id,
               target_acc, tx_id, seq))
         new_tx_id = cur.fetchone()[0]
         if own_splits:
@@ -2948,6 +2988,7 @@ def _maybe_expand_installment_series(cur, templates_id: int, tx_id: int, confirm
                 SELECT %s, Categories_Id, Amount, Memo
                 FROM Recurring_Template_Splits WHERE Templates_Id = %s
             """, (new_tx_id, templates_id))
+        _fit_splits(cur, new_tx_id, amounts[seq - 1])
         _confirm_draft_row(cur, new_tx_id)
 
 

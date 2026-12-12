@@ -24,6 +24,26 @@ export const CATEGORY_TYPES = ['Income', 'Expense', 'Transfer', 'Trading', 'Inve
 
 export function today() { return todayLocal() }
 
+/** The n instalment amounts of a series whose instalment is `amount`, in whole cents: the series total (amount × n) split
+ *  evenly, the leftover cents on the last instalment (−314.66 in 12 → 11 × −26.22 and −26.24). Whole-cent amounts stay equal. */
+function instalmentCents(amount: number, n: number): number[] {
+  const totalC = Math.round(Math.abs(amount) * n * 100 + 1e-7) * Math.sign(amount)
+  const baseC = Math.trunc(totalC / n)
+  return Array.from({ length: n }, (_, i) => (i < n - 1 ? baseC : totalC - baseC * (n - 1)) / 100)
+}
+
+/** Splits made to add up to an instalment's amount again after rounding: the difference goes to the largest split. */
+function fitSplits<T extends { amount: number }>(splits: T[], amount: number): T[] {
+  if (splits.length === 0) return splits
+  const out = splits.map(s => ({ ...s }))
+  const diff = Math.round((amount - out.reduce((a, s) => a + s.amount, 0)) * 1e8) / 1e8
+  if (diff) {
+    const big = out.reduce((bi, s, i) => (Math.abs(s.amount) > Math.abs(out[bi].amount) ? i : bi), 0)
+    out[big].amount = Math.round((out[big].amount + diff) * 1e8) / 1e8
+  }
+  return out
+}
+
 /** Offsets dateStr by n periods of freq — shared by installment-series creation. */
 export function addPeriod(dateStr: string, freq: string, n: number): string {
   const [y, m, day] = dateStr.split('-').map(Number)
@@ -850,6 +870,7 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
           const txTotal = parseFloat(form.total_amount)
           if (Math.round(splitsTotal * 100) !== Math.round(txTotal * 100)) throw new Error(`Split amounts (${fmtEur(splitsTotal)}) must equal total amount (${fmtEur(txTotal)})`)
         }
+        const amounts = instalmentCents(parseFloat(form.total_amount), n)
         for (let i = 0; i < n; i++) {
           const instDate = addPeriod(form.date, installmentFreq, i)
           const instDesc = baseDesc ? `${baseDesc} (${i + 1}/${n})` : `(${i + 1}/${n})`
@@ -857,12 +878,12 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
             accounts_id: form.accounts_id,
             date: instDate,
             description: instDesc,
-            total_amount: parseFloat(form.total_amount),
+            total_amount: amounts[i],
             payees_id: form.payees_id ? Number(form.payees_id) : null,
             accounts_id_target: null,
             ...statusFields,
           }) as { id: number }
-          if (splitPayload.length > 0) await upsertSplits(res.id, splitPayload)
+          if (splitPayload.length > 0) await upsertSplits(res.id, fitSplits(splitPayload, amounts[i]))
         }
       } else if (form.id && installmentEnabled && parseInt(installmentCount) >= 2) {
         // Converts the transaction being edited into installment 1/N in place, then
@@ -878,16 +899,17 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
           if (Math.round(splitsTotal * 100) !== Math.round(txTotal * 100)) throw new Error(`Split amounts (${fmtEur(splitsTotal)}) must equal total amount (${fmtEur(txTotal)})`)
         }
 
+        const amounts = instalmentCents(parseFloat(form.total_amount), n)
         await updateTransaction(form.id, {
           accounts_id: form.accounts_id,
           date: form.date,
           description: baseDesc ? `${baseDesc} (1/${n})` : `(1/${n})`,
-          total_amount: parseFloat(form.total_amount),
+          total_amount: amounts[0],
           payees_id: form.payees_id ? Number(form.payees_id) : null,
           accounts_id_target: null,
           ...statusFields,
         })
-        if (splitPayload.length > 0) await upsertSplits(form.id, splitPayload)
+        if (splitPayload.length > 0) await upsertSplits(form.id, fitSplits(splitPayload, amounts[0]))
 
         for (let i = 1; i < n; i++) {
           const instDate = addPeriod(form.date, installmentFreq, i)
@@ -896,12 +918,12 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
             accounts_id: form.accounts_id,
             date: instDate,
             description: instDesc,
-            total_amount: parseFloat(form.total_amount),
+            total_amount: amounts[i],
             payees_id: form.payees_id ? Number(form.payees_id) : null,
             accounts_id_target: null,
             ...statusFields,
           }) as { id: number }
-          if (splitPayload.length > 0) await upsertSplits(res.id, splitPayload)
+          if (splitPayload.length > 0) await upsertSplits(res.id, fitSplits(splitPayload, amounts[i]))
         }
       } else {
         const payload: Record<string, unknown> = {
