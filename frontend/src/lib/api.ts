@@ -853,6 +853,9 @@ export const parseStatement = (profileId: number, file: File) => {
 export const getAppTransactions = (accountId: number, dateFrom: string, dateTo: string) =>
   api.get('/bank/app-transactions', { params: { account_id: accountId, date_from: dateFrom, date_to: dateTo } }).then(r => r.data)
 export const applyBankImport = (data: Record<string, unknown>) => api.post('/bank/apply-import', data).then(r => r.data)
+export const getBalanceAt = (accountId: number, date: string) =>
+  api.get('/bank/balance-at', { params: { account_id: accountId, date } }).then(r => r.data as { balance: number })
+export const undoImportDeletes = (sessionId: number) => api.post(`/bank/undo-deletes/${sessionId}`).then(r => r.data as { restored: number })
 export const getReconciliationHistoryAccounts = () => api.get('/bank/reconciliation-history-accounts').then(r => r.data)
 export const getReconciliationHistory = (accountId: number) => api.get(`/bank/reconciliation-history/${accountId}`).then(r => r.data)
 export const saveSecurityMappings = (source: string, mappings: Record<string, number>) =>

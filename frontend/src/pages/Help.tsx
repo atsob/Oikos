@@ -2080,6 +2080,31 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           transaction split over several categories, the cash side of an investment, or a transfer between currencies —
           edit those in the Cash Register. A margin trade's cash side cannot be updated here.
         </Note>
+        <Note>
+          <b>Import &amp; Reconcile — both directions in one list</b>: the review also shows the transactions in Oikos,
+          inside the statement's dates, that no statement row matched (📒, beside the statement's 🏦 rows), so a
+          duplicate or a mistyped entry is seen before it is reconciled. Hovering a row highlights the row it relates to,
+          and the counters at the top are filters: click one to see only those rows, again for all.
+          <ul className="list-disc ml-5 mt-1 space-y-0.5">
+            <li><b>♊ Duplicate in Oikos</b>: the same amount, payee and day (± 1) as a transaction a statement row
+              matched, so it looks entered twice. <b>Delete</b> is proposed.</li>
+            <li><b>⏳ Not posted yet</b>: in the statement's last three days; the bank may book it later. Kept.</li>
+            <li><b>📒 Only in Oikos</b>: nothing explains it. Kept unless you choose Delete.</li>
+            <li><b>≈ Cents off</b>: a statement row and a transaction up to 5 cents apart (even one cent, which used to be
+              matched silently). <b>Update</b> gives Oikos the bank's amount.</li>
+            <li><b>📅 Other date</b>: the same amount up to 45 days earlier (or later, within the statement), typed with
+              another date. Proposed only when it is the one such transaction, and for a round amount only with a word
+              of the name in common. <b>Update</b> moves it to the bank's date.</li>
+            <li><b>🧩 Split in Oikos</b>: a receipt entered as several items: two to five transactions within the day
+              window that add up to the statement row exactly, or to all the statement rows of one day. Reconcile
+              reconciles them all.</li>
+          </ul>
+          Delete is refused for a transfer, an investment's cash side and a margin entry (delete those in the Cash
+          Register). After Apply, <b>Undo the deletes</b> puts the deleted transactions back. At the bottom, the{' '}
+          <b>balance check</b> compares the statement's closing balance (the bank's, when fetched from the bank, or one
+          you type) with the account's balance on that date after what Apply would do, and says when it reconciles to the
+          cent.
+        </Note>
       </>
     ),
   },

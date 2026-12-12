@@ -24,11 +24,11 @@ export const CATEGORY_TYPES = ['Income', 'Expense', 'Transfer', 'Trading', 'Inve
 
 export function today() { return todayLocal() }
 
-/** The n instalment amounts of a series whose instalment is `amount`, in whole cents: the series total (amount × n) split
- *  evenly, the leftover cents on the last instalment (−314.66 in 12 → 11 × −26.22 and −26.24). Whole-cent amounts stay equal. */
+/** The n instalment amounts of a series whose instalment is `amount`, in whole cents, as card issuers book them: each is the
+ *  series total ÷ n rounded half up, the last takes what is left (−144.35 in 6 → 5 × −24.06 and −24.05). Whole cents stay equal. */
 function instalmentCents(amount: number, n: number): number[] {
   const totalC = Math.round(Math.abs(amount) * n * 100 + 1e-7) * Math.sign(amount)
-  const baseC = Math.trunc(totalC / n)
+  const baseC = Math.round(Math.abs(totalC) / n + 1e-9) * Math.sign(totalC)
   return Array.from({ length: n }, (_, i) => (i < n - 1 ? baseC : totalC - baseC * (n - 1)) / 100)
 }
 

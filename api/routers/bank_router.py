@@ -283,13 +283,87 @@ def get_app_transactions(account_id: int, date_from: str, date_to: str):
             SELECT t.Transactions_Id AS id, t.Date::text AS date,
                    COALESCE(p.Payees_Name, t.Description) AS payee,
                    t.Description AS description,
-                   t.Total_Amount AS amount, t.Reconciled AS reconciled
+                   t.Total_Amount AS amount, t.Reconciled AS reconciled,
+                   COALESCE(t.Is_Draft, FALSE) AS is_draft
             FROM Transactions t
             LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
             WHERE t.Accounts_Id = %(aid)s AND t.Date BETWEEN %(d0)s AND %(d1)s
             ORDER BY t.Date
         """, conn, params={"aid": account_id, "d0": date_from, "d1": date_to})
     return _df(df)
+
+
+@router.get("/balance-at")
+def get_balance_at(account_id: int, date: str):
+    """The account's balance on a date: its transactions up to and including that day, drafts left out. Import &
+    Reconcile compares it with the statement's closing balance (the account's own balance also counts later rows)."""
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("""SELECT COALESCE(SUM(Total_Amount), 0) FROM Transactions
+                       WHERE Accounts_Id = %s AND Date <= %s AND NOT COALESCE(Is_Draft, FALSE)""", (account_id, date))
+        return {"balance": float(cur.fetchone()[0])}
+
+
+def _ensure_deleted_table(cur):
+    """Transactions deleted by Import & Reconcile, kept whole (with their splits) so the import can be undone."""
+    cur.execute("""CREATE TABLE IF NOT EXISTS Import_Deleted_Transactions (
+                       Id SERIAL PRIMARY KEY, Session_Id INTEGER, Transactions_Id INTEGER,
+                       Tx JSONB NOT NULL, Splits JSONB NOT NULL, Deleted_At TIMESTAMP DEFAULT NOW())""")
+
+
+def _delete_from_statement(cur, tx_id: int, account_id: int) -> dict:
+    """Import & Reconcile's Delete of a transaction in Oikos that is not in the statement (a duplicate). Kept whole
+    for Undo. Refused for a transfer, an investment's cash side and a margin-managed row: those are deleted in the
+    Cash Register, where the other side is dealt with too."""
+    from database.margin import refuse_if_managed
+    cur.execute("SELECT row_to_json(t)::jsonb FROM Transactions t WHERE Transactions_Id = %s AND Accounts_Id = %s",
+                (tx_id, account_id))
+    r = cur.fetchone()
+    if r is None:
+        raise ValueError("not found in this account")
+    tx = r[0]
+    if tx.get("transfers_id"):
+        raise ValueError("it is a transfer: delete it in the Cash Register")
+    cur.execute("SELECT 1 FROM Investments WHERE Transactions_Id = %s LIMIT 1", (tx_id,))
+    if cur.fetchone():
+        raise ValueError("it is the cash side of an investment: delete it in the Cash Register")
+    refuse_if_managed(cur, [tx_id], None)
+    cur.execute("SELECT COALESCE(jsonb_agg(row_to_json(s)::jsonb), '[]'::jsonb) FROM Splits s WHERE Transactions_Id = %s",
+                (tx_id,))
+    splits = cur.fetchone()[0]
+    cur.execute("DELETE FROM Splits WHERE Transactions_Id = %s", (tx_id,))
+    cur.execute("DELETE FROM Transactions WHERE Transactions_Id = %s", (tx_id,))
+    return {"tx": tx, "splits": splits}
+
+
+@router.post("/undo-deletes/{session_id}")
+def undo_import_deletes(session_id: int):
+    """Put back the transactions an Import & Reconcile session deleted, with their ids and splits."""
+    import json
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        _ensure_deleted_table(cur)
+        cur.execute("SELECT Id, Tx, Splits FROM Import_Deleted_Transactions WHERE Session_Id = %s ORDER BY Id",
+                    (session_id,))
+        rows = cur.fetchall()
+        accounts = set()
+        for rid, tx, splits in rows:
+            cur.execute("INSERT INTO Transactions SELECT * FROM jsonb_populate_record(NULL::Transactions, %s::jsonb)",
+                        (json.dumps(tx),))
+            for sp in splits:
+                cur.execute("INSERT INTO Splits SELECT * FROM jsonb_populate_record(NULL::Splits, %s::jsonb)",
+                            (json.dumps(sp),))
+            cur.execute("DELETE FROM Import_Deleted_Transactions WHERE Id = %s", (rid,))
+            accounts.add(tx.get("accounts_id"))
+        crud.refresh_account_balance(cur, *accounts)
+        conn.commit()
+        return {"restored": len(rows)}
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(500, str(e))
+    finally:
+        conn.close()
 
 
 # ── Apply Import ──────────────────────────────────────────────────────────────
@@ -306,8 +380,11 @@ def apply_import(data: dict):
       notes: str,
       rows: [{
         date: str, description: str, amount: float,
-        action: 'Reconcile' | 'Update' | 'Import' | 'Skip',   # Update: match_tx_id takes this row's date and amount, then is reconciled
+        action: 'Reconcile' | 'Update' | 'Import' | 'Skip' | 'Keep' | 'Delete',
+          # Update: match_tx_id takes this row's date and amount, then is reconciled.
+          # Keep / Delete: a transaction in Oikos that is not in the statement (match_tx_id), left alone or deleted.
         match_tx_id: int | null,
+        match_tx_ids: [int] | null,   # Reconcile of a split receipt: the Oikos transactions that add up to this row
         already_reconciled: bool,
         payee_name: str | null,
         category_id: int | null,
@@ -324,6 +401,7 @@ def apply_import(data: dict):
     reconcile_ids = []
     imported_count = 0
     updated_count = 0
+    deleted: list = []
     errors = []
 
     conn = get_connection()
@@ -337,12 +415,24 @@ def apply_import(data: dict):
 
         for row in rows:
             action = row.get("action", "Skip")
-            if action == "Skip":
+            if action in ("Skip", "Keep"):
                 continue
             elif action == "Reconcile":
+                ids = row.get("match_tx_ids") or ([row["match_tx_id"]] if row.get("match_tx_id") else [])
+                if ids and not row.get("already_reconciled"):
+                    reconcile_ids.extend(int(i) for i in ids)
+            elif action == "Delete":
                 tx_id = row.get("match_tx_id")
-                if tx_id and not row.get("already_reconciled"):
-                    reconcile_ids.append(int(tx_id))
+                if not tx_id:
+                    continue
+                cur.execute("SAVEPOINT del")
+                try:
+                    deleted.append(_delete_from_statement(cur, int(tx_id), account_id))
+                    cur.execute("RELEASE SAVEPOINT del")
+                except Exception as e:
+                    cur.execute("ROLLBACK TO SAVEPOINT del")
+                    errors.append(f"{row['date']} {row.get('description', '')}: not deleted, "
+                                  f"{getattr(e, 'detail', None) or e}")
             elif action == "Update":
                 tx_id = row.get("match_tx_id")
                 if not tx_id:
@@ -406,6 +496,14 @@ def apply_import(data: dict):
         """, (account_id, stmt_date, stmt_balance, app_balance, diff, total_count, notes or ""))
         session_id = cur.fetchone()[0]
 
+        if deleted:
+            import json
+            _ensure_deleted_table(cur)
+            for d in deleted:
+                cur.execute("INSERT INTO Import_Deleted_Transactions (Session_Id, Transactions_Id, Tx, Splits) "
+                            "VALUES (%s, %s, %s::jsonb, %s::jsonb)",
+                            (session_id, d["tx"]["transactions_id"], json.dumps(d["tx"]), json.dumps(d["splits"])))
+
         if reconcile_ids:
             placeholders = ", ".join(["%s"] * len(reconcile_ids))
             cur.execute(f"""
@@ -424,7 +522,8 @@ def apply_import(data: dict):
     finally:
         conn.close()
 
-    return {"reconciled": len(reconcile_ids), "imported": imported_count, "updated": updated_count, "errors": errors}
+    return {"reconciled": len(reconcile_ids), "imported": imported_count, "updated": updated_count,
+            "deleted": len(deleted), "session_id": session_id, "errors": errors}
 
 
 def _update_from_statement(cur, tx_id: int, new_date: str, new_amount: float) -> str:

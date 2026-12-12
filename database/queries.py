@@ -2809,12 +2809,12 @@ def get_income_expense_data(start_date, end_date, category_id=None, cash_account
 # here means there's only one place to get this right.
 
 def _instalment_cents(amount, n: int) -> list[float]:
-    """The n instalment amounts of a series whose instalment is `amount`, in whole cents: the series total (amount × n,
-    rounded half up) split evenly, the cents left over going to the last instalment (−314.66 in 12 → 11 × −26.22 and
-    −26.24). An amount already in whole cents gives n equal instalments, as before."""
+    """The n instalment amounts of a series whose instalment is `amount`, in whole cents, as card issuers book them: each
+    instalment is the series total ÷ n rounded half up, and the last one takes what is left (−144.35 in 6 → 5 × −24.06
+    and −24.05; −314.66 in 12 → 11 × −26.22 and −26.24). An amount already in whole cents gives n equal instalments."""
     from decimal import Decimal, ROUND_HALF_UP
     total_c = int((Decimal(str(amount)) * n * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-    base_c = int(total_c / n)                      # towards zero, for debits and credits alike
+    base_c = int((Decimal(total_c) / n).quantize(Decimal("1"), rounding=ROUND_HALF_UP))   # half away from zero
     cents = [base_c] * (n - 1) + [total_c - base_c * (n - 1)]
     return [c / 100 for c in cents]
 
