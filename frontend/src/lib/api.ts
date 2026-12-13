@@ -1047,6 +1047,7 @@ export const cryptocomImport = (data: object) => api.post('/bank/cryptocom-impor
 // ── Tools ─────────────────────────────────────────────────────────────────────
 export const runVacuum = () => api.post('/tools/vacuum').then(r => r.data)
 export const getBackupDbInfo = () => api.get('/tools/backup/db-info').then(r => r.data)
+export const getReplicationStatus = () => api.get('/tools/replication-status').then(r => r.data)
 export const runBackup = (params?: { custom_name?: string; exclude_blobs?: boolean }) =>
   api.post('/tools/backup', null, { params }).then(r => r.data)
 export const listBackups = () => api.get('/tools/backup/list').then(r => r.data)

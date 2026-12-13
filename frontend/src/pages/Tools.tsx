@@ -11,7 +11,7 @@ import {
   getMissingTxPrices, insertMissingPrices,
   getDummyPrices, normalizeInvestments, refreshHoldings,
   getSchedulerJobs, updateSchedulerJob, triggerSchedulerJob,
-  getBackupDbInfo, listBackups, downloadBackupUrl, deleteBackup, restoreBackup, restoreBackupUpload,
+  getBackupDbInfo, getReplicationStatus, listBackups, downloadBackupUrl, deleteBackup, restoreBackup, restoreBackupUpload,
   getInvestmentConsistency, updateInvestmentRow,
   getMissingTransferMirrors, fixTransferMirrors,
   getMissingSplitTransactions, fixSplitTransactions,
@@ -30,7 +30,8 @@ import {
   getSecurities,
 } from '@/lib/api'
 import { PageHeader, Card, CardHeader, CardTitle, CardBody, Button, Spinner, ColHeader, useSortTable } from '@/components/ui'
-import { cn, todayLocal } from '@/lib/utils'
+import { cn, todayLocal, fmtDateTime } from '@/lib/utils'
+import { AlertText } from '@/components/alerts'
 
 // ── Tiny UI helpers ────────────────────────────────────────────────────────────
 function Alert({ type, children }: { type: 'success' | 'error' | 'warning' | 'info'; children: React.ReactNode }) {
@@ -2322,7 +2323,7 @@ function AppSettingsPanel() {
             <p className="text-xs font-medium text-slate-500">Show these alert groups on the Dashboard:</p>
             <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 max-w-md">
               {([['sr', 'Support / Resistance'], ['price', 'Price Alerts'], ['signals', 'Signals'], ['action', 'Action'], ['events', 'Upcoming Events'],
-                ['corporate', 'Corporate Actions & Data'], ['portfolio', 'Portfolio']] as const).map(([g, label]) => (
+                ['corporate', 'Corporate Actions & Data'], ['portfolio', 'Portfolio'], ['system', 'System']] as const).map(([g, label]) => (
                 <label key={g} className="flex items-center gap-2 text-sm cursor-pointer">
                   <input type="checkbox" className="rounded"
                     checked={form.dashboardAlertGroups?.[g] !== false}
@@ -2347,7 +2348,7 @@ function AppSettingsPanel() {
             <p className="mt-3 text-xs font-medium text-slate-500">Also send new Dashboard alerts from these groups (each alert once):</p>
             <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 max-w-md">
               {([['sr', 'Support / Resistance'], ['price', 'Price Alerts'], ['signals', 'Signals'], ['action', 'Action'], ['events', 'Upcoming Events'],
-                ['corporate', 'Corporate Actions & Data'], ['portfolio', 'Portfolio']] as const).map(([g, label]) => (
+                ['corporate', 'Corporate Actions & Data'], ['portfolio', 'Portfolio'], ['system', 'System']] as const).map(([g, label]) => (
                 <label key={g} className="flex items-center gap-2 text-sm cursor-pointer">
                   <input type="checkbox" className="rounded" disabled={!form.telegramAlerts}
                     checked={!!form.telegramAlertGroups?.[g]}
@@ -2893,11 +2894,166 @@ function ScheduledTasks() {
   )
 }
 
+// ── Replication ────────────────────────────────────────────────────────────────
+type ReplProblem = { level: 'error' | 'warning'; kind: string; message: string }
+type ReplStatus = {
+  role: 'primary' | 'standby'; configured: boolean; can_see_details: boolean; checked_at: string
+  wal_level: string; max_wal_senders: number; max_slot_wal_keep_size: string
+  replicas: { application_name: string; client_addr: string | null; state: string | null; sync_state: string | null
+    backend_start: string | null; reply_time: string | null; behind_bytes: number | null
+    write_lag_s: number | null; flush_lag_s: number | null; replay_lag_s: number | null }[]
+  slots: { slot_name: string; active: boolean; wal_status: string | null; inactive_since: string | null
+    retained_bytes: number | null; safe_wal_size: number | null }[]
+  receiver: { status: string; sender_host?: string; sender_port?: number; slot_name?: string
+    replay_gap_bytes?: number | null; last_replayed_at?: string | null; last_msg_receipt_time?: string | null } | null
+  problems: ReplProblem[]
+}
+
+const fmtBytes = (b: number | null | undefined) => {
+  if (b == null) return '—'
+  if (b < 1024) return `${b} B`
+  const u = ['kB', 'MB', 'GB', 'TB']
+  let v = b / 1024, i = 0
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++ }
+  return `${v.toFixed(1)} ${u[i]}`
+}
+const fmtLag = (s: number | null | undefined) =>
+  s == null ? 'none (idle)' : s < 1 ? `${Math.round(s * 1000)} ms` : s < 120 ? `${s.toFixed(1)} s` : `${Math.round(s / 60)} min`
+
+function Replication() {
+  const { data, isLoading, isFetching, error, refetch } = useQuery<ReplStatus>({
+    queryKey: ['replication-status'], queryFn: getReplicationStatus, refetchInterval: 30_000,
+  })
+  if (isLoading) return <Spinner />
+  if (error || !data) return <Alert type="error">Could not read the replication status.</Alert>
+
+  const ok = data.configured && data.problems.length === 0
+  const Field = ({ label, value }: { label: string; value: React.ReactNode }) => (
+    <div className="rounded-lg border border-slate-200 bg-white p-3">
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className="font-mono text-sm text-slate-800 mt-0.5">{value}</div>
+    </div>
+  )
+  const stateBadge = (good: boolean, text: string) => (
+    <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
+      good ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800')}>{good ? '●' : '▲'} {text}</span>
+  )
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3 flex-wrap">
+        {!data.configured
+          ? <Alert type="info">No replication is set up: this database has no replication slot and no standby connected.</Alert>
+          : ok
+            ? <Alert type="success">✅ Replication is working: {data.role === 'primary'
+                ? `${data.replicas.length} standby${data.replicas.length !== 1 ? 's' : ''} streaming from this database.`
+                : 'this database is a standby, receiving from the primary.'}</Alert>
+            : null}
+        {data.problems.map((p, i) => (
+          <Alert key={i} type={p.level === 'error' ? 'error' : 'warning'}><AlertText text={p.message} /></Alert>
+        ))}
+      </div>
+      {!data.can_see_details && (
+        <Alert type="warning">Oikos's database user can't see the replication details (it needs to be a superuser or have
+          the pg_monitor role), so addresses and lag show as empty.</Alert>
+      )}
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Field label="This database" value={data.role === 'primary' ? 'Primary' : 'Standby (read-only)'} />
+        <Field label="WAL level" value={data.wal_level} />
+        <Field label="Max standby connections" value={data.max_wal_senders} />
+        <Field label="Changes kept for a standby, at most" value={data.max_slot_wal_keep_size === '-1' ? 'no limit' : data.max_slot_wal_keep_size} />
+      </div>
+
+      {data.role === 'primary' && data.configured && (
+        <>
+          <Card>
+            <CardHeader><CardTitle>🔗 Connected standbys</CardTitle></CardHeader>
+            <CardBody>
+              {data.replicas.length === 0 ? <p className="text-sm text-slate-500">No standby is connected now.</p> : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-left text-xs text-slate-500 border-b">
+                      <th className="py-1.5 pr-3">Standby</th><th className="pr-3">Address</th><th className="pr-3">State</th><th className="pr-3">Mode</th>
+                      <th className="pr-3 text-right">Behind</th><th className="pr-3 text-right">Replay lag</th><th className="pr-3">Connected since</th><th>Last reply</th>
+                    </tr></thead>
+                    <tbody>{data.replicas.map((r, i) => (
+                      <tr key={i} className="border-b border-slate-100">
+                        <td className="py-1.5 pr-3 font-medium">{r.application_name || '—'}</td>
+                        <td className="pr-3 font-mono">{r.client_addr ?? '—'}</td>
+                        <td className="pr-3">{stateBadge(r.state === 'streaming', r.state ?? 'unknown')}</td>
+                        <td className="pr-3">{r.sync_state ?? '—'}</td>
+                        <td className="pr-3 text-right font-mono">{fmtBytes(r.behind_bytes)}</td>
+                        <td className="pr-3 text-right font-mono">{fmtLag(r.replay_lag_s)}</td>
+                        <td className="pr-3">{fmtDateTime(r.backend_start)}</td>
+                        <td>{fmtDateTime(r.reply_time, true)}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              )}
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle>🎰 Replication slots</CardTitle></CardHeader>
+            <CardBody>
+              {data.slots.length === 0 ? <p className="text-sm text-slate-500">No replication slot. A standby without one can fall behind for good while it is away.</p> : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-left text-xs text-slate-500 border-b">
+                      <th className="py-1.5 pr-3">Slot</th><th className="pr-3">In use</th><th className="pr-3">Changes kept</th>
+                      <th className="pr-3 text-right">Kept for it</th><th className="pr-3 text-right">Room left</th><th>Not connected since</th>
+                    </tr></thead>
+                    <tbody>{data.slots.map(s => (
+                      <tr key={s.slot_name} className="border-b border-slate-100">
+                        <td className="py-1.5 pr-3 font-medium">{s.slot_name}</td>
+                        <td className="pr-3">{stateBadge(s.active, s.active ? 'yes' : 'no')}</td>
+                        <td className="pr-3">{stateBadge(s.wal_status === 'reserved' || s.wal_status === 'extended', s.wal_status ?? '—')}</td>
+                        <td className="pr-3 text-right font-mono">{fmtBytes(s.retained_bytes)}</td>
+                        <td className="pr-3 text-right font-mono">{s.safe_wal_size == null ? '—' : fmtBytes(s.safe_wal_size)}</td>
+                        <td>{s.active ? '—' : fmtDateTime(s.inactive_since)}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              )}
+            </CardBody>
+          </Card>
+        </>
+      )}
+
+      {data.role === 'standby' && data.receiver && (
+        <Card>
+          <CardHeader><CardTitle>📥 Receiving from the primary</CardTitle></CardHeader>
+          <CardBody>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <Field label="Status" value={stateBadge(data.receiver.status === 'streaming', data.receiver.status)} />
+              <Field label="Primary" value={data.receiver.sender_host ? `${data.receiver.sender_host}:${data.receiver.sender_port}` : '—'} />
+              <Field label="Received, not yet applied" value={fmtBytes(data.receiver.replay_gap_bytes)} />
+              <Field label="Last change applied" value={fmtDateTime(data.receiver.last_replayed_at, true)} />
+            </div>
+          </CardBody>
+        </Card>
+      )}
+
+      <div className="flex items-center gap-3 text-xs text-slate-500">
+        <span>Checked {fmtDateTime(data.checked_at, true)} · refreshes every 30 seconds</span>
+        <Button size="sm" variant="secondary" onClick={() => refetch()} disabled={isFetching}>↻ Refresh</Button>
+      </div>
+      <p className="text-xs text-slate-500">
+        A problem here also shows as an alert in the <b>System</b> group on the Dashboard and the Alerts page: a standby not
+        connected for 30 minutes or more, one over an hour behind, or the changes kept for it near or past the limit.
+      </p>
+    </div>
+  )
+}
+
 // ── Main Page ──────────────────────────────────────────────────────────────────
 
 const CATEGORIES: Record<string, string[]> = {
   '💾 Database': [
     '💾 Backup & Restore',
+    '🔁 Replication',
     '🔧 DB Maintenance',
     '🛢 SQL Interface',
     '📤 Data Export',
@@ -2924,6 +3080,7 @@ const CATEGORIES: Record<string, string[]> = {
 
 const TOOL_COMPONENTS: Record<string, React.ComponentType> = {
   '💾 Backup & Restore': BackupRestore,
+  '🔁 Replication': Replication,
   '🔧 DB Maintenance': DbMaintenance,
   '🛢 SQL Interface': SqlInterface,
   '📤 Data Export': DataExport,

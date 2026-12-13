@@ -263,7 +263,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>Dismiss</b> / <b>Dismiss all N</b> button that leaves the other groups alone: <b>Support / Resistance</b>,{' '}
           <b>Price Alerts</b>, <b>Signals</b> (Signal Change, Golden/Death Cross, Trailing Stop, Financial Health
           Change), <b>Action</b> (a held security's Action verdict moving between Reduce / Sell, Hold and Add), <b>Upcoming Events</b> (bond maturities/coupons, dividend and loan payments), <b>Corporate Actions
-          &amp; Data</b> (stock splits, split mismatches) and <b>Portfolio</b> (allocation drift). Within a group the most
+          &amp; Data</b> (stock splits, split mismatches), <b>Portfolio</b> (allocation drift) and <b>System</b> (database
+          replication to a standby that stopped or fell behind). Within a group the most
           serious alerts come first. Every alert has a <b>Dismiss</b> button, and what it does depends on the kind:
           Signal Change, Stock Split and Financial Health Change are acknowledged until the next real change; a Cross or
           Trailing Stop is silenced while its condition stays true; everything else — price alerts included — is
@@ -2154,7 +2155,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <P>Admin/maintenance utilities, organized into four categories:</P>
         <Ul>
           <li>
-            <b>💾 Database</b> — Backup &amp; Restore, DB Maintenance (table health, recalculate balances,
+            <b>💾 Database</b> — Backup &amp; Restore, Replication, DB Maintenance (table health, recalculate balances,
             referential integrity), SQL Interface (raw queries), Data Export, and several targeted "Fix …"
             tools for transfer mirrors, sign mismatches, investment cash links, and Split/Reverse Split
             corporate actions recorded but never applied to holdings.
@@ -2177,7 +2178,27 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         </Ul>
         <Note>
           <b>Backup &amp; Restore</b> is here — take a backup before running any of the bulk "Fix …" tools,
-          since they write directly to the database.
+          since they write directly to the database. The same dumps can keep a second server ready to take
+          over (copied there daily and restored on it when needed); INSTALL.md, under <i>A standby server</i>, describes it
+          step by step, together with failing back. <b>Restore</b> replaces the whole database, and works on an empty one too
+          (a newly installed server: sign in with the first admin from <code>.env</code>, restore, then sign in again with
+          your own account). Pick the file from the list where you can — an upload stops at 500 MB.
+        </Note>
+        <Note>
+          <b>Replication</b> shows whether a standby database follows this one live (Postgres streaming replication),
+          for a server kept ready to take over. It lists each connected standby (its address, state, how far behind it
+          is and its replay lag; a lag shown as <i>none (idle)</i> just means nothing has changed lately) and each
+          replication slot (in use, how many changes the database keeps for that standby, and the room left before the{' '}
+          <i>max_slot_wal_keep_size</i> limit). It refreshes every 30 seconds. When Oikos runs on the standby itself, it
+          shows what it receives from the primary instead. With no replication set up, it says so and raises nothing.
+          A problem is raised as an alert in the <b>System</b> group, on the Dashboard and the Alerts page (and on
+          Telegram, if the group is ticked there): a standby not connected for 30 minutes or more (an error after a
+          day), one more than an hour behind, or the changes kept for it close to the limit or past it — then the
+          standby can no longer catch up and must be seeded again from a fresh base backup. A standby that restarts
+          briefly (for an update) catches up by itself and raises nothing. Dismissing the alert silences that outage
+          only.
+          INSTALL.md, under <i>A standby server</i>, describes both ways to keep a second server ready to take over —
+          restoring the daily dumps on it, or live replication — each with its setup, failing over and failing back.
         </Note>
       </>
     ),

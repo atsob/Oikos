@@ -96,6 +96,10 @@ This page is the fast path.
 - Works on a phone and can be added to the home screen.
 - Backup and restore, database maintenance tools and scheduled jobs from the
   Tools page.
+- Optional standby server, kept up to date from the daily dumps or by live
+  Postgres streaming replication (with its status under Tools → Database →
+  Replication and an alert when it stops); setup, failover and failback in
+  [INSTALL.md](./INSTALL.md#optional-a-standby-server).
 
 ## Screenshots
 

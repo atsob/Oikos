@@ -383,7 +383,10 @@ class DatabaseBackup:
                 '-p', self.db_config['port'],
                 '-U', self.db_config['user'],
                 '-d', self.db_config['dbname'],
-                '-c',
+                # --if-exists: an empty or freshly created database (a new standby) has none of the objects -c drops, which
+                # would otherwise end in hundreds of errors and a "failed" result although the data was restored.
+                # --no-owner: the objects belong to the user restoring them, whatever role owned them where the dump was taken.
+                '-c', '--if-exists', '--no-owner',
                 '-v',
                 backup_file_path
             ]
@@ -461,7 +464,10 @@ class DatabaseBackup:
                 'pg_restore',
                 '-U', self.db_config['user'],
                 '-d', self.db_config['dbname'],
-                '-c',
+                # --if-exists: an empty or freshly created database (a new standby) has none of the objects -c drops, which
+                # would otherwise end in hundreds of errors and a "failed" result although the data was restored.
+                # --no-owner: the objects belong to the user restoring them, whatever role owned them where the dump was taken.
+                '-c', '--if-exists', '--no-owner',
                 '-v',
                 '/tmp/restore.dump'
             ]

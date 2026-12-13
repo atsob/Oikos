@@ -230,6 +230,16 @@ def vacuum():
         conn.close()
 
 
+@router.get("/replication-status")
+def replication_status():
+    """Postgres streaming replication: the standbys following this database, their slots, and what is wrong."""
+    try:
+        from database.replication import get_replication_status
+        return get_replication_status()
+    except Exception as e:
+        raise HTTPException(500, f"Could not read the replication status: {e}")
+
+
 @router.get("/backup/db-info")
 def backup_db_info():
     """Return DB connection details and per-table sizes for the Backup UI."""

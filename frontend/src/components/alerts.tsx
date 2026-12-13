@@ -19,6 +19,7 @@ export const ALERT_GROUPS: { id: string; label: string; hint: string }[] = [
   { id: 'events', label: 'Upcoming Events', hint: 'Bond maturities and coupons, dividend payments and loan payments due soon. Dismissing one silences that event only.' },
   { id: 'corporate', label: 'Corporate Actions & Data', hint: 'Stock splits and split-amount mismatches.' },
   { id: 'portfolio', label: 'Portfolio', hint: 'Allocation drift beyond your thresholds.' },
+  { id: 'system', label: 'System', hint: 'Database replication to a standby that stopped or fell behind (Tools → Database → Replication). Dismissing one silences it until it happens again.' },
 ]
 export const LEVEL_RANK: Record<string, number> = { error: 0, warning: 1, info: 2 }
 const SCOPE_LABEL: Record<string, string> = { holding: 'Holding', watchlist: 'Watchlist', currency: 'Currency' }

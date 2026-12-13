@@ -8002,6 +8002,10 @@ def check_triggered_alerts() -> list:
         from database.sr_alerts import get_sr_alerts
         _source('sr', get_sr_alerts)
 
+        # ── Postgres replication to a standby (none when it is not set up) ────
+        from database.replication import get_replication_alerts
+        _source('replication', get_replication_alerts)
+
         from api.access import restrict_alerts
         results = restrict_alerts(results)       # a restricted user keeps the alerts on what their accounts hold
         from database.alert_groups import finalize
