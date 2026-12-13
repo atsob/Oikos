@@ -403,7 +403,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           suffixed <code>(1/N)</code>, <code>(2/N)</code>, etc. When editing an <i>existing</i> transaction,
           the same option reads "Convert to installment series" — it turns that transaction into installment
           1/N in place and creates the remaining N-1 as new transactions, for when a plain purchase turns out
-          to actually be a payment plan after the fact.
+          to actually be a payment plan after the fact. The series is split into whole cents the way card issuers
+          book it: each installment is the total ÷ N rounded half up, and the last one takes what is left (144.35 in
+          6 → 5 × 24.06 and 24.05). A template's installment series is split the same way.
         </Note>
         <Note>
           Editing an existing transaction has a <b>Duplicate</b> button — it copies the account, payee,
@@ -796,6 +798,11 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Bond Cash Flow, Total Net) jumps to and briefly highlights the table that number is built from — handy
           on a long horizon where the relevant table might be several scrolls down. Total Net jumps to the chart
           instead, since that's the one place all six sources are combined.
+        </Note>
+        <Note>
+          The <b>Next Year</b> horizon, next to EOY, shows next calendar year only, 1 January to 31 December. The
+          account alerts still look at everything from today, since a balance in January depends on what is paid
+          before it.
         </Note>
         <Note>
           The <b>⚙️ Account Preset</b> picker here scopes every source down to a saved set of accounts — leave it
@@ -1714,7 +1721,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           The two tabs are kept in step: recording a dividend writes its ex-date, pay date and amount to the Dividends tab, and editing
           a Dividends row (marked ✓ when it is booked) updates its corporate action, the amounts on its transactions and, if the pay date
           changed, their date (a cash transaction already matched in bank reconciliation keeps its date). Older dividend actions got
-          their ex-date from the matching Dividends row.
+          their ex-date from the matching Dividends row. The cash moves in whole cents, booked the way brokers do: the gross and the
+          withholding are each rounded to cents in the security's currency, then converted and rounded to cents again. When the broker's
+          own booked amount is known (from an import), editing the dividend keeps that amount instead of recalculating it.
         </Note>
         <Note>
           A security's <b>Benchmark</b> tab (ETFs/ETCs only) compares that security's own price performance
@@ -2015,16 +2024,23 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           interest itself, and never appears under Security Mapping. A dividend's Quantity is filled in from the actual
           position size held on that date (based on already-imported trades) rather than a placeholder of 1 —
           this only applies at the moment of import, so the preview table still shows the placeholder.
+          Taxes IB charges on a trade (the Spanish daily trade charge, UK stamp duty) are added to the trade's cost or
+          taken off its proceeds, and trades carry IB's exact net cash, fractions of a cent included, so the cash account
+          follows IB's balance.
         </Note>
         <Note>
           <b>Saxo Bank → account entries from the API</b>: <b>Fetch &amp; Preview</b> now lists, besides the trades, the
           account's other entries — overnight <b>CFD financing</b>, <b>dividends</b> (net of withholding tax, the two
           bookings of a corporate action added together), <b>CFD dividend adjustments</b>, <b>custody fees</b>,
-          <b>VAT</b>, interest/financing cost and depository charges — read from Saxo's bookings report, so the
+          <b>VAT</b>, interest/financing cost, depository charges and <b>securities lending income</b> (your share
+          of the fee when Saxo lends out shares you hold, booked as income on that holding) — read from Saxo's bookings report, so the
           Transaction and Balance PDF is only needed for periods the API doesn't return. Each entry shows whether it is
           new, already imported, or a likely duplicate (same day and action and the same amount or instrument — e.g.
           something imported earlier from the PDF); only the new ones are ticked. Commissions and exchange fees stay
-          with their trades, and deposits/withdrawals with the bank import.
+          with their trades, and deposits/withdrawals with the bank import. A charge or dividend imported from the PDF
+          statement is stored under the same reference the connection uses (Saxo's symbol) when that instrument has been
+          fetched through the connection before, so the two imports recognise each other's entries instead of offering
+          them again as likely duplicates.
         </Note>
         <Note>
           <b>Saxo Bank → Account Charges</b>: account-level charges (VAT, CustodyFee, FinancingCost, …) have no
@@ -2117,7 +2133,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
               of the name in common. <b>Update</b> moves it to the bank's date.</li>
             <li><b>🧩 Split in Oikos</b>: a receipt entered as several items: two to five transactions within the day
               window that add up to the statement row exactly, or to all the statement rows of one day. Reconcile
-              reconciles them all.</li>
+              reconciles them all. When several statement rows of one day match together, each of them shows the whole
+              sum (e.g. "−3.00 + −7.50 = −10.50; in Oikos: … = −10.50") and they are listed next to each other.</li>
           </ul>
           Delete is refused for a transfer, an investment's cash side and a margin entry (delete those in the Cash
           Register). After Apply, <b>Undo the deletes</b> puts the deleted transactions back. At the bottom, the{' '}
