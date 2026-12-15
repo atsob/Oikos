@@ -117,7 +117,8 @@ def keeps_rhythm(ex_dates: list[date], months: int, today: date) -> bool:
     """Whether the ex-dates of the last three years came at the stated rhythm: at least three of them, and every
     gap within RHYTHM_TOLERANCE of `months`. Irregular payers (a return of capital one month, a dividend the next)
     are not projected."""
-    recent = sorted(d for d in ex_dates if d and d >= today - timedelta(days=3 * 366) and d <= today)
+    # a set: the provider's latest ex-date is usually also in the history, and a repeat is no 0-day gap
+    recent = sorted({d for d in ex_dates if d and d >= today - timedelta(days=3 * 366) and d <= today})
     if len(recent) < 3:
         return False
     expected, tol = months * 30.44, RHYTHM_TOLERANCE.get(months, 30)
@@ -193,8 +194,10 @@ def next_dividends(lead_days: int, today: date | None = None) -> list[dict]:
                 while nxt < today:
                     nxt = _add_months(nxt, months)
                 # the usual gap between ex-date and pay date, from the dividends with both known
+                # the gap between ex-date and pay date: Yahoo's when plausible, else the usual one of the dividends with both
+                # dates (as the Dividend Tracker's forecast does)
                 lags = sorted((p - e).days for e, p, _ in rows if e and p and 1 <= (p - e).days <= 90)
-                lag = lags[len(lags) // 2] if lags else None
+                lag = (good_pay - yex).days if good_pay else (lags[len(lags) // 2] if lags else None)
                 cands.append({"source": "expected", "ex_date": nxt,
                               "pay_date": nxt + timedelta(days=lag) if lag is not None else None,
                               "per_share": est_per_share or (rows[-1][2] if rows else None), "pay_estimated": True})

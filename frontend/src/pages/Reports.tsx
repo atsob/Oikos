@@ -3822,7 +3822,11 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
                         <td className="px-2 py-1.5 text-slate-500 truncate" title={String(r.frequency)}>{String(r.frequency)}</td>
                         <td className="px-2 py-1.5 text-right tabular-nums text-slate-500">{r.dividend_yield != null ? `${Number(r.dividend_yield).toFixed(2)}%` : '—'}{r.dividend_yield != null && r.yield_calculated ? <span className="text-slate-400" title="Calculated: last 12 months of the dividend history ÷ latest close">*</span> : null}</td>
                         <td className="px-2 py-1.5 text-right text-slate-500 whitespace-nowrap">{r.next_expected_ex_date ? String(r.next_expected_ex_date).slice(0, 10) : '—'}</td>
-                        <td className="px-2 py-1.5 text-right text-slate-500 whitespace-nowrap">{r.next_expected_pay_date ? String(r.next_expected_pay_date).slice(0, 10) : '—'}</td>
+                        <td className="px-2 py-1.5 text-right text-slate-500 whitespace-nowrap"
+                          title={r.next_source === 'expected' && r.regular === false ? 'Pays at irregular times: this date is only a guess, and it is left out of Upcoming payments and the Dividend Payment alerts until a dividend is announced' : undefined}>
+                          {r.next_expected_pay_date ? String(r.next_expected_pay_date).slice(0, 10) : '—'}
+                          {r.next_source === 'expected' && r.regular === false ? <span className="ml-1 text-[10px] px-1 rounded bg-amber-50 text-amber-700">irregular</span> : null}
+                        </td>
                         <td className="px-2 py-1.5 text-right tabular-nums">{fmtEur(Number(r.market_value_eur))}</td>
                         <td className="px-2 py-1.5 text-right tabular-nums">{fmtEur(Number(r.cost_basis_eur))}</td>
                         <td className="px-2 py-1.5">
@@ -3856,16 +3860,20 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
                           <th className="px-3 py-2 text-left">Security</th>
                           <th className="px-3 py-2 text-right">Amount (€)</th>
                           <th className="px-3 py-2 text-left">Frequency</th>
+                          <th className="px-3 py-2 text-left">Status</th>
                           <th className="px-3 py-2 text-left">Basis</th>
                         </tr></thead>
                         <tbody className="divide-y divide-slate-100">
                           {fcResult.upcoming.map((r, i) => (
                             <tr key={i} className="hover:bg-slate-50">
                               <td className="px-3 py-2 text-slate-500">{String(r.ex_date).slice(0, 10)}</td>
-                              <td className="px-3 py-2 text-slate-500">{String(r.pay_date).slice(0, 10)}</td>
+                              <td className="px-3 py-2 text-slate-500" title={r.pay_date_known === false ? 'Not announced: estimated from the usual gap after the ex-date' : undefined}>
+                                {String(r.pay_date).slice(0, 10)}{r.pay_date_known === false ? <span className="text-slate-400"> (est.)</span> : null}
+                              </td>
                               <td className="px-3 py-2 font-medium">{String(r.securities_name)}</td>
                               <td className="px-3 py-2 text-right tabular-nums font-semibold text-green-600">{fmtEur(Number(r.per_payment_eur))}{r.paid_in_units ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-violet-100 text-violet-700 font-medium" title="Paid in new units instead of cash: counted as dividend income, but left out of the Cash Flow Forecast">units</span> : null}</td>
                               <td className="px-3 py-2 text-slate-500">{String(r.frequency)}</td>
+                              <td className="px-3 py-2"><DividendSourceBadge source={String(r.source ?? 'expected')} /></td>
                               <td className="px-3 py-2 text-slate-500 text-xs">{String(r.method)}</td>
                             </tr>
                           ))}
@@ -11793,6 +11801,18 @@ function CustomReportsSection() {
 // ════════════════════════════════════════════════════════════════════════════
 // MAIN
 // ════════════════════════════════════════════════════════════════════════════
+// Where an upcoming dividend comes from — the same sources as the Dividend Payment alerts (database/upcoming_dividends.py).
+const DIV_SOURCE: Record<string, { label: string; cls: string; hint: string }> = {
+  broker:    { label: 'Confirmed (IB)', cls: 'bg-green-100 text-green-800', hint: "In Interactive Brokers' dividend accruals: past the ex-date, with IB's pay date and rate" },
+  announced: { label: 'Announced', cls: 'bg-green-50 text-green-700', hint: 'A dividend with a pay date in the security\'s Dividends tab (entered there, or recorded from the announcement)' },
+  ex_date:   { label: 'Ex-date announced', cls: 'bg-blue-50 text-blue-700', hint: 'The next ex-date is known (Yahoo or the Dividends tab); the amount is estimated, and the pay date too unless Yahoo gives a plausible one' },
+  expected:  { label: 'Expected', cls: 'bg-slate-100 text-slate-600', hint: 'Not announced: projected from the last ex-date and the payment frequency' },
+}
+function DividendSourceBadge({ source }: { source: string }) {
+  const s = DIV_SOURCE[source] ?? DIV_SOURCE.expected
+  return <span className={`whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-medium ${s.cls}`} title={s.hint}>{s.label}</span>
+}
+
 export default function Reports() {
   const { isAdmin } = useRole()
   const tabs = isAdmin ? REPORT_TABS : REPORT_TABS.filter(t => t.key !== 'private-funds')       // the household's private funds stay with the admin

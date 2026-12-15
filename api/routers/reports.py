@@ -1,6 +1,7 @@
 """Reports API endpoints: income/expense, P&L, savings rate."""
 from fastapi import APIRouter, HTTPException, Query
 from typing import Optional
+import logging
 import math
 import datetime as _dt
 import pandas as pd
@@ -1825,7 +1826,32 @@ def _load_declared_dividends(conn) -> dict:
     return out
 
 
-def _project_security_dividends(r, declared: list, today, horizon_end) -> Optional[dict]:
+def _load_dividend_context(conn) -> tuple[dict, dict]:
+    """Past ex-dates by security (to tell regular payers from irregular ones) and Interactive Brokers' open dividend
+    accruals by security (database/upcoming_dividends.py) — the same sources the Dividend Payment alerts use."""
+    df = pd.read_sql("SELECT Securities_Id AS securities_id, Ex_Date AS ex_date, Pay_Date AS pay_date FROM Securities_Dividends", conn)
+    hist: dict = {}
+    lags: dict = {}
+    today = _dt.date.today()
+    for d in df.itertuples():
+        ex = pd.Timestamp(d.ex_date).date()
+        if ex <= today:
+            hist.setdefault(int(d.securities_id), []).append(ex)
+        if pd.notna(d.pay_date) and 1 <= (pd.Timestamp(d.pay_date).date() - ex).days <= 90:
+            lags.setdefault(int(d.securities_id), []).append((pd.Timestamp(d.pay_date).date() - ex).days)
+    # the usual ex-date → pay date gap of each security, from its dividends with both dates (the alerts use the same)
+    hist["_lag"] = {k: sorted(v)[len(v) // 2] for k, v in lags.items()}
+    try:
+        from database.upcoming_dividends import ib_dividend_accruals
+        acc = ib_dividend_accruals()
+    except Exception as e:
+        logging.warning(f"IB dividend accruals unavailable: {e}")
+        acc = {}
+    return hist, acc
+
+
+def _project_security_dividends(r, declared: list, today, horizon_end, history: Optional[list] = None,
+                                accruals: Optional[list] = None, lag_hint: Optional[int] = None) -> Optional[dict]:
     """Annual amount (EUR), frequency and the expected payments up to horizon_end for one held security.
     Annual: provider Dividend Rate → provider yield → the security's own last 12 months of dividends ×
     shares held → own 12-month dividend income. Frequency: provider → past year's payment count when the
@@ -1878,6 +1904,18 @@ def _project_security_dividends(r, declared: list, today, horizon_end) -> Option
     per_pmt = annual / ppy
 
     raw_ex, raw_pay = r.get("ex_dividend_date"), r.get("dividend_pay_date")
+    provider_ex = pd.Timestamp(raw_ex).date() if pd.notna(raw_ex) else None
+    # Interactive Brokers' accruals (after the ex-date: IB's own pay date and rate) beat a Dividends-tab row of the same ex-date
+    from types import SimpleNamespace as _NS
+    declared = [_NS(ex_date=d.ex_date, pay_date=d.pay_date, amount=d.amount, paid_as=getattr(d, "paid_as", None),
+                    source="announced" if pd.notna(d.pay_date) else "ex_date") for d in (declared or [])]
+    for a in accruals or []:
+        if not a.get("gross_rate"):
+            continue
+        declared = [d for d in declared if not (a.get("ex_date") and pd.Timestamp(d.ex_date).date() == a["ex_date"])]
+        declared.append(_NS(ex_date=pd.Timestamp(a.get("ex_date") or a["pay_date"]), pay_date=pd.Timestamp(a["pay_date"]),
+                            amount=a["gross_rate"], paid_as=None, source="broker"))
+    declared.sort(key=lambda d: pd.Timestamp(d.ex_date))
     ex_anchor = raw_ex if pd.notna(raw_ex) else r.get("last_ex_date")
     if declared:
         # a declared dividend is the best anchor there is; its ex→pay gap beats the provider's dates
@@ -1892,9 +1930,10 @@ def _project_security_dividends(r, declared: list, today, horizon_end) -> Option
     lag = None
     if pd.notna(raw_ex) and pd.notna(raw_pay):
         cand = (pd.Timestamp(raw_pay).date() - pd.Timestamp(raw_ex).date()).days
-        if 0 <= cand <= 90:
+        if 1 <= cand <= 90:          # a pay date equal to the ex-date is the ex-date given twice, not a pay date
             lag = cand
-    pay_anchor = (pd.Timestamp(ex_anchor).date() + _td(days=lag)) if (lag is not None and pd.notna(ex_anchor)) else ex_anchor
+    if lag is None and lag_hint:
+        lag = int(lag_hint)
 
     def _dates(anchor):
         interval = max(round(12 / ppy), 1)
@@ -1910,10 +1949,17 @@ def _project_security_dividends(r, declared: list, today, horizon_end) -> Option
             d = _div_add_months(d, interval)
         return out
 
-    ex_dates, pay_dates = _dates(ex_anchor), _dates(pay_anchor)
+    # each pay date is its ex-date plus the usual gap (stepping the pay date by months on its own drifts a day or two
+    # from that, and from the Dividend Payment alerts)
+    ex_dates = _dates(ex_anchor)
+    pay_dates = [e + _td(days=lag or 0) for e in ex_dates]
+    pay_dates = [p for p in pay_dates if p <= horizon_end] if pay_dates else pay_dates
+    ex_dates = ex_dates[:len(pay_dates)]
     amounts = [per_pmt] * len(pay_dates)
     sec_units = r.get("dividend_paid_as") == "Units"
     units = [sec_units] * len(pay_dates)
+    # a projected ex-date that is the provider's announced next ex-date is "ex_date"; the rest are only expected
+    sources = ["ex_date" if (provider_ex and e == provider_ex and provider_ex > today) else "expected" for e in ex_dates]
     if declared:
         lag_d = _td(days=lag or 0)
         dec = [(pd.Timestamp(d.ex_date).date(),
@@ -1924,13 +1970,20 @@ def _project_security_dividends(r, declared: list, today, horizon_end) -> Option
         pay_dates = [p for _, p, _ in dec] + [p for _, p in proj]
         amounts   = [a for _, _, a in dec] + [per_pmt] * len(proj)
         units     = [(d.paid_as == "Units") if d.paid_as in ("Cash", "Units") else sec_units for d in declared] + [sec_units] * len(proj)
+        sources   = [d.source for d in declared] + ["ex_date" if (provider_ex and e == provider_ex and provider_ex > today) else "expected"
+                                                    for e, _ in proj]
+    # Regular payer: its ex-dates of the last three years kept to the frequency. An irregular one's projected
+    # payments still count in the yearly and period totals, but their dates are only a guess.
+    from database.upcoming_dividends import keeps_rhythm
+    past = list(history or []) + ([provider_ex] if provider_ex and provider_ex <= today else [])
+    regular = keeps_rhythm(past, max(round(12 / ppy), 1), today)
     return {
         "annual": annual, "method": method, "per_pmt": per_pmt, "ppy": ppy,
         "frequency": str(freq) if freq else "Quarterly (assumed)",
         "dividend_yield": float(dy) if pd.notna(dy) else None, "yield_calculated": bool(yield_calculated),
         "raw_ex": raw_ex, "raw_pay": raw_pay, "lag": lag, "declared": bool(declared),
         "ex_dates": ex_dates, "pay_dates": pay_dates, "amounts": amounts, "units": units,
-        "paid_as_units": sec_units,
+        "paid_as_units": sec_units, "sources": sources, "regular": regular,
     }
 
 
@@ -2019,6 +2072,7 @@ def get_dividends_forecast(period: str = Query("12m", pattern="^(eoy|6m|12m)$"),
     with get_db() as conn:
         df = pd.read_sql(query, conn)
         declared = _load_declared_dividends(conn)
+        div_hist, div_acc = _load_dividend_context(conn)
 
     if df.empty:
         return {"summary": {}, "monthly_forecast": [], "by_security": [], "upcoming": []}
@@ -2028,7 +2082,8 @@ def get_dividends_forecast(period: str = Query("12m", pattern="^(eoy|6m|12m)$"),
     # outside a short period; the period-bounded lists drive the in-period total and table
     horizon = _div_add_months(today, 13)
     for _, r in df.iterrows():
-        pj = _project_security_dividends(r, declared.get(int(r["securities_id"]), []), today, horizon)
+        sid_ = int(r["securities_id"])
+        pj = _project_security_dividends(r, declared.get(sid_, []), today, horizon, div_hist.get(sid_), div_acc.get(sid_), div_hist["_lag"].get(sid_))
         if pj is None:
             continue
         mv, cost, qty = _fnum(r.get("market_value_eur")), _fnum(r.get("cost_basis_eur")), _fnum(r.get("total_qty"))
@@ -2050,6 +2105,8 @@ def get_dividends_forecast(period: str = Query("12m", pattern="^(eoy|6m|12m)$"),
             "period_forecast_eur":      round(sum(a for _, a in in_period), 2),
             "per_payment_eur":          round(next_amounts[0] if next_amounts else pj["per_pmt"], 2),   # the next payment (a declared one at its own amount)
             "declared":                 pj["declared"],
+            "next_source":              pj["sources"][0] if pj["sources"] else None,   # broker | announced | ex_date | expected
+            "regular":                  pj["regular"],
             # paid in new units instead of cash: still income here, but no cash (the Cash Flow Forecast leaves it out)
             "next_paid_in_units":       bool(pj["units"][0]) if pj["units"] else pj["paid_as_units"],
             "period_units_eur":         round(sum(a for (_, a), u in zip(in_period, units_in_period) if u), 2),
@@ -2068,6 +2125,7 @@ def get_dividends_forecast(period: str = Query("12m", pattern="^(eoy|6m|12m)$"),
             "_pay_amounts":             [a for _, a in in_period],
             "_amounts_full":            next_amounts,
             "_units_full":              pj["units"],
+            "_sources_full":            pj["sources"],
             # Full 13-month lookahead, independent of the selected period — backs
             # "Upcoming payments (next 3 months)", which stays a fixed near-term
             # view regardless of whether the broader forecast period is EOY/6m/12m.
@@ -2109,7 +2167,9 @@ def get_dividends_forecast(period: str = Query("12m", pattern="^(eoy|6m|12m)$"),
     cutoff_3m = str(_add_months(today, 3))
     upcoming: list = []
     for r in rows:
-        for ex_d, pay_d, amt, un in zip(r["_ex_dates_full"], r["_pay_dates_full"], r["_amounts_full"], r["_units_full"]):
+        for ex_d, pay_d, amt, un, src in zip(r["_ex_dates_full"], r["_pay_dates_full"], r["_amounts_full"], r["_units_full"], r["_sources_full"]):
+            if src == "expected" and not r["regular"]:
+                continue     # an irregular payer's projected date is a guess: listed only once announced (as the alerts do)
             if ex_d <= cutoff_3m:
                 upcoming.append({
                     "ex_date":         ex_d,
@@ -2117,6 +2177,8 @@ def get_dividends_forecast(period: str = Query("12m", pattern="^(eoy|6m|12m)$"),
                     "securities_name": r["securities_name"],
                     "per_payment_eur": round(amt, 2),
                     "paid_in_units":   bool(un),
+                    "source":          src,
+                    "pay_date_known":  src in ("broker", "announced") or (src != "expected" and r["pay_lag_days"] is not None),
                     "frequency":       r["frequency"],
                     "method":          r["method"],
                 })
@@ -3933,6 +3995,7 @@ def get_cash_flow_forecast_full(
             WHERE (s.Dividend_Yield IS NOT NULL OR s.Dividend_Rate IS NOT NULL OR ti.trailing_12m_income_eur > 0 OR dt.ttm_per_share > 0)
         """, conn)
         declared_divs = _load_declared_dividends(conn)
+        div_hist, div_acc = _load_dividend_context(conn)
 
         df_savings = _ttl_cached("cf_savings_last", 300, lambda: _savings_last_period_df(conn))
         if acct_ids and not df_savings.empty:
@@ -4109,10 +4172,11 @@ def get_cash_flow_forecast_full(
     # dividends first, then provider rate/yield → dividend history → own income), up to this horizon.
     dividend_rows = []
     for _, r in df_div.iterrows():
-        pj = _project_security_dividends(r, declared_divs.get(int(r["securities_id"]), []), today, cutoff)
+        sid_ = int(r["securities_id"])
+        pj = _project_security_dividends(r, declared_divs.get(sid_, []), today, cutoff, div_hist.get(sid_), div_acc.get(sid_), div_hist["_lag"].get(sid_))
         if pj is None:
             continue
-        for d, amt, un in zip(pj["pay_dates"], pj["amounts"], pj["units"]):
+        for d, amt, un, src in zip(pj["pay_dates"], pj["amounts"], pj["units"], pj["sources"]):
             if un:
                 continue   # paid in new units, not cash: no cash flow
             if today < d <= cutoff:
@@ -4123,6 +4187,7 @@ def get_cash_flow_forecast_full(
                     'amount_eur': round(amt, 2),
                     'currency': 'EUR',
                     'frequency': pj["frequency"],
+                    'source': src if (src != 'expected' or pj["regular"]) else 'expected_irregular',
                 })
 
     dividend_rows.sort(key=lambda x: x['date'])

@@ -1190,6 +1190,17 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           covers a full year, otherwise from another listing of the same ISIN, otherwise Quarterly is assumed.
         </Note>
         <Note>
+          The forecast uses the same sources as the Dashboard's <b>Dividend Payment</b> alerts, and <b>Upcoming payments</b> shows
+          each one's <b>Status</b>: <i>Confirmed (IB)</i> (Interactive Brokers' dividend accruals, after the ex-date),{' '}
+          <i>Announced</i> (a dividend with a pay date in the security's Dividends tab), <i>Ex-date announced</i> (only the next
+          ex-date is known; the amount is estimated, and a pay date marked <i>(est.)</i> is the ex-date plus the usual gap), and{' '}
+          <i>Expected</i> (projected). A pay date equal to the ex-date is not taken as a pay date. A security whose ex-dates of the
+          last three years did not keep to its frequency pays at irregular times: its projected payments still count in the
+          period and yearly totals and the monthly chart (and in the Cash Flow Forecast), since a dividend is still likely,
+          but their dates are only a guess — the per-security table marks them <i>irregular</i>, and they are left out of
+          Upcoming payments and the alerts until a dividend is announced.
+        </Note>
+        <Note>
           <b>Dividends paid in units.</b> Some dividends come as new units or shares instead of cash: a fund that
           distributes in units, a standing reinvestment plan, or a scrip option you take for one dividend. Set
           <b> Dividends Paid As → Units</b> on the security (Security → Setup) when that is how all its dividends come,
