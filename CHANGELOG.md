@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-15
+
+### Fixed
+- **Dividend Payment alerts: what is announced, and what is only expected.** The alert projected every held security's next dividend from its last ex-date and payment frequency, whatever had been announced, and could show the ex-date as the payment date. A company that pays at irregular times got a dividend that nobody had announced, and one with an announced dividend was shown on the wrong day. Each alert now comes from the best source there is and says which: **confirmed by Interactive Brokers** (the dividend accruals in the IB Flex statement, after the ex-date), **announced** (a dividend with a pay date in the security's Dividends tab, such as one recorded from the company's announcement), an **Ex-Dividend** alert when only the next ex-date is known, and **expected**, projected only for a security whose past dividends kept to a regular rhythm. One alert per security.
+
 ## 2026-12-13
 
 ### Added

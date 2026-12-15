@@ -2426,7 +2426,7 @@ function AppSettingsPanel() {
             <input type="number" min={0} max={365} className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm max-w-xs"
               value={form.dividendAlertLeadDays} onChange={e => set('dividendAlertLeadDays', Math.max(0, Number(e.target.value) || 0))} />
             <p className="mt-2 text-xs text-slate-400">
-              How many days before a held security's dividend payment date the Dashboard alert shows up.
+              How many days before a held security's dividend payment date (or its ex-date, while the payment date is not announced) the Dashboard alert shows up.
             </p>
           </div>
 

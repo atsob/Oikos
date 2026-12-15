@@ -216,6 +216,20 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           time set under Tools → System → App Settings (7, 3, and 7 days by default).
         </P>
         <Note>
+          <b>Dividend Payment alerts say how sure they are.</b> Each held security gets one alert, for its next dividend, from the
+          best source there is: <i>confirmed by Interactive Brokers</i> (the dividend accruals in the IB Flex statement Oikos fetched
+          last: after the ex-date, with IB's pay date and rate — the Flex query needs its <i>Open Dividend Accruals</i> section);{' '}
+          <i>announced</i> (a dividend in the security's Dividends tab with a pay date — entered there, or recorded as a corporate
+          action from the company's announcement); an <b>Ex-Dividend</b> alert when only the next ex-date is known (Yahoo's, or a
+          Dividends-tab row without a pay date: "payment date not announced yet"); and <i>expected</i>, projected from the last
+          ex-date and the payment frequency, only for a security whose ex-dates of the last three years kept to that rhythm — a
+          company that pays at irregular times gets no projection. Yahoo's pay date is used only when it falls 1–90 days after the
+          ex-date: it is often stale, or just the ex-date again. Amounts other than IB's and an announced dividend's are
+          estimates from the yearly dividend rate. Yahoo's dividend history (the Dividends tab, updated every Sunday) lists a
+          dividend only once its ex-date has passed, never with a pay date, and its older amounts may be adjusted for later
+          capital changes — so it is no confirmation of an upcoming payment.
+        </Note>
+        <Note>
           The <b>Market Valuation</b> tile (between Insights and Securities Alerts) shows the current U.S. Shiller
           CAPE ratio with a red ▼ / green ▲ and the previous month's reading beside it, its valuation zone, and
           percentile since 1881 — auto-imported monthly, not tied to your own

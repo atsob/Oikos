@@ -7355,90 +7355,16 @@ def _get_split_mismatch_alerts() -> list:
 
 
 def _get_dividend_alerts(lead_days: int = None) -> list:
-    """Upcoming-payment heads-up for every currently held dividend-paying
-    security — no per-security setup required, same rationale as bonds.
+    """Upcoming dividend of every held security, from the most reliable source there is (IB's accruals, an
+    announced dividend in the Dividends tab, Yahoo's next ex-date, or — for regular payers only — a projection),
+    each alert saying which. See database/upcoming_dividends.py.
 
-    Anchored on Ex_Dividend_Date, not Dividend_Pay_Date: the latter is only
-    trustworthy as a forecast anchor when it's a plausible lag *after* the
-    ex-date (a few weeks, typically) — some data sources (seen: Yahoo's
-    `dividendDate` for several long-held Greek/legacy securities) carry
-    stale pay dates decades in the past, which would otherwise get projected
-    forward independently of the ex-date and land on a date unrelated to the
-    real upcoming payment — in one observed case pushing a payment that was
-    genuinely 3 days away out to 8 days, silently outside the alert window.
-    Mirrors the same ex-date-primary, sanity-checked-lag approach already
-    used by the Dividend Tracker's Forecast tab (get_dividends_forecast in
-    api/routers/reports.py) so the two agree.
-
-    lead_days defaults to the user's Tools → System → App Settings
-    "Dividend Alerts" value (Pref_Key='app-settings'.dividendAlertLeadDays),
-    falling back to 3 if unset.
-    """
-    from dateutil.relativedelta import relativedelta
-
+    lead_days defaults to the user's Tools → System → App Settings "Dividend Alerts" value
+    (Pref_Key='app-settings'.dividendAlertLeadDays), falling back to 3 if unset."""
     if lead_days is None:
         lead_days = _get_app_setting_lead_days('dividendAlertLeadDays', 3)
-
-    conn = get_connection()
-    try:
-        from api.access import scope_sql
-        df = pd.read_sql(f"""
-            WITH fx AS (
-                SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate
-                FROM Historical_FX ORDER BY Currencies_Id_1, Date DESC
-            )
-            SELECT h.Securities_Id AS securities_id, s.Securities_Name AS securities_name,
-                   h.Quantity AS quantity, s.Dividend_Rate AS dividend_rate,
-                   s.Dividend_Frequency AS dividend_frequency,
-                   s.Ex_Dividend_Date AS ex_dividend_date,
-                   s.Dividend_Pay_Date AS dividend_pay_date,
-                   c.Currencies_ShortName AS currency, COALESCE(fx.FX_Rate, 1) AS fx_rate
-            FROM Holdings h
-            JOIN Securities s ON s.Securities_Id = h.Securities_Id
-            JOIN Currencies c ON c.Currencies_Id = s.Currencies_Id
-            LEFT JOIN fx ON fx.Currencies_Id_1 = s.Currencies_Id
-            WHERE h.Quantity > 0 AND s.Ex_Dividend_Date IS NOT NULL
-              AND s.Dividend_Frequency IS NOT NULL AND s.Dividend_Rate IS NOT NULL {scope_sql('h.Accounts_Id')}
-        """, conn)
-    finally:
-        conn.close()
-
-    if df.empty:
-        return []
-
-    today = datetime.now().date()
-    period_months = {'Semi-Annual': 6, 'Quarterly': 3, 'Monthly': 1}
-    results = []
-    for _, row in df.iterrows():
-        ex_anchor = pd.Timestamp(row['ex_dividend_date']).date()
-        freq = row['dividend_frequency']
-        months = period_months.get(freq, 12)  # default Annual
-
-        pay_raw = row['dividend_pay_date']
-        lag = None
-        if pd.notna(pay_raw):
-            candidate_lag = (pd.Timestamp(pay_raw).date() - ex_anchor).days
-            if 0 <= candidate_lag <= 90:
-                lag = candidate_lag
-
-        next_ex = ex_anchor
-        while next_ex < today:
-            next_ex += relativedelta(months=months)
-        next_pay = next_ex + timedelta(days=lag) if lag is not None else next_ex
-
-        days_until = (next_pay - today).days
-        if 0 <= days_until <= lead_days:
-            frac = {'Semi-Annual': 0.5, 'Quarterly': 0.25, 'Monthly': 1.0 / 12}.get(freq, 1.0)
-            amount_eur = float(row['quantity']) * float(row['dividend_rate']) * frac * float(row['fx_rate'])
-            when = 'today' if days_until == 0 else f"in {days_until} day{'s' if days_until != 1 else ''}"
-            results.append({
-                'level': 'info',
-                'message': (f"💵 **Dividend Payment** — {row['securities_name']} pays a dividend {when} "
-                            f"({next_pay.strftime('%d %b %Y')}), ≈€{amount_eur:,.2f}."),
-                'securities_id': int(row['securities_id']),
-                'type': 'dividend_payment',
-            })
-    return results
+    from database.upcoming_dividends import dividend_alerts
+    return dividend_alerts(lead_days)
 
 
 def _ensure_live_alert_dismissals_table():
