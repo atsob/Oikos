@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-17
+
+### Fixed
+- **On a phone: move, clear or delete several transactions.** The phone's lists had no way to select transactions, so the batch actions were missing. Tap **Select** above the list, tick the transactions, and the actions appear at the bottom of the screen: in the Cash Register, Move to Account…, Mark Cleared/Uncleared and Delete; in Investments → Transactions, Move to Account…, Change Cash Account… and Delete; in Investments → Cash, Move to Account… and Delete. A message that a transaction can't be changed (a margin trade's cash entry, or a trade involving someone else's account) now shows on a phone too.
+
 ## 2026-12-15
 
 ### Fixed

@@ -25,7 +25,7 @@ import { TxModal, useTxModal } from '@/components/TxModal'
 import { usePhone } from '@/lib/useMedia'
 import { useRole } from '@/lib/auth'
 import { MoreMenu, Fab } from '@/components/mobile'
-import { TxCards, InvCards, HoldingCards } from '@/components/TxCards'
+import { TxCards, InvCards, HoldingCards, SelectHeader, SelectBar, BatchNote } from '@/components/TxCards'
 import { INVESTMENT_ACCOUNT_TYPES, LINKABLE_ACCOUNT_TYPES, CASH_ACCOUNT_TYPES } from '@/lib/accountTypes'
 import { CurrencyLink, CurrencyCell } from '@/components/CurrencyLink'
 
@@ -364,6 +364,10 @@ export default function Investments() {
   const [cashBatchMoveOpen, setCashBatchMoveOpen] = useState(false)
   const [cashBatchSaving, setCashBatchSaving] = useState(false)
   const [cashBatchMsg, setCashBatchMsg] = useState<string | null>(null)
+  // Phone: tap cards to pick them for the batch actions (investment transactions or the cash tab, whichever is open).
+  const [selecting, setSelecting] = useState(false)
+  const stopSelecting = () => { setSelecting(false); setSelectedTxIds([]); setSelectedCashIds([]) }
+  const tick = (ids: number[], id: number) => (ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
   const cashGridRef = useRef<AgGridReact>(null)
 
   const { data: accounts = [] } = useQuery({ queryKey: ['accounts'], queryFn: () => getAccounts(), refetchInterval: liveRefetchMs })
@@ -416,6 +420,8 @@ export default function Investments() {
   // count from the previous account/date range/search/action doesn't linger.
   const [txTotalCount, setTxTotalCount] = useState<number | null>(null)
   useEffect(() => { setTxTotalCount(null) }, [accountId, fromDate, toDate, actionFilter, txSearch])
+  // Phone select mode picks cards of one list: switching tab or account starts again.
+  useEffect(() => { if (phone) { setSelecting(false); setSelectedTxIds([]); setSelectedCashIds([]) } }, [tab, accountId, phone])
   // With an action filter or a search, the count without them (same account and dates), for "23 of 412 transactions".
   const txFiltered = !!(actionFilter || txSearch)
   const { data: unfilteredTx } = useQuery({
@@ -896,14 +902,48 @@ export default function Investments() {
                   <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <Input className="pl-8 w-full" placeholder="Search…" value={txSearch} onChange={e => setTxSearch(e.target.value)} />
                 </div>
-                <p className="text-xs text-slate-400 mt-2">{txCountLabel}</p>
+                <SelectHeader label={txCountLabel} selecting={selecting} count={selectedTxIds.length} canSelect={!readOnly}
+                  onToggle={() => (selecting ? stopSelecting() : setSelecting(true))} />
+                <BatchNote msg={batchMsg} onClose={() => { setBatchMsg(null); setBatchWarnings([]) }}>
+                  {batchWarnings.length > 0 && (
+                    <ul className="mt-1 text-amber-700 list-disc list-inside">
+                      {batchWarnings.map((w, i) => <li key={i}>{w.security} in {w.account} is now negative ({fmtQty(w.quantity, 8)})</li>)}
+                    </ul>
+                  )}
+                </BatchNote>
                 <InvCards rows={invCardRows} loading={invCards.isLoading} hasMore={!!invCards.hasNextPage} loadingMore={invCards.isFetchingNextPage}
-                  onMore={() => invCards.fetchNextPage()} onOpen={r => openEdit(r)} />
+                  onMore={() => invCards.fetchNextPage()} onOpen={r => openEdit(r)} selectedIds={selectedTxIds}
+                  onToggle={selecting ? r => (r.external
+                    ? setBatchMsg('Error: this transaction involves an account that is not yours, so it can be viewed here but not changed.')
+                    : setSelectedTxIds(ids => tick(ids, Number(r.id)))) : undefined} />
+                {selecting && selectedTxIds.length > 0 && (
+                  <SelectBar>
+                    <Button size="sm" onClick={() => setBatchAction('account')}>Move to Account…</Button>
+                    <Button variant="secondary" size="sm" onClick={() => setBatchAction('cash')}>Change Cash Account…</Button>
+                    <Button variant="destructive" size="sm" disabled={batchSaving} onClick={handleBatchDelete}>Delete</Button>
+                  </SelectBar>
+                )}
               </>
             )}
             {tab === 'cash' && (!accountId
               ? <p className="text-sm text-slate-400 text-center py-12">Select an account to view cash transactions.</p>
-              : <TxCards rows={cashRows} currency={String(selectedAccount?.currency ?? 'EUR')} loading={cashLoading} onOpen={r => (r.managed ? setCashBatchMsg('Error: this entry is kept by Oikos from a margin trade — change the trade instead.') : cashTx.openEdit(r, accountId))} />)}
+              : <>
+                <SelectHeader label="" selecting={selecting} count={selectedCashIds.length} canSelect={!readOnly}
+                  onToggle={() => (selecting ? stopSelecting() : setSelecting(true))} />
+                <BatchNote msg={cashBatchMsg} onClose={() => setCashBatchMsg(null)} />
+                <TxCards rows={cashRows} currency={String(selectedAccount?.currency ?? 'EUR')} loading={cashLoading}
+                  onOpen={r => (r.managed ? setCashBatchMsg('Error: this entry is kept by Oikos from a margin trade — change the trade instead.') : cashTx.openEdit(r, accountId))}
+                  selectedIds={selectedCashIds}
+                  onToggle={selecting ? r => (r.managed
+                    ? setCashBatchMsg('Error: this entry is kept by Oikos from a margin trade — change the trade instead.')
+                    : setSelectedCashIds(ids => tick(ids, Number(r.id)))) : undefined} />
+                {selecting && selectedCashIds.length > 0 && (
+                  <SelectBar>
+                    <Button size="sm" onClick={() => setCashBatchMoveOpen(true)}>Move to Account…</Button>
+                    <Button variant="destructive" size="sm" disabled={cashBatchSaving} onClick={handleCashBatchDelete}>Delete</Button>
+                  </SelectBar>
+                )}
+              </>)}
           </div>
         ) : (
         <Card className="overflow-hidden">
@@ -1053,7 +1093,7 @@ export default function Investments() {
         )}
       </div>
 
-      {!readOnly && <Fab label={tab === 'cash' ? 'New cash transaction' : 'New transaction'} disabled={!accountId} onClick={() => (tab === 'cash' ? cashTx.openNew(accountId!) : openNewInv())} />}
+      {!readOnly && !selecting && <Fab label={tab === 'cash' ? 'New cash transaction' : 'New transaction'} disabled={!accountId} onClick={() => (tab === 'cash' ? cashTx.openNew(accountId!) : openNewInv())} />}
 
       {cashTx.modalOpen && cashTx.form && (
         <TxModal

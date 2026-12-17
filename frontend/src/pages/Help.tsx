@@ -453,7 +453,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           money left this account for it (red arrow), <b>← Account</b> when money arrived from it (green arrow). Hover the cell to read it in words.
         </Note>
         <Note>
-          Select multiple rows with the checkbox column to batch-apply <b>Mark Cleared</b>, <b>Mark Uncleared</b> (which also
+          On a phone, tap <b>Select</b> above the list, tick the transactions, and the same actions appear at the bottom
+          of the screen. On a larger screen, select multiple rows with the checkbox column to batch-apply <b>Mark Cleared</b>, <b>Mark Uncleared</b> (which also
           removes Reconciled; a transfer's other leg keeps its own flags), <b>Move to Account…</b> or{' '}
           <b>Delete Selected</b> instead of doing each one individually — including <b>Transfers</b>: deleting
           either leg of a transfer removes both, and moving one leg keeps the other leg's "Transfer" account pointing
@@ -506,7 +507,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           correct across the whole selection; moving a Sell/Dividend/etc. row into an account with no matching
           prior holding still applies but flags the resulting negative position in a warning. The Cash tab has
           the same <b>Move to Account…</b>/<b>Delete Selected</b> batch actions — same as Cash Register, see the
-          Cash Register section for the details on how transfers are handled.
+          Cash Register section for the details on how transfers are handled. On a phone, tap <b>Select</b> above the Transactions or Cash
+          list, tick the rows, and the same actions appear at the bottom of the screen.
         </Note>
         <P>
           <b>Transfer</b> (also available from a security's own page, under Transactions) moves a

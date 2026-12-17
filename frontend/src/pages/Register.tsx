@@ -19,7 +19,7 @@ import { CASH_ACCOUNT_TYPES } from '@/lib/accountTypes'
 import { usePhone } from '@/lib/useMedia'
 import { useRole } from '@/lib/auth'
 import { MoreMenu, Fab } from '@/components/mobile'
-import { TxCards, type TxRow } from '@/components/TxCards'
+import { TxCards, SelectHeader, SelectBar, BatchNote, type TxRow } from '@/components/TxCards'
 import { TransferCell } from '@/components/TransferCell'
 
 const PAGE_SIZE = 200
@@ -196,6 +196,7 @@ export default function Register() {
   // Batch move/delete (multi-row selection toolbar)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [batchMoveOpen, setBatchMoveOpen] = useState(false)
+  const [selecting, setSelecting] = useState(false)   // phone: tap cards to pick them for the batch actions
   const [batchSaving, setBatchSaving] = useState(false)
   const [batchMsg, setBatchMsg] = useState<string | null>(null)
 
@@ -291,6 +292,8 @@ export default function Register() {
   // stale count from the previous account/date range/search doesn't linger.
   const [totalCount, setTotalCount] = useState<number | null>(null)
   useEffect(() => { setTotalCount(null) }, [accountId, search, fromDate, toDate])
+  // Phone select mode picks cards of one account: switching account starts again.
+  useEffect(() => { if (phone) { setSelectedIds([]); setSelecting(false) } }, [accountId, phone])
   // With a search, the count without it (same account and dates), for "23 of 1,204 transactions".
   const { data: unsearched } = useQuery({
     queryKey: ['register-unsearched-total', accountId, fromDate, toDate],
@@ -664,9 +667,21 @@ export default function Register() {
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <Input className="pl-8 w-full" placeholder="Search this account…" value={search} onChange={e => setSearch(e.target.value)} />
             </div>
-            <p className="text-xs text-slate-400 mt-2">{countLabel}</p>
+            <SelectHeader label={countLabel} selecting={selecting} count={selectedIds.length} canSelect={!readOnly}
+              onToggle={() => { if (selecting) setSelectedIds([]); setSelecting(v => !v) }} />
+            <BatchNote msg={batchMsg} onClose={() => setBatchMsg(null)} />
             <TxCards rows={cardRows} currency={accountCurrency} loading={cards.isLoading} hasMore={!!cards.hasNextPage}
-              loadingMore={cards.isFetchingNextPage} onMore={() => cards.fetchNextPage()} onOpen={r => openRow(r)} />
+              loadingMore={cards.isFetchingNextPage} onMore={() => cards.fetchNextPage()} onOpen={r => openRow(r)}
+              selectedIds={selectedIds}
+              onToggle={selecting ? r => { const id = Number(r.id); setSelectedIds(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id]) } : undefined} />
+            {selecting && selectedIds.length > 0 && (
+              <SelectBar>
+                <Button size="sm" onClick={() => setBatchMoveOpen(true)}>Move to Account…</Button>
+                <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(true)}>Cleared</Button>
+                <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(false)}>Uncleared</Button>
+                <Button variant="destructive" size="sm" disabled={batchSaving} onClick={handleBatchDelete}>Delete</Button>
+              </SelectBar>
+            )}
           </div>
         ) : (
           <Card className="overflow-hidden">
@@ -730,7 +745,7 @@ export default function Register() {
         )}
       </div>
 
-      {!readOnly && <Fab label="New transaction" onClick={() => tx.openNew(accountId!)} disabled={!accountId || Boolean(selectedAccount?.is_margin_financing)} />}
+      {!readOnly && !selecting && <Fab label="New transaction" onClick={() => tx.openNew(accountId!)} disabled={!accountId || Boolean(selectedAccount?.is_margin_financing)} />}
 
       {/* Transaction Modal */}
       {tx.modalOpen && tx.form && (
