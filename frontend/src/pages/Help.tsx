@@ -2043,6 +2043,26 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           selection can't understate the impact. <b>3. Import</b>: review a summary of every choice, then confirm.
         </Note>
         <Note>
+          <b>Interactive Brokers (Flex): setting up the query.</b> In the IB Client Portal, under Performance &amp; Reports →
+          Flex Queries, create an <b>Activity Flex Query</b> (or edit yours) with these sections, each with all its fields
+          (Select All): <b>Trades</b> (buys and sells with IB's commission and exact cash), <b>Cash Transactions</b>{' '}
+          (deposits, withdrawals, dividends, withholding tax, interest, fees), <b>Transaction Taxes</b> (taxes on a trade),{' '}
+          <b>Cash Report</b> (IB's cash balance, which fills in the cash check), <b>Open Positions</b> (IB's closing prices,
+          compared under Market Data) and <b>Open Dividend Accruals</b> (dividends IB confirms after the ex-date, for the
+          dividend alerts and forecast). Only Trades and Cash Transactions are needed to import; without the others their
+          features just stay empty. Use Format XML, Date Format yyyyMMdd and a period such as the last 365 days, and tick{' '}
+          <i>Allow Web Service Access</i>. Then, on the same page, open <i>Flex Web Service Configuration</i> to generate a
+          token, and enter the token and the query's numeric ID in the importer (its <i>One-time IB setup</i> box repeats
+          these steps). A token expires after the period chosen when it was made; when IB calls it invalid, generate a new
+          one. A section added to the query arrives with the next day's statement, or at once with <i>force a fresh
+          fetch</i>.
+        </Note>
+        <Note>
+          <b>Coinbase</b>: once the API keys are saved (<i>Remember credentials</i>), the tab connects with them by itself
+          when you open it and shows your Coinbase accounts, with the key fields folded away: go straight to{' '}
+          <b>Fetch &amp; Preview</b>. <i>Change keys</i> opens the fields to enter new ones; <i>Reconnect</i> tries again.
+        </Note>
+        <Note>
           <b>Interactive Brokers (Flex)</b>: IB only refreshes an Activity Statement once per day, so a second
           "Fetch &amp; Preview" the same day would normally fail — the app caches that day's statement
           automatically and reuses it, with a link to force a fresh fetch from IB if you really need one.

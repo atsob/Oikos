@@ -2347,13 +2347,22 @@ function IBFlexTab() {
       <details className="bg-slate-50 border border-slate-200 rounded-lg p-4">
         <summary className="cursor-pointer text-sm font-medium text-slate-700">ℹ️ One-time IB setup (click to expand)</summary>
         <ol className="mt-3 text-sm text-slate-600 space-y-1 list-decimal list-inside">
-          <li>Log in to IB Client Portal → <strong>Reports → Flex Queries</strong></li>
-          <li>Click <strong>+</strong> → Activity Flex Query</li>
-          <li>Enable <strong>Trades</strong> and <strong>Cash Transactions</strong> sections</li>
-          <li>Set Date Format: <code>yyyyMMdd</code>, Separator: <code>;</code></li>
-          <li>Save — note the numeric <strong>Query ID</strong></li>
-          <li>Edit the query → tick <strong>"Allow Web Service Access"</strong> → Save</li>
-          <li>Go to <strong>Reports → Flex Web Service</strong> → create/copy your <strong>Token</strong></li>
+          <li>Log in to the IB Client Portal → <strong>Performance &amp; Reports → Flex Queries</strong></li>
+          <li>Next to <strong>Activity Flex Query</strong>, click <strong>+</strong> (or the pencil, to edit the one you have)</li>
+          <li>Tick these <strong>Sections</strong>, choosing <strong>Select All</strong> for each one's fields:
+            <ul className="list-disc list-inside ml-5 mt-1 space-y-0.5">
+              <li><strong>Trades</strong> (Executions) — buys and sells, with IB's commission and exact cash</li>
+              <li><strong>Cash Transactions</strong> — deposits, withdrawals, dividends, withholding tax, interest and fees</li>
+              <li><strong>Transaction Taxes</strong> — taxes on a trade, such as UK stamp duty or the Spanish trade charge</li>
+              <li><strong>Cash Report</strong> — IB's cash balance, so the cash check fills in by itself</li>
+              <li><strong>Open Positions</strong> — IB's closing prices, compared with Oikos's in Market Data</li>
+              <li><strong>Open Dividend Accruals</strong> — dividends IB has confirmed after the ex-date, for the dividend alerts and forecast</li>
+            </ul>
+          </li>
+          <li>Delivery: Format <strong>XML</strong>, Period <strong>Last 365 Calendar Days</strong> (or shorter; the date filter below narrows it), Date Format <code>yyyyMMdd</code></li>
+          <li>Tick <strong>Allow Web Service Access</strong>, save, and note the query's numeric <strong>Query ID</strong></li>
+          <li>On the Flex Queries page, open <strong>Flex Web Service Configuration</strong> (the gear) → generate a <strong>Token</strong>, and enter it with the Query ID below. A token expires after the period you choose there: when IB says it is invalid, generate a new one</li>
+          <li>IB refreshes the statement once a day: after changing the query, its new sections arrive with the next day's fetch, or now with "force a fresh fetch"</li>
         </ol>
       </details>
 
@@ -3541,6 +3550,19 @@ function CoinbaseTab() {
   const [selectedTx, setSelectedTx] = useState<Set<string>>(new Set())
   const [secMappingOverrides, setSecMappingOverrides] = useState<Record<string, number>>({})
   const [importResult, setImportResult] = useState<Record<string, unknown> | null>(null)
+  // saved keys: the key fields stay folded away and the tab connects by itself; "Change keys" opens them
+  const [editKeys, setEditKeys] = useState(false)
+  const [savedNow, setSavedNow] = useState(false)
+  const savedKeys = savedNow || !!(settingsQuery.data?.api_key && settingsQuery.data?.api_secret)
+
+  const testMut = useMutation({
+    mutationFn: (keys?: { api_key: string; api_secret: string }) =>
+      coinbaseTest(keys ? { ...keys, remember: false } : { api_key: apiKey, api_secret: apiSecret, remember }),
+    onSuccess: (d, keys) => {
+      setTestResult(d.accounts)
+      if (!keys && remember) { setSavedNow(true); setEditKeys(false) }    // typed in and saved: fold the fields away
+    },
+  })
 
   useEffect(() => {
     if (!settingsQuery.data) return
@@ -3549,12 +3571,10 @@ function CoinbaseTab() {
     if (s.api_secret) setApiSecret(s.api_secret)
     if (s.account_id)      setAccountId(Number(s.account_id))
     if (s.cash_account_id) setCashAccountId(Number(s.cash_account_id))
+    if (s.api_key && s.api_secret) testMut.mutate({ api_key: s.api_key, api_secret: s.api_secret })
+    // once, when the saved settings arrive
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settingsQuery.data])
-
-  const testMut = useMutation({
-    mutationFn: () => coinbaseTest({ api_key: apiKey, api_secret: apiSecret, remember }),
-    onSuccess: (d) => setTestResult(d.accounts),
-  })
   const fetchMut = useMutation({
     mutationFn: () => coinbaseFetch({ api_key: apiKey, api_secret: apiSecret, account_id: accountId || null, cash_account_id: cashAccountId || null, date_from: dateFrom, date_to: dateTo, remember }),
     onSuccess: (d) => {
@@ -3637,6 +3657,17 @@ function CoinbaseTab() {
       <Card>
         <CardHeader><CardTitle>🔑 API Credentials</CardTitle></CardHeader>
         <CardBody className="space-y-3">
+          {savedKeys && !editKeys ? (
+            <div className="flex items-center gap-3 flex-wrap text-sm">
+              {testMut.isPending ? <span className="text-slate-500 flex items-center gap-2"><Spinner size={12} /> Connecting with your saved keys…</span>
+                : testMut.isError ? <span className="text-amber-700">Your saved keys did not connect.</span>
+                : testResult ? null : <span className="text-slate-500">Using your saved keys.</span>}
+              <button type="button" className="text-xs text-blue-600 hover:underline" onClick={() => setEditKeys(true)}>Change keys</button>
+              {!testMut.isPending && (
+                <button type="button" className="text-xs text-blue-600 hover:underline" onClick={() => testMut.mutate(undefined)}>Reconnect</button>
+              )}
+            </div>
+          ) : (<>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">API Key (or CDP Key Name)</label>
@@ -3662,10 +3693,11 @@ function CoinbaseTab() {
             💾 Remember credentials (stored in app settings)
           </label>
           <div className="flex gap-2">
-            <Button onClick={() => testMut.mutate()} disabled={!apiKey || !apiSecret || testMut.isPending} size="sm">
+            <Button onClick={() => testMut.mutate(undefined)} disabled={!apiKey || !apiSecret || testMut.isPending} size="sm">
               {testMut.isPending ? <Spinner size={12} /> : null} 🔌 Establish Connection
             </Button>
           </div>
+          </>)}
           {testMut.isError && <ErrorBox msg={apiErrorMsg(testMut.error)} />}
           {testResult && (
             <div className="text-xs text-green-700 bg-green-50 border border-green-200 rounded p-2">
