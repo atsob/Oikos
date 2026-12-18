@@ -680,7 +680,35 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
     body: (
       <>
         <H2>Reports</H2>
-        <P>The Reports section has its own left-hand sub-navigation with ten report types:</P>
+        <P>The Reports section has its own left-hand sub-navigation with these report types:</P>
+
+        <H3>📅 Year in Review</H3>
+        <P>
+          A year at a glance, with an AI summary of it on top. Pick the year; a year still running is shown to date and
+          compared with the same days of the year before. The figures come from the same calculations as the other tabs, so they match them:
+          net worth at the start and end of the year and what moved it (the <b>investment result</b>, and <b>everything else</b> — money saved or spent,
+          asset values, debts), income, spending, tax, what was <b>saved</b> and the <b>savings rate</b> month by month, the year against the year before,
+          the largest spending categories and the biggest changes, the investment result with its realised and currency parts and the best and worst
+          investments, and the Plan steps that were due in the year.
+        </P>
+        <P>
+          <b>Which accounts.</b> With <i>Full Portfolio</i> every account counts, open or closed: net worth over all of them (debts subtracted),
+          income and spending from the cash, checking, savings, credit-card, loan and other accounts (transfers between your own accounts left out),
+          and the investment result and dividends from every account that holds securities. The <b>Account Preset</b> picker above the tab — the same
+          presets as Net Worth, with a choice of its own — limits every figure to the preset's accounts; each preset has its own AI summary, and the
+          Plan, which belongs to no account, is shown with Full Portfolio only. Private funds are not included.
+        </P>
+        <Note>
+          <b>The AI summary and Re-run AI.</b> The AI (your local model, or Claude if <code>AI_PROVIDER</code> is <code>anthropic</code>) writes five short paragraphs
+          from the figures on the page only — the year in two sentences, money in and out, investments, spending, and what to watch next year.
+          The scheduler writes last year's summary on <b>2 January</b> and again on <b>16 January</b> (Tools → Scheduled Tasks → <i>Annual AI Summary</i>),
+          and <b>Re-run AI</b> on the tab writes it again at any time from today's figures, replacing the text — for statements, transactions, dividends
+          or prices that came in after it was written. The text keeps the figures it was written from, and the tab tells you when net worth, income,
+          spending, tax, the investment result or dividends have changed since. With a local model a run can take up to half an hour; it runs in the
+          background, so you can leave the page. The scheduler writes the Full Portfolio summary; a preset's is written when you press the button
+          with that preset chosen. In January a Dashboard alert (System group) says when last year's review is ready.
+          Only the admin sees this tab.
+        </Note>
 
         <H3>📊 Net Worth</H3>
         <P>
@@ -2011,7 +2039,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           application in the <i>Production</i> environment with <i>Generate in the browser</i> (the browser downloads its
           private key as a .pem file), add the redirect URL the tab shows (the address you open Oikos at, plus
           <code>/importers</code>), and use <i>Activate by linking accounts</i> to link the accounts you want; the application
-          then runs in restricted mode and can read only those. Enter the application ID and the .pem file in the tab (the key
+          then runs in restricted mode and can read only those. A bank or account added later needs the same step first (<i>Link accounts</i> on the
+          application's page), then <b>Disconnect</b> and <b>Connect</b> in Oikos; until then the bank's login works but it shares no accounts, and the
+          tab warns about it. Some accounts, such as savings accounts at some banks, are not shared through open banking at all. Enter the application ID and the .pem file in the tab (the key
           stays on the server), pick the bank, <b>Connect</b>, approve at the bank, and choose the Oikos account for each bank
           account. In <b>Import &amp; Reconcile</b> (or with <b>Import →</b> next to a linked account in the tab) a linked account then has a <b>Source</b> switch (each account opens on the source and the Import Profile you last used for it): <i>From the bank</i>
           fetches the booked transactions between two dates (from a week before the last fetch, so nothing falls between two
@@ -2328,7 +2358,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           spending categories by full path (<i>Household : Super Market</i>, net of refunds), then the monthly one's
           top 10 payees and the weekly one's 5 largest transactions (payee, amount, income or expense, date). <b>Regenerate</b> rewrites a past
           week or month in the current layout. A larger local model (<code>OLLAMA_MODEL</code>, e.g. <code>llama3.1:8b</code>)
-          follows the layout more closely than the default <code>llama3.2:3b</code>.
+          follows the layout more closely than the default <code>llama3.2:3b</code>. The <b>annual</b> summary is in Reports → <b>Year in Review</b>, with the year's figures and a <b>Re-run AI</b> button.
         </P>
         <H3>Claude Desktop / Claude Code (MCP)</H3>
         <P>

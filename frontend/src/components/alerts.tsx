@@ -19,14 +19,15 @@ export const ALERT_GROUPS: { id: string; label: string; hint: string }[] = [
   { id: 'events', label: 'Upcoming Events', hint: 'Bond maturities and coupons, dividend payments and loan payments due soon. Dismissing one silences that event only.' },
   { id: 'corporate', label: 'Corporate Actions & Data', hint: 'Stock splits and split-amount mismatches.' },
   { id: 'portfolio', label: 'Portfolio', hint: 'Allocation drift beyond your thresholds.' },
-  { id: 'system', label: 'System', hint: 'Database replication to a standby that stopped or fell behind (Tools → Database → Replication). Dismissing one silences it until it happens again.' },
+  { id: 'system', label: 'System', hint: 'Database replication to a standby that stopped or fell behind (Tools → Database → Replication), and in January the notice that the Year in Review of last year is ready. Dismissing one silences it until it happens again.' },
 ]
 export const LEVEL_RANK: Record<string, number> = { error: 0, warning: 1, info: 2 }
 const SCOPE_LABEL: Record<string, string> = { holding: 'Holding', watchlist: 'Watchlist', currency: 'Currency' }
 
 export const alertGroupOf = (a: AlertRow) => (ALERT_GROUPS.some(x => x.id === a.group) ? String(a.group) : 'portfolio')
 export const alertTarget = (a: AlertRow) => a.securities_id != null ? `/securities/${a.securities_id}`
-  : a.currencies_id != null ? `/currencies/${a.currencies_id}` : null
+  : a.currencies_id != null ? `/currencies/${a.currencies_id}`
+  : typeof a.link === 'string' && a.link.startsWith('/') ? a.link : null      // an app page, e.g. the Year in Review notice
 export const worstLevel = (list: AlertRow[]) => list.reduce((w, a) => Math.min(w, LEVEL_RANK[String(a.level)] ?? 3), 3)
 export const levelDot = (rank: number) => rank === 0 ? 'bg-red-500' : rank === 1 ? 'bg-amber-500' : 'bg-blue-500'
 
@@ -64,7 +65,7 @@ export function AlertItem({ a, onOpen, onDismiss }: { a: AlertRow; onOpen: (to: 
   return (
     <div className={`flex gap-2 p-3 rounded-lg border ${levelStyle(level)} ${to ? 'cursor-pointer hover:brightness-95' : ''}`}
       onClick={to ? () => onOpen(to) : undefined}
-      title={to ? (a.currencies_id != null ? 'View currency details' : 'View security details') : undefined}>
+      title={to ? (a.currencies_id != null ? 'View currency details' : a.securities_id != null ? 'View security details' : 'Open') : undefined}>
       {levelIcon(level)}
       <p className="text-sm text-slate-700 flex-1">
         {a.scope != null && (

@@ -1611,7 +1611,7 @@ def get_logs(lines: int = 500, level: Optional[str] = None, search: Optional[str
 # These are seeded into the DB on first call; custom jobs can be added there too.
 _BUILTIN_JOB_IDS = {
     "market_data", "daily_backup", "morning_maintenance",
-    "weekly_summary", "monthly_summary", "securities_info",
+    "weekly_summary", "monthly_summary", "annual_summary", "securities_info",
     "dividend_history", "stock_splits", "recurring_drafts", "credit_card_payments", "bank_balances", "saxo_token_refresh", "market_watch", "market_watch_backtest", "local_watch", "local_watch_backtest", "fund_countries", "morningstar", "news_fetch", "fund_composition",
     "fundamentals", "shiller_cape", "interest_rates", "plan_reminders",
 }
@@ -1622,6 +1622,7 @@ _SEED_JOBS = [
     ("morning_maintenance","Morning Maintenance",     "VACUUM ANALYZE the database, then refresh all AI transaction embeddings.",                                        "Daily at 06:15",                 True),
     ("weekly_summary",     "Weekly AI Summary",      "Generates the AI weekly financial summary. Also runs at startup if the current week's entry is missing.",         "Monday at 07:00",                True),
     ("monthly_summary",    "Monthly AI Summary",     "Generates the AI monthly financial summary for the previous month.",                                               "1st of month at 07:00",          True),
+    ("annual_summary",     "Annual AI Summary",      "Writes the AI summary of the year just finished for Reports → Year in Review, from the same figures as the tab. Runs twice: a first version early in January, then again once late statements, dividends and prices are in. Re-run it on the tab at any time.", "January 2 and 16 at 07:30", True),
     ("securities_info",    "Securities Info",        "Downloads securities metadata (sector, industry, analyst targets, dividends) from Yahoo Finance and TradingView.", "Once per calendar day",          True),
     ("dividend_history",   "Dividend History",       "Downloads full historical dividend records for all tracked securities (heavy — runs weekly).",                     "Sunday at 06:30",                True),
     ("stock_splits",       "Stock Splits",           "Downloads stock split history for all tracked securities from Yahoo Finance and raises a dashboard alert for any newly discovered split.", "Sunday at 07:00", True),
@@ -1708,6 +1709,9 @@ def _run_scheduler_job_fn(job_id: str):
         elif job_id == "monthly_summary":
             from ai.monthly_summary import run as run_monthly_summary
             run_monthly_summary()
+        elif job_id == "annual_summary":
+            from ai.annual_summary import run_claimed as run_annual_summary
+            run_annual_summary()
         elif job_id == "securities_info":
             from data.downloaders import (
                 download_securities_info_from_yahoo,

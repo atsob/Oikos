@@ -259,6 +259,35 @@ export const getDividends = (startDate: string, endDate: string) =>
 export const getNetWorthReport = (startDate: string, endDate: string, grouping = 'month') =>
   api.get('/reports/net-worth-report', { params: { start_date: startDate, end_date: endDate, grouping } }).then(r => r.data)
 
+// Reports → Year in Review (ai/annual_summary.py): the year's figures, and the AI's summary with what changed since it was written
+export interface YearReviewSeriesPoint { period: string; cash: number; investments: number; pension: number; assets: number; liabilities: number; net_worth: number }
+export interface YearReviewCategory { category: string; total: number; prev_total: number; change: number }
+export interface YearReviewFigures {
+  year: number; start: string; end: string; partial: boolean
+  accounts_key?: string; preset_name?: string | null
+  net_worth: { start: number | null; end: number | null; change: number | null; investment_result?: number; other_change?: number
+               start_parts?: Record<string, number>; end_parts?: Record<string, number>; series: YearReviewSeriesPoint[] }
+  cash_flow: { income: number; interest: number; expense: number; tax: number; net: number; savings_rate: number | null
+               monthly: { month: string; income: number; expense: number; net: number }[] }
+  investments: { result: number; market: number; fx: number; realized: number; dividends: number
+                 best: { name: string; pnl: number }[]; worst: { name: string; pnl: number }[] }
+  categories: { top: YearReviewCategory[]; changes: YearReviewCategory[]; compared_to: string }
+  plan: { done: number; skipped: number; open: number; total: number }
+  prev: { year: number; end: string; income: number; interest: number; expense: number; tax: number; net: number; savings_rate: number | null
+          net_worth_change: number | null; investment_result: number; dividends: number } | null
+}
+export interface YearReview {
+  year: number; years: number[]; with_summary: number[]; figures: YearReviewFigures
+  summary: { text: string; generated_at: string | null; changed: string[]; written_partial: boolean; written_to: string | null; preset_name?: string | null } | null
+  running_since: string | null; last_error: string | null
+}
+// accountIds: an Account Preset's accounts (undefined = every account), with its own stored summary; presetName labels it
+export const getYearReview = (year?: number, fresh = false, accountIds?: number[], presetName?: string): Promise<YearReview> =>
+  api.get('/reports/year-review', { params: { ...(year ? { year } : {}), ...(fresh ? { fresh: true } : {}),
+    ...(accountIds?.length ? { account_ids: accountIds.join(','), preset_name: presetName } : {}) } }).then(r => r.data)
+export const generateYearReview = (year: number, accountIds?: number[], presetName?: string): Promise<{ status: string; year: number; running_since: string | null }> =>
+  api.post('/reports/year-review/generate', { year, ...(accountIds?.length ? { account_ids: accountIds, preset_name: presetName } : {}) }).then(r => r.data)
+
 export const getPnl = (startDate = '1900-01-01', endDate?: string) =>
   api.get('/reports/pnl', { params: { start_date: startDate, ...(endDate ? { end_date: endDate } : {}) } }).then(r => r.data)
 

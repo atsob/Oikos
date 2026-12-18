@@ -384,6 +384,28 @@ def _seed_reference_data(conn) -> None:
 def _run_startup_migrations():
     """Run idempotent DDL migrations on startup (once per process)."""
     _STMTS = [
+        # Reports -> Year in Review: the AI's annual summary, with the figures it was written from (ai/annual_summary.py) — one per year
+        # and set of accounts ('' = every account, else an Account Preset's sorted ids). A table made by an early build with Year alone as
+        # its key gets the two columns and the two-column key.
+        """CREATE TABLE IF NOT EXISTS AI_Annual_Summaries (
+               Year         INTEGER NOT NULL,
+               Accounts_Key TEXT NOT NULL DEFAULT '',
+               Preset_Name  TEXT,
+               Generated_At TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+               Summary_Text TEXT NOT NULL,
+               Figures      JSONB,
+               PRIMARY KEY (Year, Accounts_Key)
+           )""",
+        "ALTER TABLE AI_Annual_Summaries ADD COLUMN IF NOT EXISTS Accounts_Key TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE AI_Annual_Summaries ADD COLUMN IF NOT EXISTS Preset_Name TEXT",
+        """DO $$ DECLARE pk TEXT; BEGIN
+               SELECT c.conname INTO pk FROM pg_constraint c WHERE c.conrelid = 'ai_annual_summaries'::regclass AND c.contype = 'p'
+                      AND array_length(c.conkey, 1) = 1;
+               IF pk IS NOT NULL THEN
+                   EXECUTE format('ALTER TABLE AI_Annual_Summaries DROP CONSTRAINT %I', pk);
+                   ALTER TABLE AI_Annual_Summaries ADD PRIMARY KEY (Year, Accounts_Key);
+               END IF;
+           END $$""",
         # Securities_Dividends: a dividend per share to 8 decimals, as brokers announce it (was 6, so 0.56071234 was kept as 0.560712)
         """DO $$ BEGIN
                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'securities_dividends'

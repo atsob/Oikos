@@ -2,6 +2,15 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-19
+
+### Added
+- **Reports → Year in Review.** A new tab with a year at a glance and an AI summary of it on top. It shows net worth through the year and what moved it (the investment result, and everything else: money saved or spent, asset values, debts), income, spending, tax, what was saved and the savings rate month by month, the year against the year before, the largest spending categories and the biggest changes, the investment result with its realised and currency parts and the best and worst investments, and the Plan steps that were due. The figures come from the same calculations as the other Reports tabs, so they match. A year still running is shown to date and compared with the same days of the year before. An **Account Preset** picker (the Net Worth presets) limits every figure to a set of accounts, such as one person's or a company's, each with its own AI summary.
+- **Annual AI summary, with Re-run AI.** The AI writes five short paragraphs from the year's figures: the year in two sentences, money in and out, investments, spending, and what to watch next year. The new *Annual AI Summary* job writes last year's on 2 January and again on 16 January, and **Re-run AI** writes it again at any time, for statements, transactions, dividends or prices that arrive late. The tab tells you when the figures have changed since the text was written. In January a Dashboard alert says when last year's review is ready.
+
+### Improved
+- **Enable Banking: a bank that shares no accounts is flagged.** A bank login that worked but shared no accounts showed a green "connected: 0 account(s)". It now shows a warning, also on the bank's card, saying what to do: with a restricted Enable Banking application, which is the usual personal set-up, link the bank's accounts to the application in the Enable Banking Control Panel, then connect the bank again. Some accounts, such as savings accounts at some banks, are not shared through open banking at all.
+
 ## 2026-12-18
 
 ### Improved

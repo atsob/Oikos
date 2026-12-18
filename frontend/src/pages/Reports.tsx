@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import Plot from '@/components/Plot'
 import RetirementPlanner from '@/components/RetirementPlanner'
 import PrivateFunds from '@/components/PrivateFunds'
+import YearInReview from '@/components/YearInReview'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import {
   getPortfolioSummary,
@@ -62,6 +63,7 @@ function SecLink({ id, children }: { id: unknown; children: React.ReactNode }) {
 
 // ── Sidebar tabs ──────────────────────────────────────────────────────────────
 const REPORT_TABS = [
+  { key: 'year-review',     label: '📅 Year in Review' },
   { key: 'net-worth',       label: '📊 Net Worth' },
   { key: 'income-expense',  label: '💰 Income & Expense' },
   { key: 'cashflow',        label: '🔄 Cash Flow Forecast' },
@@ -5319,6 +5321,19 @@ const INV_ACCOUNT_TYPES = ['Brokerage', 'Margin', 'Pension', 'Other Investment']
 const INV_POSITION_ACCOUNT_TYPES = ['Brokerage', 'Margin', 'Pension', 'Other Investment', 'Cash', 'Checking', 'Savings', 'Credit Card']
 // Net Worth can meaningfully include any account type at all — reuses the
 // pre-existing ALL_ACCOUNT_TYPES constant defined further down this file.
+
+// Year in Review (components/YearInReview.tsx) with the Account Preset picker: the Net Worth presets, with a choice of its own.
+// null until the picker has said which accounts — so the figures are worked out once, for the right accounts.
+function YearInReviewSection() {
+  const [ids, setIds] = useState<number[] | undefined | null>(null)
+  const [selPreset] = usePersist<string>('preset_sel_year_review', FULL_PORTFOLIO)
+  return (
+    <div className="space-y-4">
+      <PortfolioPresetBar reportScope="net_worth" selectionKey="year_review" eligibleTypes={ALL_ACCOUNT_TYPES} onChange={setIds} />
+      {ids === null ? <Spinner /> : <YearInReview accountIds={ids} presetName={ids ? selPreset : undefined} />}
+    </div>
+  )
+}
 
 // Shared "which accounts to include" preset picker, backed by Portfolio_Presets
 // (Report_Scope keeps each report section's saved preset names in their own
@@ -11815,7 +11830,7 @@ function DividendSourceBadge({ source }: { source: string }) {
 
 export default function Reports() {
   const { isAdmin } = useRole()
-  const tabs = isAdmin ? REPORT_TABS : REPORT_TABS.filter(t => t.key !== 'private-funds')       // the household's private funds stay with the admin
+  const tabs = isAdmin ? REPORT_TABS : REPORT_TABS.filter(t => t.key !== 'private-funds' && t.key !== 'year-review')       // the household's private funds and its Year in Review stay with the admin
   const [searchParams, setSearchParams] = useSearchParams()
   const [activeTab, setActiveTab] = usePersist('reports_active_tab', searchParams.get('tab') ?? 'net-worth')
   const [startDate, setStartDate] = useState('2020-01-01')
@@ -11823,6 +11838,11 @@ export default function Reports() {
   const current = tabs.find(t => t.key === activeTab) ?? tabs[0]
 
   const switchTab = (key: string) => { setActiveTab(key); setSearchParams({ tab: key }, { replace: true }) }
+  // A link to a tab (?tab=year-review, from an alert) opens it even when another tab was the last one open
+  useEffect(() => {
+    const t = searchParams.get('tab')
+    if (t && t !== activeTab && tabs.some(x => x.key === t)) setActiveTab(t)
+  }, [searchParams])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Export to Excel: every table of the open report, one sheet each (lib/exportTable.ts)
   const reportRef = React.useRef<HTMLDivElement>(null)
@@ -11861,7 +11881,7 @@ export default function Reports() {
           {['net-worth', 'inv-positions', 'inv-performance', 'securities', 'planning', 'custom'].includes(activeTab) && (
             <PricesUpdatedAuto className="ml-auto mr-4" />
           )}
-          {activeTab !== 'net-worth' && activeTab !== 'funds-flow' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
+          {activeTab !== 'year-review' && activeTab !== 'net-worth' && activeTab !== 'funds-flow' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
             <div className="flex items-center gap-2">
               <Input type="date" className="w-36 text-sm" value={startDate} onChange={e => setStartDate(e.target.value)} />
               <span className="text-slate-400 text-sm">to</span>
@@ -11879,6 +11899,7 @@ export default function Reports() {
         <div className="p-3 sm:p-6" ref={reportRef}>
           <Card>
             <CardBody>
+              {activeTab === 'year-review' && current?.key === 'year-review' && <YearInReviewSection />}
               {activeTab === 'net-worth' && <NetWorthSection />}
               {activeTab === 'funds-flow' && <FundsFlowSection />}
               {activeTab === 'inv-positions' && <InvPositionsSection startDate={startDate} />}

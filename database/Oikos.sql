@@ -1030,6 +1030,18 @@ CREATE TABLE IF NOT EXISTS AI_Monthly_Summaries (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_monthly_summaries_month ON AI_Monthly_Summaries(Month_Start);
 
+-- Reports -> Year in Review: the AI's annual summary and the figures it was written from (ai/annual_summary.py); re-run at will.
+-- One per year and set of accounts: Accounts_Key '' = every account, else an Account Preset's sorted ids ('3,7,12').
+CREATE TABLE IF NOT EXISTS AI_Annual_Summaries (
+    Year         INTEGER NOT NULL,
+    Accounts_Key TEXT NOT NULL DEFAULT '',
+    Preset_Name  TEXT,
+    Generated_At TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    Summary_Text TEXT NOT NULL,
+    Figures      JSONB,
+    PRIMARY KEY (Year, Accounts_Key)
+);
+
 
 -- =============================================================================
 -- REPORTING & ANALYTICS

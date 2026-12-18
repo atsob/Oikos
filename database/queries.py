@@ -7932,6 +7932,10 @@ def check_triggered_alerts() -> list:
         from database.replication import get_replication_alerts
         _source('replication', get_replication_alerts)
 
+        # ── January: last year's Year in Review is written (Reports → Year in Review) ────
+        from ai.annual_summary import get_alerts as get_year_review_alerts
+        _source('year_review', get_year_review_alerts)
+
         from api.access import restrict_alerts
         results = restrict_alerts(results)       # a restricted user keeps the alerts on what their accounts hold
         from database.alert_groups import finalize

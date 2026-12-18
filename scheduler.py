@@ -44,6 +44,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 from ai.weekly_summary import run as run_weekly_summary
 from ai.monthly_summary import run as run_monthly_summary
+from ai.annual_summary import run_claimed as run_annual_summary
 from ai.news_fetch import run as run_news_fetch
 from data.downloaders import (
     download_historical_prices_from_yahoo,
@@ -93,6 +94,9 @@ WEEKLY_SUMMARY_MINUTE  = 0
 MONTHLY_SUMMARY_DAY    = 1    # 1st of month at 07:00
 MONTHLY_SUMMARY_HOUR   = 7
 MONTHLY_SUMMARY_MINUTE = 0
+ANNUAL_SUMMARY_DAYS    = (2, 16)  # January 2 and 16 at 07:30 — a first version, then again once January's late statements,
+ANNUAL_SUMMARY_HOUR    = 7        # dividends and prices are in (the Year in Review tab can re-run it at any time too)
+ANNUAL_SUMMARY_MINUTE  = 30
 DIVIDEND_HISTORY_WEEKDAY = 6  # Sunday at 06:30
 DIVIDEND_HISTORY_HOUR    = 6
 DIVIDEND_HISTORY_MINUTE  = 30
@@ -224,6 +228,16 @@ def _parse_monthly(s: str, dd: int, dh: int, dm: int) -> tuple[int, int, int]:
     return (dd, dh, dm)
 
 
+def _parse_january(s: str, ddays: tuple[int, ...], dh: int, dm: int) -> tuple[tuple[int, ...], int, int]:
+    """'January 2 and 16 at HH:MM' → ((2, 16), hour, minute), else defaults."""
+    m = re.search(r'january\s+([\d\s,&and]+?)\s+at\s+(\d{1,2}):(\d{2})', s, re.IGNORECASE)
+    if m:
+        days = tuple(int(d) for d in re.findall(r'\d+', m.group(1)) if 1 <= int(d) <= 31)
+        if days:
+            return (days, int(m.group(2)), int(m.group(3)))
+    return (ddays, dh, dm)
+
+
 def _in_window(now: datetime, hour: int, minute: int, window: int = 5) -> bool:
     """True if now is within `window` minutes of HH:MM on the same day."""
     return now.hour == hour and minute <= now.minute < minute + window
@@ -240,7 +254,7 @@ JOB_TIMEOUT_MIN = {                   # job_id -> minutes a single run may take
     "market_data": 35, "signal_notifications": 15, "news_fetch": 15, "interest_rates": 10,
     "recurring_drafts": 10, "plan_reminders": 5, "credit_card_payments": 10, "bank_balances": 10, "saxo_token_refresh": 5, "market_watch": 10, "market_watch_backtest": 15, "local_watch": 10, "local_watch_backtest": 15, "shiller_cape": 15, "daily_backup": 45,
     "securities_info": 90, "dividend_history": 120, "stock_splits": 90, "fund_composition": 120, "fund_countries": 60, "morningstar": 30,
-    "fundamentals": 180, "morning_maintenance": 180, "weekly_summary": 90, "monthly_summary": 90,
+    "fundamentals": 180, "morning_maintenance": 180, "weekly_summary": 90, "monthly_summary": 90, "annual_summary": 90,
 }
 # Market-data sub-steps are also limited one by one, so a stuck Yahoo call does not cost the
 # TradingView, bond and FX updates behind it.
@@ -320,6 +334,17 @@ def _monthly_summary_job():
     except Exception as e:
         logging.error(f"Monthly summary failed: {e}", exc_info=True)
         _record_job("monthly_summary", "error", str(e))
+
+
+def _annual_summary_job():
+    logging.info("Running annual summary job…")
+    try:
+        done = run_annual_summary()
+        logging.info("Annual summary completed." if done else "Annual summary skipped — already being written.")
+        _record_job("annual_summary", "success", "Completed OK" if done else "Skipped — a run started from Reports → Year in Review was still going")
+    except Exception as e:
+        logging.error(f"Annual summary failed: {e}", exc_info=True)
+        _record_job("annual_summary", "error", str(e))
 
 
 def _weekly_summary_job():
@@ -878,6 +903,9 @@ if __name__ == "__main__":
     # Monthly summary: skip if already ran this month
     _last_monthly_summary_month: int = -1
 
+    # Annual summary: skip if already ran today
+    _last_annual_summary_date: date = date.min
+
     # Fund country exposure: skip if already ran this month
     _last_fund_countries_month: int = -1
 
@@ -982,6 +1010,12 @@ if __name__ == "__main__":
         if now.day == ms_d and _in_window(now, ms_h, ms_m) and _last_monthly_summary_month != now.month:
             _guard('monthly_summary', _monthly_summary_job)
             _last_monthly_summary_month = now.month
+
+        # ── Annual summary: chosen days of January ────────────────────────────
+        as_days, as_h, as_m = _parse_january(sc.get('annual_summary', ''), ANNUAL_SUMMARY_DAYS, ANNUAL_SUMMARY_HOUR, ANNUAL_SUMMARY_MINUTE)
+        if now.month == 1 and now.day in as_days and _in_window(now, as_h, as_m) and _last_annual_summary_date != date.today():
+            _guard('annual_summary', _annual_summary_job)
+            _last_annual_summary_date = date.today()
 
         # ── Dividend history: weekly ──────────────────────────────────────────
         _this_week_start = _current_week_start()

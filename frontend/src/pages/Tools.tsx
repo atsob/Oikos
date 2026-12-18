@@ -2602,7 +2602,7 @@ function AppSettingsPanel() {
 
 // ── Scheduled Tasks ───────────────────────────────────────────────────────────
 
-type SchedType = 'interval' | 'daily' | 'weekly' | 'monthly' | 'once-per-day'
+type SchedType = 'interval' | 'daily' | 'weekly' | 'monthly' | 'january' | 'once-per-day'   // january: days of January (the Annual AI Summary)
 interface JobForm { name: string; description: string; schedule: string; enabled: boolean }
 
 const WEEKDAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
@@ -2616,16 +2616,22 @@ function detectType(schedule: string): SchedType {
   if (/every\s+\d+\s*min/i.test(schedule))  return 'interval'
   if (/(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+at\s+\d/i.test(schedule)) return 'weekly'
   if (/\d+(?:st|nd|rd|th)?\s+of\s+month\s+at\s+\d/i.test(schedule)) return 'monthly'
+  if (/january\s+[\d\s,&and]+at\s+\d/i.test(schedule)) return 'january'
   if (/\bat\s+\d{1,2}:\d{2}/i.test(schedule)) return 'daily'
   return 'once-per-day'
 }
 
-function buildSchedule(type: SchedType, interval: number, weekday: number, monthDay: number, hour: number, minute: number): string {
+function janDaysList(s: string): number[] {
+  return [...new Set((s.match(/\d+/g) ?? []).map(Number).filter(d => d >= 1 && d <= 31))].sort((a, b) => a - b)
+}
+
+function buildSchedule(type: SchedType, interval: number, weekday: number, monthDay: number, hour: number, minute: number, janDays = '2, 16'): string {
   const t = `${String(hour).padStart(2,'0')}:${String(minute).padStart(2,'0')}`
   if (type === 'interval')    return `Every ${interval} min, 24×7`
   if (type === 'daily')       return `Daily at ${t}`
   if (type === 'weekly')      return `${WEEKDAYS[weekday]} at ${t}`
   if (type === 'monthly')     return `${ordinal(monthDay)} of month at ${t}`
+  if (type === 'january')     { const d = janDaysList(janDays); return `January ${(d.length ? d : [2]).join(' and ')} at ${t}` }
   return 'Once per calendar day'
 }
 
@@ -2640,6 +2646,7 @@ function parseSchedule(schedule: string) {
     minute:   mTime     ? parseInt(mTime[2])     : 0,
     weekday:  mWeekday  ? WEEKDAYS.map(d => d.toLowerCase()).indexOf(mWeekday[1].toLowerCase()) : 0,
     monthDay: mMonthDay ? parseInt(mMonthDay[1]) : 1,
+    janDays:  /january/i.test(schedule) ? janDaysList(schedule.replace(/at\s+\d{1,2}:\d{2}.*/i, '')).join(', ') : '2, 16',
   }
 }
 
@@ -2651,17 +2658,18 @@ function ScheduleEditor({ schedule, onChange }: { schedule: string; onChange: (s
   const [monthDay, setMonthDay] = useState(parsed.monthDay)
   const [hour,     setHour]     = useState(parsed.hour)
   const [minute,   setMinute]   = useState(parsed.minute)
+  const [janDays,  setJanDays]  = useState(parsed.janDays)
 
   const inp = 'border border-slate-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-blue-400'
 
-  function emit(overrides: Partial<{ type: SchedType; interval: number; weekday: number; monthDay: number; hour: number; minute: number }>) {
+  function emit(overrides: Partial<{ type: SchedType; interval: number; weekday: number; monthDay: number; hour: number; minute: number; janDays: string }>) {
     const t  = overrides.type     ?? type
     const iv = overrides.interval ?? interval
     const wd = overrides.weekday  ?? weekday
     const md = overrides.monthDay ?? monthDay
     const h  = overrides.hour     ?? hour
     const m  = overrides.minute   ?? minute
-    onChange(buildSchedule(t, iv, wd, md, h, m))
+    onChange(buildSchedule(t, iv, wd, md, h, m, overrides.janDays ?? janDays))
   }
 
   function changeType(t: SchedType) { setType(t); emit({ type: t }) }
@@ -2670,17 +2678,18 @@ function ScheduleEditor({ schedule, onChange }: { schedule: string; onChange: (s
   function changeMonthDay(v: number) { setMonthDay(v); emit({ monthDay: v }) }
   function changeHour(v: number)     { setHour(v);     emit({ hour: v }) }
   function changeMinute(v: number)   { setMinute(v);   emit({ minute: v }) }
+  function changeJanDays(v: string)  { setJanDays(v);  emit({ janDays: v }) }
 
   const numInp = `${inp} w-20 text-center`
 
   return (
     <div className="space-y-2">
       <div className="flex gap-1 flex-wrap">
-        {(['interval','daily','weekly','monthly','once-per-day'] as SchedType[]).map(t => (
+        {(['interval','daily','weekly','monthly','january','once-per-day'] as SchedType[]).map(t => (
           <button key={t} type="button"
             className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${type === t ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-300 hover:border-blue-400'}`}
             onClick={() => changeType(t)}>
-            {{ interval: 'Interval', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', 'once-per-day': 'Once per day' }[t]}
+            {{ interval: 'Interval', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', january: 'January', 'once-per-day': 'Once per day' }[t]}
           </button>
         ))}
       </div>
@@ -2719,6 +2728,19 @@ function ScheduleEditor({ schedule, onChange }: { schedule: string; onChange: (s
           <input type="number" min={1} max={28} className={numInp} value={monthDay}
             onChange={e => changeMonthDay(Math.min(28, Math.max(1, parseInt(e.target.value) || 1)))} />
           <span className="text-xs text-slate-500">of month at</span>
+          <input type="number" min={0} max={23} className={numInp} value={hour}
+            onChange={e => changeHour(Math.min(23, Math.max(0, parseInt(e.target.value) || 0)))} />
+          <span className="text-slate-400 font-bold">:</span>
+          <input type="number" min={0} max={59} className={numInp} value={minute}
+            onChange={e => changeMinute(Math.min(59, Math.max(0, parseInt(e.target.value) || 0)))} />
+        </>}
+
+        {type === 'january' && <>
+          <span className="text-xs text-slate-500">Days</span>
+          <input type="text" className={`${inp} w-28 text-center`} value={janDays} placeholder="2, 16"
+            title="Days of January, separated by commas — e.g. 2, 16"
+            onChange={e => changeJanDays(e.target.value)} />
+          <span className="text-xs text-slate-500">of January at</span>
           <input type="number" min={0} max={23} className={numInp} value={hour}
             onChange={e => changeHour(Math.min(23, Math.max(0, parseInt(e.target.value) || 0)))} />
           <span className="text-slate-400 font-bold">:</span>

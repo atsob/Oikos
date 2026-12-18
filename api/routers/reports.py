@@ -339,8 +339,10 @@ def _balance_as_of(current_balance: float, deltas: list, as_of, today) -> float:
 def get_income_expense(
     start_date: str = Query("2024-01-01"),
     end_date: str = Query("2099-12-31"),
+    account_ids: Optional[str] = Query(None),
 ):
-    """Monthly income vs expense totals, EUR-converted."""
+    """Monthly income vs expense totals, EUR-converted. account_ids (comma-separated, an Account Preset) limits it to those accounts."""
+    acct = _acct_clause(_parse_account_ids(account_ids if isinstance(account_ids, str) else None, scoped=False), "t.Accounts_Id")   # called from Python, the default is a Query
     query = """
     WITH RECURSIVE CategoryHierarchy AS (
         SELECT Categories_Id, Categories_Name::TEXT AS Full_Path,
@@ -364,7 +366,7 @@ def get_income_expense(
         JOIN Accounts a ON t.Accounts_Id = a.Accounts_Id
         WHERE t.Date BETWEEN %(start_date)s AND %(end_date)s
           AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
-          AND t.accounts_id_target IS NULL
+          AND t.accounts_id_target IS NULL{acct}
     )
     SELECT month,
            SUM(CASE WHEN cat_type = 'Income' THEN amount ELSE 0 END) AS income,
@@ -374,7 +376,7 @@ def get_income_expense(
     FROM tx_with_cat
     GROUP BY month
     ORDER BY month ASC
-    """
+    """.replace("{acct}", acct)
     with get_db() as conn:
         df = pd.read_sql(query, conn, params={"start_date": start_date, "end_date": end_date})
     return _df_to_list(df)
@@ -386,8 +388,10 @@ def get_top_categories(
     end_date: str = Query("2099-12-31"),
     cat_type: str = Query(pattern="^(Tax|Expense|Income|Interest)$"),
     top_n: int = Query(10),
+    account_ids: Optional[str] = Query(None),
 ):
-    """Top N income or expense categories for the period."""
+    """Top N income or expense categories for the period. account_ids (comma-separated, an Account Preset) limits it to those accounts."""
+    acct = _acct_clause(_parse_account_ids(account_ids if isinstance(account_ids, str) else None, scoped=False), "t.Accounts_Id")   # called from Python, the default is a Query
     query = """
     WITH RECURSIVE CategoryHierarchy AS (
         SELECT Categories_Id, Categories_Name::TEXT AS Full_Path,
@@ -408,11 +412,11 @@ def get_top_categories(
     WHERE t.Date BETWEEN %(start_date)s AND %(end_date)s
       AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
       AND t.accounts_id_target IS NULL
-      AND COALESCE(cat.Categories_Type,'Uncategorized') = %(cat_type)s
+      AND COALESCE(cat.Categories_Type,'Uncategorized') = %(cat_type)s{acct}
     GROUP BY 1
     ORDER BY total DESC
     LIMIT %(top_n)s
-    """
+    """.replace("{acct}", acct)
     with get_db() as conn:
         df = pd.read_sql(query, conn, params={
             "start_date": start_date,
@@ -1487,8 +1491,10 @@ def get_income_expense_detail(
 def get_dividends(
     start_date: str = Query("2024-01-01"),
     end_date: str = Query("2099-12-31"),
+    account_ids: Optional[str] = Query(None),
 ):
-    """Dividend income received (from Investments with action=Dividend/DivX)."""
+    """Dividend income received (from Investments with action=Dividend/DivX). account_ids (comma-separated, an Account Preset) limits it to those accounts."""
+    acct = _acct_clause(_parse_account_ids(account_ids if isinstance(account_ids, str) else None, scoped=False), "i.Accounts_Id")   # called from Python, the default is a Query
     query = """
     SELECT
         i.Date::text AS date,
@@ -1509,9 +1515,9 @@ def get_dividends(
     JOIN Currencies c2 ON a.Currencies_Id = c2.Currencies_Id
     WHERE i.Action IN ('Dividend','IntInc','Reinvest','MiscInc','RtrnCap')
       AND i.Total_Amount_AccCur > 0
-      AND i.Date BETWEEN %(start_date)s AND %(end_date)s
+      AND i.Date BETWEEN %(start_date)s AND %(end_date)s{acct}
     ORDER BY i.Date DESC
-    """
+    """.replace("{acct}", acct)
     with get_db() as conn:
         df = pd.read_sql(query, conn, params={"start_date": start_date, "end_date": end_date})
     return _df_to_list(df)
@@ -8572,3 +8578,119 @@ def export_report_xlsx(payload: dict):
     buf.seek(0)
     return StreamingResponse(buf, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                              headers={'Content-Disposition': 'attachment; filename="report.xlsx"'})
+
+
+# ── Year in Review (ai/annual_summary.py) ─────────────────────────────────────
+# The figures are worked out live (and kept for a few minutes); the AI's text is stored with the figures it was written
+# from, so the tab can say when late statements, dividends or prices have changed them since — and Re-run AI rewrites it.
+# account_ids (an Account Preset, comma-separated) limits everything to those accounts, with its own stored summary.
+import threading as _threading
+import time as _time
+
+_YR_CACHE: dict[tuple[int, str], tuple[float, dict]] = {}
+_YR_CACHE_SECONDS = 300
+
+
+def _yr_key(account_ids: Optional[str]) -> str:
+    from ai.annual_summary import accounts_key
+    try:
+        return accounts_key(_parse_account_ids(account_ids if isinstance(account_ids, str) else None, scoped=False))
+    except ValueError:
+        raise HTTPException(400, "account_ids must be comma-separated account numbers")
+
+
+# Shared with the scheduler (ai/annual_summary.py); imported when used — the ai package loads the AI agent on import.
+def _yr_state(year: int, key: str):
+    from ai.annual_summary import run_state
+    return run_state(year, key)
+
+
+def _yr_claim(year: int, key: str):
+    from ai.annual_summary import claim_run
+    return claim_run(year, key)
+
+
+def _yr_finish(year: int, error, key: str):
+    from ai.annual_summary import finish_run
+    finish_run(year, error, key)
+
+
+def _year_figures(year: int, key: str, preset_name: Optional[str], fresh: bool = False) -> dict:
+    from ai.annual_summary import compute_figures
+    hit = _YR_CACHE.get((year, key))
+    if hit and not fresh and _time.time() - hit[0] < _YR_CACHE_SECONDS:
+        return {**hit[1], "preset_name": (preset_name or None) if key else None}
+    fig = compute_figures(year, [int(x) for x in key.split(",")] if key else None, preset_name)
+    _YR_CACHE[(year, key)] = (_time.time(), fig)
+    return fig
+
+
+@router.get("/year-review")
+def get_year_review(year: Optional[int] = Query(None), fresh: bool = Query(False),
+                    account_ids: Optional[str] = Query(None), preset_name: Optional[str] = Query(None)):
+    """The year's figures, the AI's summary of it (if written) and which headline figures changed since it was —
+    for every account, or for those of an Account Preset (account_ids)."""
+    from ai.annual_summary import load, changed_since, years_with_summary
+    key = _yr_key(account_ids)
+    preset_name = preset_name if isinstance(preset_name, str) else None       # called from Python, the defaults are Query objects
+    fresh = fresh is True
+    today = _dt.date.today()
+    with get_db() as conn:
+        first = pd.read_sql("SELECT EXTRACT(YEAR FROM MIN(Date))::int AS y FROM Transactions", conn)["y"].iloc[0]
+    first_year = int(first) if first is not None and not pd.isna(first) else today.year
+    years = list(range(today.year, first_year - 1, -1))
+    if year is None:                          # December: the year now ending; otherwise the year just finished
+        year = today.year if today.month == 12 or today.year - 1 < first_year else today.year - 1
+    if year > today.year or year < first_year:
+        raise HTTPException(400, f"Choose a year from {first_year} to {today.year}")
+    s = load(year, key)
+    running, error = _yr_state(year, key)
+    try:
+        # A summary finished since this process last worked the figures out: work them out again, so "changed since" compares like with like
+        hit = _YR_CACHE.get((year, key))
+        stale_cache = s and hit and s["generated_at"] and _dt.datetime.fromisoformat(s["generated_at"]).timestamp() > hit[0]
+        fig = _year_figures(year, key, preset_name, fresh or bool(stale_cache))
+    except Exception as e:
+        logging.exception("Year in Review figures for %s failed", year)
+        raise HTTPException(500, f"The figures for {year} could not be worked out: {e}")
+    summary = None
+    if s:
+        summary = {"text": s["text"], "generated_at": s["generated_at"], "changed": changed_since(s["figures"], fig),
+                   "written_partial": bool((s["figures"] or {}).get("partial")),
+                   "written_to": (s["figures"] or {}).get("end"), "preset_name": s.get("preset_name")}
+    return {"year": year, "years": years, "with_summary": years_with_summary(key), "figures": fig, "summary": summary,
+            "running_since": running, "last_error": error}
+
+
+@router.post("/year-review/generate")
+def generate_year_review(data: dict):
+    """Write (or re-write) the year's AI summary in the background — the local model can take half an hour; the tab polls.
+    account_ids / preset_name: for the accounts of an Account Preset (its own summary) rather than every account."""
+    try:
+        year = int(data.get("year"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "year required")
+    if year > _dt.date.today().year:
+        raise HTTPException(400, f"{year} has not started yet")
+    ids = data.get("account_ids")
+    key = _yr_key(",".join(str(i) for i in ids) if isinstance(ids, list) else ids)
+    preset_name = (str(data.get("preset_name") or "").strip() or None) if key else None
+    started = _yr_claim(year, key)
+    if started is None:
+        running, _ = _yr_state(year, key)
+        return {"status": "running", "year": year, "running_since": running}
+
+    def _run():
+        from ai.annual_summary import run
+        err = None
+        try:
+            run(year, [int(x) for x in key.split(",")] if key else None, preset_name)
+        except Exception as e:
+            logging.exception("Year in Review AI for %s failed", year)
+            err = str(e) or type(e).__name__
+        finally:
+            _YR_CACHE.pop((year, key), None)
+            _yr_finish(year, err, key)
+
+    _threading.Thread(target=_run, daemon=True).start()
+    return {"status": "running", "year": year, "running_since": started}

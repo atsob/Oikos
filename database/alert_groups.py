@@ -9,7 +9,8 @@ Every alert from check_triggered_alerts() gets a `group` and a stable `key`:
   events     Upcoming Events      — bond maturities/coupons, dividend payments, loan payments
   corporate  Corporate Actions & Data — stock splits, split-amount mismatches
   portfolio  Portfolio            — allocation drift
-  system     System               — Postgres replication to a standby stopped or falling behind (database/replication.py)
+  system     System               — Postgres replication to a standby stopped or falling behind (database/replication.py);
+                                    in January, last year's Year in Review being ready (ai/annual_summary.py)
 
 Dismissal keeps each type's own mechanism where it has one (Signal_Notifications,
 Fundamentals_Notifications and Corporate_Action_Notifications acknowledge a change;
@@ -45,7 +46,7 @@ TYPE_GROUP = {
     "signal_change": "signals", "action_change": "action", "ma_cross": "signals", "trailing_stop": "signals", "zone_change": "signals",
     "bond_maturity": "events", "bond_coupon": "events", "dividend_payment": "events", "loan_payment": "events", "fund_call": "events",
     "stock_split": "corporate", "split_mismatch": "corporate",
-    "db_replication": "system",
+    "db_replication": "system", "year_review": "system",
 }
 
 # Types dismissed by key in Alert_Dismissals, and the source (check_triggered_alerts' own
@@ -55,7 +56,7 @@ KEYED_SOURCE = {
     "price_alert": "main", "fx_alert": "main", "allocation_drift": "main",
     "bond_maturity": "bond", "bond_coupon": "bond", "dividend_payment": "dividend",
     "loan_payment": "loan", "split_mismatch": "split_mismatch", "fund_call": "fund",
-    "db_replication": "replication",
+    "db_replication": "replication", "year_review": "year_review",
 }
 
 _DATE = re.compile(r"\((\d{1,2} \w{3} \d{4})\)")

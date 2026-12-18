@@ -12,7 +12,7 @@ import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   PageHeader, Card, CardHeader, CardTitle, CardBody, Button, Select, Spinner, ColHeader, useSortTable, AccountOptions, DateInput } from '@/components/ui'
-import { ArrowLeft, Upload, CheckCircle, XCircle, Trash2, Edit2, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react'
+import { ArrowLeft, Upload, CheckCircle, XCircle, Trash2, Edit2, RefreshCw, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react'
 import { fmtNum, todayLocal } from '@/lib/utils'
 import { getSettings } from '@/lib/settings'
 import {
@@ -214,6 +214,13 @@ function apiErrorMsg(err: unknown): string {
   const axiosErr = err as { response?: { data?: { detail?: string } }; message?: string }
   return axiosErr.response?.data?.detail || axiosErr.message || 'Unknown error'
 }
+
+function WarnBox({ msg }: { msg: string }) {
+  return <div className="bg-amber-50 text-amber-800 border border-amber-200 rounded-lg p-3 text-sm flex gap-2"><AlertTriangle size={16} className="shrink-0 mt-0.5" />{msg}</div>
+}
+
+// Enable Banking: a bank login that worked but shared no accounts — what to do about it
+const EB_NO_ACCOUNTS = "No accounts came through. With a restricted Enable Banking application (the usual personal set-up), the bank shares only the accounts linked to the application: in the Enable Banking Control Panel, open your application, use Link accounts for this bank, then Disconnect here and connect it again. Some accounts (savings accounts at some banks) are not shared through open banking at all."
 
 function SuccessBox({ msg }: { msg: string }) {
   return <div className="bg-green-50 text-green-700 rounded-lg p-3 text-sm flex gap-2"><CheckCircle size={16} className="shrink-0 mt-0.5" />{msg}</div>
@@ -1361,7 +1368,7 @@ function EnableBankingTab({ onImport }: { onImport?: (accountId: number) => void
       ? { state, code: params.get('code'), error: params.get('error_description') || params.get('error') || 'cancelled' }
       : null
   })
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(
+  const [msg, setMsg] = useState<{ ok: boolean; warn?: boolean; text: string } | null>(
     back && !back.code ? { ok: false, text: `The bank did not give access: ${back.error}.` } : null)
   const finishing = useRef(false)
 
@@ -1379,7 +1386,12 @@ function EnableBankingTab({ onImport }: { onImport?: (accountId: number) => void
     window.history.replaceState({}, '', url.toString())
     if (!back.code) return
     ebFinishAuth({ code: back.code, state: back.state })
-      .then(c => { setMsg({ ok: true, text: `${c.bank} connected: ${c.accounts.length} account(s). Link each one to an Oikos account below.` }); qc.invalidateQueries({ queryKey: ['eb-status'] }) })
+      .then(c => {
+        setMsg(c.accounts.length
+          ? { ok: true, text: `${c.bank} connected: ${c.accounts.length} account(s). Link each one to an Oikos account below.` }
+          : { ok: true, warn: true, text: `${c.bank} connected, but the bank shared no accounts. ${EB_NO_ACCOUNTS}` })
+        qc.invalidateQueries({ queryKey: ['eb-status'] })
+      })
       .catch(e => setMsg({ ok: false, text: apiErrorMsg(e) }))
   }, [])  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1418,7 +1430,7 @@ function EnableBankingTab({ onImport }: { onImport?: (accountId: number) => void
         to an Oikos account here, then use <strong>Import &amp; Reconcile → From the bank</strong> to bring its transactions in
         with the usual matching and payee rules.
       </InfoBox>
-      {msg && (msg.ok ? <SuccessBox msg={msg.text} /> : <ErrorBox msg={msg.text} />)}
+      {msg && (!msg.ok ? <ErrorBox msg={msg.text} /> : msg.warn ? <WarnBox msg={msg.text} /> : <SuccessBox msg={msg.text} />)}
 
       <Card>
         <CardHeader><CardTitle>1 — Your Enable Banking application</CardTitle></CardHeader>
@@ -1519,6 +1531,7 @@ function EnableBankingTab({ onImport }: { onImport?: (accountId: number) => void
               </div>
             </CardHeader>
             <CardBody>
+              {c.accounts.length === 0 ? <WarnBox msg={EB_NO_ACCOUNTS} /> : (
               <table data-cards className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
@@ -1553,6 +1566,7 @@ function EnableBankingTab({ onImport }: { onImport?: (accountId: number) => void
                   ))}
                 </tbody>
               </table>
+              )}
             </CardBody>
           </Card>
         )
