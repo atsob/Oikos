@@ -698,6 +698,21 @@ def _add_transaction_taxes(stmt, trade_records: list) -> None:
         r["transaction_tax_eur"] = round(tax, 8)
 
 
+def parse_cash_balances(stmt: ET.Element) -> dict:
+    """IB's own cash balance in the statement's base currency on its last day ({iso date: amount}), from the Cash Report
+    section when the Flex query has it. The cash of that currency only: other currencies' cash is not in it."""
+    out: dict = {}
+    base = _s(stmt, "currency") or "EUR"
+    to = _parse_ib_date(_s(stmt, "toDate"))
+    for c in stmt.iter("CashReportCurrency"):
+        if _s(c, "currency") != base or not _s(c, "endingCash"):
+            continue
+        day = _parse_ib_date(_s(c, "toDate")) or to
+        if day:
+            out[day.isoformat()] = round(_f(c, "endingCash"), 8)
+    return out
+
+
 def parse_flex_xml(xml_text: str) -> tuple[list, list, dict]:
     """Parse IB Flex XML into (inv_records, tx_records, meta).
 
@@ -737,6 +752,8 @@ def parse_flex_xml(xml_text: str) -> tuple[list, list, dict]:
             "diag_sections":   section_names,
             "diag_trade_els":  trade_el_count,
             "diag_cash_els":   cash_el_count,
+            # IB's cash balance for the reconcile panel's cash check (empty without a Cash Report in the query)
+            "cash_balances":   parse_cash_balances(stmt),
         }
 
     all_inv, all_tx = _route_security_fees(all_inv, all_tx)

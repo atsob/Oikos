@@ -399,6 +399,12 @@ def broker_reconcile(data: dict):
       oikos_link   an Oikos investment in the period that no broker record names, with a not-yet-imported broker
                    record of the same day, action and amount: Link gives it that record's reference
       oikos_only   an Oikos investment in the period that no broker record names, and none to link it to
+    IB: a trade typed in by hand is linked to the IB record of the same day, action and quantity (and ISIN, or price)
+    even when its amount differs; IB's commission and total are then offered as a correction ("fixes": the commission,
+    price, total and cash each Oikos row takes; a commission split over several rows is corrected row by row).
+    "reconcile" lists the cash entries not yet reconciled that match an IB record to the cent: trades' cash sides and,
+    from tx_records, deposits, fees and the like. The cash check takes IB's own cash balance for the date from
+    broker_cash ({date: amount}, the statement's Cash Report / Equity Summary) when there is one.
     """
     import re
     from datetime import date as _d
@@ -415,10 +421,21 @@ def broker_reconcile(data: dict):
         cur = conn.cursor()
         descs = [r["desc"] for r in recs]
         cur.execute("""SELECT i.Description, i.Investments_Id, i.Transactions_Id, t.Total_Amount, t.Accounts_Id,
-                              i.Booked_Cash_AccCur
+                              i.Booked_Cash_AccCur, i.Commission, t.Reconciled
                        FROM Investments i LEFT JOIN Transactions t ON t.Transactions_Id = i.Transactions_Id
                        WHERE i.Description = ANY(%s)""", (descs,))
-        in_db = {d: (iid, tid, amt, cacc, booked) for d, iid, tid, amt, cacc, booked in cur.fetchall()}
+        in_db, inv_comm, tx_rec = {}, {}, {}
+        for d, iid, tid, amt, cacc, booked, comm, rec in cur.fetchall():
+            in_db[d] = (iid, tid, amt, cacc, booked)
+            inv_comm[d] = float(comm or 0)
+            if tid:
+                tx_rec[tid] = bool(rec)
+        reconcile: dict = {}      # tx id -> what it is, for the cash entries that match the broker to the cent
+
+        def _fix(r, inv_id, tx_id):
+            """What an Oikos row takes from an IB record of the account's currency to match it."""
+            return {"inv_id": inv_id, "tx_id": tx_id, "commission": float(r.get("commission") or 0),
+                    "price": r.get("price"), "total": float(r["total_eur"]), "cash": _broker_cash(r)}
 
         # 1. amounts of what is already imported
         groups: dict = {}
@@ -435,23 +452,31 @@ def broker_reconcile(data: dict):
             if any(b is None for b in bc) or any(h[1] is None for h in have):
                 continue
             broker_amt, oikos_amt = round(sum(bc), 8), round(sum(float(h[2]) for h in have), 8)
-            if abs(broker_amt - oikos_amt) < 0.005:
-                continue
             r0 = grp[0]
+            if abs(broker_amt - oikos_amt) < 0.005:
+                for h in have:
+                    if not tx_rec.get(h[1]):
+                        reconcile[h[1]] = f"{str(r0.get('date'))[:10]} {r0.get('action')} {r0.get('symbol') or ''}"
+                continue
+            fixes = [_fix(r, in_db[r["desc"]][0], in_db[r["desc"]][1]) for r in grp] if broker == "ib" else None
+            o_comm, b_comm = sum(inv_comm[r["desc"]] for r in grp), sum(float(r.get("commission") or 0) for r in grp)
             rows.append({
                 "kind": "amount_diff", "desc": key, "date": str(r0.get("date"))[:10], "action": r0.get("action"),
                 "symbol": r0.get("symbol") or "", "name": r0.get("name") or "",
                 "oikos_amount": oikos_amt, "broker_amount": broker_amt,
                 "inv_id": have[0][0], "tx_id": have[0][1],
-                "can_update": len(grp) == 1,
-                "why": "" if len(grp) == 1 else "a commission split over several rows: edit them in Investments",
+                "can_update": len(grp) == 1 or bool(fixes), "fixes": fixes,
+                "why": (f"commission {o_comm:.2f} in Oikos, {b_comm:.4g} at IB" if broker == "ib" and abs(o_comm - b_comm) >= 0.005
+                        else "IB keeps fractions of a cent" if fixes and abs(broker_amt - oikos_amt) < 0.01
+                        else "" if len(grp) == 1 or fixes else "a commission split over several rows: edit them in Investments"),
             })
 
         # 2. Oikos investments in the period that no broker record names
         if d_from and d_to:
             cur.execute("""SELECT i.Investments_Id, i.Accounts_Id, i.Date::text, i.Action::text,
                                   COALESCE(i.Description, ''), i.Total_Amount_AccCur, i.Transactions_Id, t.Total_Amount,
-                                  COALESCE(s.Ticker, ''), COALESCE(s.Securities_Name, '')
+                                  COALESCE(s.Ticker, ''), COALESCE(s.Securities_Name, ''),
+                                  i.Quantity, i.Price_Per_Share, i.Commission, COALESCE(s.ISIN, ''), t.Reconciled
                            FROM Investments i
                            LEFT JOIN Transactions t ON t.Transactions_Id = i.Transactions_Id
                            LEFT JOIN Securities s ON s.Securities_Id = i.Securities_Id
@@ -460,28 +485,63 @@ def broker_reconcile(data: dict):
             known = set(descs)
             free = [r for r in recs if r["desc"] not in in_db]      # broker records not imported yet
             taken: set = set()
-            for iid, acc, dt, action, desc, tot, tid, cash, ticker, sname in cur.fetchall():
-                if desc in known:
-                    continue
-                amount = float(cash) if cash is not None else None
-                link = None
-                for r in free:
-                    if r["desc"] in taken or str(r.get("date"))[:10] != dt or r.get("action") != action:
+            oikos_rows = [r_ for r_ in cur.fetchall() if r_[4] not in known]
+
+            def _same_trade(r, qty, price, isin):
+                """An IB record for the same trade typed in by hand: same quantity, and the same ISIN (or, without one, price)."""
+                if qty is None or r.get("quantity") is None or abs(abs(float(qty)) - float(r["quantity"])) > 0.00005:
+                    return False
+                if isin and r.get("isin"):
+                    return isin.upper() == str(r["isin"]).upper()
+                return price is not None and r.get("price") is not None and abs(float(price) - float(r["price"])) <= 0.01 * max(float(r["price"]), 0.01)
+
+            # by amount first (any record), then by what was traded (IB) — so an exact match is never taken by a near one
+            links: dict = {}
+            for by in ("amount", "trade"):
+                if by == "trade" and broker != "ib":
+                    break
+                for iid, acc, dt, action, desc, tot, tid, cash, ticker, sname, qty, price, comm, isin, rec in oikos_rows:
+                    if iid in links:
                         continue
-                    bc = _broker_cash(r)
-                    same_amt = bc is not None and amount is not None and abs(bc - amount) < 0.006
-                    same_tot = r.get("total_eur") is not None and tot is not None and abs(abs(float(r["total_eur"])) - abs(float(tot))) < 0.006
-                    if same_amt or same_tot:
-                        link = r
-                        break
-                if link:
-                    taken.add(link["desc"])
+                    amount = float(cash) if cash is not None else None
+                    for r in free:
+                        if r["desc"] in taken or str(r.get("date"))[:10] != dt or r.get("action") != action:
+                            continue
+                        if by == "amount":
+                            bc = _broker_cash(r)
+                            same_amt = bc is not None and amount is not None and abs(bc - amount) < 0.006
+                            same_tot = r.get("total_eur") is not None and tot is not None and abs(abs(float(r["total_eur"])) - abs(float(tot))) < 0.006
+                            hit = same_amt or same_tot
+                        else:
+                            hit = _same_trade(r, qty, price, isin)
+                        if hit:
+                            links[iid] = (r, by)
+                            taken.add(r["desc"])
+                            break
+            for iid, acc, dt, action, desc, tot, tid, cash, ticker, sname, qty, price, comm, isin, rec in oikos_rows:
+                amount = float(cash) if cash is not None else None
+                link, by = links.get(iid, (None, None))
+                bc = _broker_cash(link) if link else None
+                differs = link is not None and bc is not None and amount is not None and abs(bc - amount) >= 0.005
+                fix = _fix(link, iid, tid) if differs and broker == "ib" and float(link.get("fx_rate") or 1) == 1 and tid else None
+                if link and not differs and tid and not rec:
+                    reconcile[tid] = f"{dt} {action} {ticker}"
+                why = ""
+                if fix:
+                    o_comm, b_comm = float(comm or 0), float(link.get("commission") or 0)
+                    parts = []
+                    if abs(o_comm - b_comm) >= 0.005:
+                        parts.append(f"commission {o_comm:.2f} in Oikos, {b_comm:.4g} at IB")
+                    if price is not None and link.get("price") is not None and abs(float(price) - float(link["price"])) >= 0.00005:
+                        parts.append(f"price {float(price):g} in Oikos, {float(link['price']):g} at IB")
+                    why = "; ".join(parts) or "the cash differs"
                 rows.append({
                     "kind": "oikos_link" if link else "oikos_only", "inv_id": iid, "tx_id": tid, "date": dt,
                     "action": action, "symbol": ticker, "name": sname, "description": desc,
-                    "oikos_amount": amount, "broker_amount": _broker_cash(link) if link else None,
+                    "oikos_amount": amount, "broker_amount": bc,
                     "link_desc": link["desc"] if link else None,
                     "link_name": (link.get("name") or link.get("symbol") or "") if link else None,
+                    "link_by": by, "fixes": [fix] if fix else None, "why": why,
                 })
 
         # 3. cash check
@@ -500,6 +560,35 @@ def broker_reconcile(data: dict):
                            WHERE Accounts_Id = %s AND Date <= %s AND NOT COALESCE(Is_Draft, FALSE)""", (cash_acc, on))
             cash = {"account_id": cash_acc, "account_name": name, "date": on,
                     "oikos": round(float(cur.fetchone()[0]), 8), "broker": None, "broker_source": None}
+            bcash = data.get("broker_cash") or {}
+            if broker == "ib":
+                if bcash.get(on) is not None:
+                    cash["broker"] = float(bcash[on]); cash["broker_source"] = "Interactive Brokers statement"
+                elif not bcash:
+                    cash["hint"] = "ib_cash_report"
+            # the broker's cash records already in Oikos (deposits, fees, interest...) that match to the cent
+            txr = [r for r in (data.get("tx_records") or []) if r.get("amount") is not None and r.get("date")
+                   and (not d_from or str(r["date"])[:10] >= d_from) and (not d_to or str(r["date"])[:10] <= d_to)]
+            if txr:
+                cur.execute("""SELECT c.Currencies_ShortName FROM Accounts a JOIN Currencies c USING (Currencies_Id)
+                               WHERE a.Accounts_Id = %s""", (cash_acc,))
+                acc_cur = (cur.fetchone() or [None])[0]
+                used: set = set(reconcile)
+                for r in txr:
+                    if r.get("currency") and acc_cur and r["currency"] != acc_cur:
+                        continue
+                    cur.execute("""SELECT Transactions_Id, COALESCE(Reconciled, FALSE) FROM Transactions
+                                   WHERE Accounts_Id = %s AND Date = %s AND ABS(Total_Amount - %s) < 0.005
+                                     AND NOT COALESCE(Is_Draft, FALSE)
+                                   ORDER BY (Description = %s) DESC, Transactions_Id""",
+                                (cash_acc, str(r["date"])[:10], float(r["amount"]), r.get("desc")))
+                    for t_id, t_rec in cur.fetchall():
+                        if t_id in used:
+                            continue
+                        used.add(t_id)
+                        if not t_rec:
+                            reconcile[t_id] = f"{str(r['date'])[:10]} {r.get('description') or r.get('desc')}"
+                        break
             # Saxo gives its cash balance live; it is today's, so it is compared only when the period ends today
             if broker == "saxo" and on >= str(_d.today()):
                 try:
@@ -512,7 +601,8 @@ def broker_reconcile(data: dict):
                 except Exception:
                     pass
     rows.sort(key=lambda x: x["date"])
-    return {"rows": rows, "cash": cash, "date_from": d_from, "date_to": d_to}
+    return {"rows": rows, "cash": cash, "date_from": d_from, "date_to": d_to,
+            "reconcile": [{"tx_id": k, "label": v} for k, v in reconcile.items()]}
 
 
 @router.post("/broker-reconcile-apply")
@@ -521,11 +611,50 @@ def broker_reconcile_apply(data: dict):
 
     data = {items: [{action: 'Update', inv_id, tx_id, broker_amount}    the cash leg takes the broker's amount, kept
                                                                          as the booked amount so later edits keep it
-                   | {action: 'Link', inv_id, link_desc}]}              the investment takes the broker's reference
+                   | {action: 'Update', fixes: [...]}                    IB: each trade takes IB's commission, price and
+                                                                         total, and its cash side IB's cash
+                   | {action: 'Link', inv_id, link_desc}                 the investment takes the broker's reference
+                   | {action: 'Link & correct', inv_id, link_desc, fixes}],   both
+            reconcile_tx_ids: [int],     cash entries that match the broker to the cent: marked cleared and reconciled
+            reconcile_fixed: bool}       the cash sides corrected here too
     """
     from database.margin import refuse_if_managed
     items = data.get("items") or []
-    done = {"updated": 0, "linked": 0}
+    done = {"updated": 0, "linked": 0, "reconciled": 0}
+    fixed_tx: list = []
+
+    def _cash_to(cur, tid, amt):
+        """A trade's cash side takes the broker's amount; the splits follow (the difference goes to the largest)."""
+        refuse_if_managed(cur, [tid], {"total_amount"})
+        cur.execute("SELECT Accounts_Id, Transfers_Id FROM Transactions WHERE Transactions_Id = %s", (tid,))
+        acc, tr = cur.fetchone()
+        if tr:
+            raise ValueError("its cash side is a transfer: edit it in the Cash Register")
+        cur.execute("UPDATE Transactions SET Total_Amount = %s WHERE Transactions_Id = %s", (amt, tid))
+        cur.execute("""SELECT Splits_Id, Amount FROM Splits WHERE Transactions_Id = %s
+                       ORDER BY ABS(Amount) DESC""", (tid,))
+        sp = cur.fetchall()
+        if sp:
+            diff = amt - sum(float(a) for _, a in sp)
+            cur.execute("UPDATE Splits SET Amount = Amount + %s WHERE Splits_Id = %s", (diff, sp[0][0]))
+        return acc
+
+    def _correct(cur, fixes):
+        """IB's own figures for trades of the account's currency: commission, price, total, and the cash it booked."""
+        accs = set()
+        for f in fixes:
+            cash = round(float(f["cash"]), 8)
+            cur.execute("""UPDATE Investments SET Commission = %s, Price_Per_Share = COALESCE(%s, Price_Per_Share),
+                                  Total_Amount_AccCur = %s,
+                                  Total_Amount_SecCur = CASE WHEN COALESCE(FX_Rate, 1) = 1 THEN %s ELSE Total_Amount_SecCur END,
+                                  Booked_Cash_AccCur = %s
+                           WHERE Investments_Id = %s""",
+                        (round(float(f["commission"]), 8), f.get("price"), round(float(f["total"]), 8),
+                         round(float(f["total"]), 8), cash, int(f["inv_id"])))
+            if f.get("tx_id"):
+                accs.add(_cash_to(cur, int(f["tx_id"]), cash))
+                fixed_tx.append(int(f["tx_id"]))
+        return accs
     errors: list = []
     conn = get_connection()
     try:
@@ -534,35 +663,37 @@ def broker_reconcile_apply(data: dict):
         for it in items:
             cur.execute("SAVEPOINT br")
             try:
-                if it.get("action") == "Update":
+                if it.get("action") == "Update" and it.get("fixes"):
+                    touched |= _correct(cur, it["fixes"])
+                    done["updated"] += 1
+                elif it.get("action") == "Update":
                     tid, amt = int(it["tx_id"]), round(float(it["broker_amount"]), 8)
-                    refuse_if_managed(cur, [tid], {"total_amount"})
-                    cur.execute("SELECT Accounts_Id, Transfers_Id FROM Transactions WHERE Transactions_Id = %s", (tid,))
-                    acc, tr = cur.fetchone()
-                    if tr:
-                        raise ValueError("its cash side is a transfer: edit it in the Cash Register")
-                    cur.execute("UPDATE Transactions SET Total_Amount = %s WHERE Transactions_Id = %s", (amt, tid))
-                    cur.execute("""SELECT Splits_Id, Amount FROM Splits WHERE Transactions_Id = %s
-                                   ORDER BY ABS(Amount) DESC""", (tid,))
-                    sp = cur.fetchall()
-                    if sp:   # the difference goes to the largest split, so the splits still add up
-                        diff = amt - sum(float(a) for _, a in sp)
-                        cur.execute("UPDATE Splits SET Amount = Amount + %s WHERE Splits_Id = %s", (diff, sp[0][0]))
+                    touched.add(_cash_to(cur, tid, amt))
                     cur.execute("UPDATE Investments SET Booked_Cash_AccCur = %s WHERE Investments_Id = %s",
                                 (amt, int(it["inv_id"])))
-                    touched.add(acc)
+                    fixed_tx.append(tid)
                     done["updated"] += 1
-                elif it.get("action") == "Link":
+                elif it.get("action") in ("Link", "Link & correct"):
                     cur.execute("SELECT 1 FROM Investments WHERE Description = %s", (it["link_desc"],))
                     if cur.fetchone():
                         raise ValueError("another investment already has that reference")
                     cur.execute("UPDATE Investments SET Description = %s WHERE Investments_Id = %s",
                                 (it["link_desc"], int(it["inv_id"])))
                     done["linked"] += 1
+                    if it["action"] == "Link & correct" and it.get("fixes"):
+                        touched |= _correct(cur, it["fixes"])
+                        done["updated"] += 1
                 cur.execute("RELEASE SAVEPOINT br")
             except Exception as e:
                 cur.execute("ROLLBACK TO SAVEPOINT br")
                 errors.append(f"{it.get('date', '')} {it.get('label', '')}: {getattr(e, 'detail', None) or e}")
+        rec_ids = {int(i) for i in (data.get("reconcile_tx_ids") or [])}
+        if data.get("reconcile_fixed"):
+            rec_ids |= set(fixed_tx)
+        if rec_ids:
+            cur.execute("""UPDATE Transactions SET Cleared = TRUE, Reconciled = TRUE
+                           WHERE Transactions_Id = ANY(%s) AND NOT COALESCE(Reconciled, FALSE)""", (list(rec_ids),))
+            done["reconciled"] = cur.rowcount
         crud.refresh_account_balance(cur, *touched)
         conn.commit()
     except Exception as e:
@@ -570,6 +701,9 @@ def broker_reconcile_apply(data: dict):
         raise HTTPException(500, str(e))
     finally:
         conn.close()
+    if done["updated"]:
+        from database.crud import update_holdings      # the cost of what was corrected
+        update_holdings()
     return {**done, "errors": errors}
 
 # ── Apply Import ──────────────────────────────────────────────────────────────
@@ -912,7 +1046,7 @@ def ib_flex_parse(data: dict):
         return {
             "inv_records": _annotate(inv_records, existing_inv, fuzzy_inv),
             "tx_records": _annotate(tx_records, existing_tx, fuzzy_tx),
-            "meta": {k: str(v) if not isinstance(v, (str, int, float, bool, type(None))) else v
+            "meta": {k: str(v) if not isinstance(v, (str, int, float, bool, type(None), dict)) else v
                      for k, v in (meta or {}).items()},
             "sec_matches": {
                 k: {"sec_id": v[0], "match_type": v[1]}

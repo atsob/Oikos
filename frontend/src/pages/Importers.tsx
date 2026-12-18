@@ -1912,8 +1912,10 @@ const BR_KIND: Record<string, [string, string]> = {
 /** Under a Saxo or IB preview: the records already imported whose cash in Oikos is not what the broker booked, the
  *  investments in Oikos that no broker record names (linked to the broker's record of the same day and amount where
  *  there is one), and the cash account against the broker's cash balance. */
-function BrokerReconcilePanel({ broker, records, invAccountIds, cashAccountId, dateFrom, dateTo, onApplied }: {
+function BrokerReconcilePanel({ broker, records, txRecords, brokerCash: ibCash, invAccountIds, cashAccountId, dateFrom, dateTo, onApplied }: {
   broker: 'saxo' | 'ib'; records: Record<string, unknown>[]; invAccountIds: number[]; cashAccountId?: number | null
+  /** IB: the cash records (deposits, fees…), checked so the matching ones can be reconciled; IB's cash balance by date */
+  txRecords?: Record<string, unknown>[]; brokerCash?: Record<string, number> | null
   dateFrom?: string | null; dateTo?: string | null; onApplied?: () => void
 }) {
   const qc = useQueryClient()
@@ -1922,22 +1924,27 @@ function BrokerReconcilePanel({ broker, records, invAccountIds, cashAccountId, d
   const q = useQuery({
     queryKey: ['broker-reconcile', broker, invAccountIds, cashAccountId, dateFrom, dateTo, records.length,
       records.filter(r => r.status === 'exists').length],
-    queryFn: () => brokerReconcile({ broker, records, inv_account_ids: invAccountIds, cash_account_id: cashAccountId ?? null,
+    queryFn: () => brokerReconcile({ broker, records, tx_records: txRecords ?? [], broker_cash: ibCash ?? {},
+      inv_account_ids: invAccountIds, cash_account_id: cashAccountId ?? null,
       date_from: dateFrom || null, date_to: dateTo || null }),
     enabled, staleTime: 0,
   })
   const [actions, setActions] = useState<Record<string, string>>({})
   const [filter, setFilter] = useState<string | null>(null)
   const [typedCash, setTypedCash] = useState('')
+  const [reconcileOn, setReconcileOn] = useState(true)
   const rows = (q.data?.rows ?? []) as Record<string, unknown>[]
+  const toReconcile = (q.data?.reconcile ?? []) as { tx_id: number; label: string }[]
   const keyOf = (r: Record<string, unknown>) => `${r.kind}|${r.inv_id}|${r.desc ?? ''}`
   const defaultAction = (r: Record<string, unknown>) =>
-    r.kind === 'amount_diff' ? (r.can_update ? 'Update' : 'Keep') : r.kind === 'oikos_link' ? 'Link' : 'Keep'
+    r.kind === 'amount_diff' ? (r.can_update ? 'Update' : 'Keep') : r.kind === 'oikos_link' ? (r.fixes ? 'Link & correct' : 'Link') : 'Keep'
+  const corrects = (a: string) => a === 'Update' || a === 'Link & correct'
   const actionOf = (r: Record<string, unknown>) => actions[keyOf(r)] ?? defaultAction(r)
   const applyMut = useMutation({
     mutationFn: () => brokerReconcileApply({ items: rows.filter(r => actionOf(r) !== 'Keep').map(r => ({
       action: actionOf(r), inv_id: r.inv_id, tx_id: r.tx_id, broker_amount: r.broker_amount, link_desc: r.link_desc,
-      date: r.date, label: r.symbol || r.description || r.desc })) }),
+      fixes: r.fixes ?? null, date: r.date, label: r.symbol || r.description || r.desc })),
+      reconcile_tx_ids: reconcileOn ? toReconcile.map(t => t.tx_id) : [], reconcile_fixed: reconcileOn }),
     onSuccess: () => {
       setActions({})
       qc.invalidateQueries({ queryKey: ['broker-reconcile'] })
@@ -1950,13 +1957,14 @@ function BrokerReconcilePanel({ broker, records, invAccountIds, cashAccountId, d
   const typed = typedCash.trim() !== '' && !isNaN(Number(typedCash.replace(',', '.'))) ? Number(typedCash.replace(',', '.')) : null
   const brokerCash = cash?.broker != null ? Number(cash.broker) : typed
   // Oikos's cash after Apply: the updates change it by the difference
-  const delta = rows.reduce((t, r) => t + (actionOf(r) === 'Update' && r.kind === 'amount_diff'
+  const delta = rows.reduce((t, r) => t + (corrects(actionOf(r)) && r.broker_amount != null && r.oikos_amount != null
     && String(r.date) <= String(cash?.date ?? '9999') ? Number(r.broker_amount) - Number(r.oikos_amount) : 0), 0)
   const oikosAfter = cash ? Math.round((Number(cash.oikos) + delta) * 100) / 100 : null
   const cashDiff = brokerCash != null && oikosAfter != null ? Math.round((brokerCash - oikosAfter) * 100) / 100 : null
   const counts = Object.keys(BR_KIND).map(k => [k, rows.filter(r => r.kind === k).length] as const).filter(([, n]) => n > 0)
   const shown = filter ? rows.filter(r => r.kind === filter) : rows
-  const nChanges = rows.filter(r => actionOf(r) !== 'Keep').length
+  const nFixed = rows.filter(r => corrects(actionOf(r))).length
+  const nChanges = rows.filter(r => actionOf(r) !== 'Keep').length + (reconcileOn ? toReconcile.length : 0)
   return (
     <Card>
       <CardHeader>
@@ -1980,7 +1988,7 @@ function BrokerReconcilePanel({ broker, records, invAccountIds, cashAccountId, d
       <CardBody className="space-y-3">
         {q.isLoading && <div className="text-sm text-slate-500 flex items-center gap-2"><Spinner size={14} /> Checking…</div>}
         {q.isError && <ErrorBox msg={apiErrorMsg(q.error)} />}
-        {q.data && rows.length === 0 && (
+        {q.data && rows.length === 0 && toReconcile.length === 0 && (
           <SuccessBox msg={`Every record already in Oikos has the cash ${brokerName} booked, and every investment in the period is a ${brokerName} record.`} />
         )}
         {shown.length > 0 && (
@@ -1999,7 +2007,7 @@ function BrokerReconcilePanel({ broker, records, invAccountIds, cashAccountId, d
               <tbody>
                 {shown.map(r => {
                   const opts = r.kind === 'amount_diff' ? (r.can_update ? ['Update', 'Keep'] : ['Keep'])
-                    : r.kind === 'oikos_link' ? ['Link', 'Keep'] : ['Keep']
+                    : r.kind === 'oikos_link' ? (r.fixes ? ['Link & correct', 'Link', 'Keep'] : ['Link', 'Keep']) : ['Keep']
                   const diff = r.oikos_amount != null && r.broker_amount != null && Math.abs(Number(r.oikos_amount) - Number(r.broker_amount)) >= 0.005
                   return (
                     <tr key={keyOf(r)} className="border-b border-slate-100 hover:bg-slate-50">
@@ -2007,7 +2015,7 @@ function BrokerReconcilePanel({ broker, records, invAccountIds, cashAccountId, d
                       <td className="py-1 px-2 max-w-[320px]">
                         <div className="truncate">{String(r.action)} · {String(r.symbol || r.name || '')}</div>
                         {r.kind !== 'amount_diff' && <div className="text-[11px] text-slate-500 truncate" title={String(r.description)}>In Oikos as {String(r.description || '(no reference)')}</div>}
-                        {r.kind === 'oikos_link' && <div className="text-[11px] text-sky-700 truncate" title={String(r.link_desc)}>{brokerName} record {String(r.link_desc)} (shown above as a likely duplicate)</div>}
+                        {r.kind === 'oikos_link' && <div className="text-[11px] text-sky-700 truncate" title={String(r.link_desc)}>{brokerName} record {String(r.link_desc)} (shown above as a likely duplicate){r.link_by === 'trade' ? ' — the same trade: day, quantity and security' : ''}</div>}
                         {!!r.why && <div className="text-[11px] text-slate-500">{String(r.why)}</div>}
                       </td>
                       <td className={`py-1 px-2 text-right font-mono ${diff ? 'text-amber-700 font-semibold' : ''}`}>{r.oikos_amount != null ? fmtNum(Number(r.oikos_amount), Math.abs(Number(r.oikos_amount) * 100 % 1) > 1e-6 ? 6 : 2) : '—'}</td>
@@ -2016,7 +2024,9 @@ function BrokerReconcilePanel({ broker, records, invAccountIds, cashAccountId, d
                       <td className="py-1 px-2">
                         <select value={actionOf(r)} onChange={e => setActions(prev => ({ ...prev, [keyOf(r)]: e.target.value }))}
                           className="text-xs border border-slate-200 rounded px-1 py-0.5"
-                          title={actionOf(r) === 'Update' ? `Give the cash side ${brokerName}'s amount, kept as the booked amount so later edits keep it`
+                          title={actionOf(r) === 'Update' ? (r.fixes ? `Give the trade ${brokerName}'s commission and total, and its cash side ${brokerName}'s cash`
+                              : `Give the cash side ${brokerName}'s amount, kept as the booked amount so later edits keep it`)
+                            : actionOf(r) === 'Link & correct' ? `Give this investment the ${brokerName} record's reference, and the trade ${brokerName}'s commission and total`
                             : actionOf(r) === 'Link' ? `Give this investment the ${brokerName} record's reference, so that record counts as imported` : undefined}>
                           {opts.map(o => <option key={o}>{o}</option>)}
                         </select>
@@ -2042,16 +2052,32 @@ function BrokerReconcilePanel({ broker, records, invAccountIds, cashAccountId, d
               ? <span className="text-green-700 font-semibold">✅ matches to the cent</span>
               : <span className="text-amber-700 font-semibold">difference <span className="font-mono">{fmt2(cashDiff)}</span></span>)}
             {cash.broker == null && broker === 'saxo' && <span className="text-xs text-slate-500">(Saxo's live balance is today's: it is fetched when the period ends today)</span>}
+            {cash.hint === 'ib_cash_report' && <span className="text-xs text-slate-500">(to have IB's cash filled in, tick <b>Cash Report</b> in your Flex query's sections at IB)</span>}
           </div>
         )}
-        {rows.length > 0 && (
+        {(toReconcile.length > 0 || nFixed > 0) && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5" checked={reconcileOn} onChange={e => setReconcileOn(e.target.checked)} />
+            <span>
+              Mark the cash entries that match {brokerName} to the cent as cleared and reconciled
+              {' '}<span className="text-slate-500">({toReconcile.length} already match{nFixed > 0 ? `, ${nFixed} corrected above` : ''})</span>
+              {toReconcile.length > 0 && (
+                <details className="text-xs text-slate-500 mt-0.5">
+                  <summary className="cursor-pointer">Show them</summary>
+                  <ul className="list-disc list-inside">{toReconcile.map(t => <li key={t.tx_id}>{t.label}</li>)}</ul>
+                </details>
+              )}
+            </span>
+          </label>
+        )}
+        {(rows.length > 0 || toReconcile.length > 0) && (
           <div className="flex items-center gap-3">
             <Button onClick={() => applyMut.mutate()} disabled={applyMut.isPending || nChanges === 0}>
               {applyMut.isPending ? <><Spinner size={14} /> Applying…</> : <>✅ Apply ({nChanges})</>}
             </Button>
             {applyMut.isSuccess && (
               <span className="text-sm text-green-700">
-                {applyMut.data.updated ? `${applyMut.data.updated} updated. ` : ''}{applyMut.data.linked ? `${applyMut.data.linked} linked. ` : ''}
+                {applyMut.data.updated ? `${applyMut.data.updated} updated. ` : ''}{applyMut.data.linked ? `${applyMut.data.linked} linked. ` : ''}{applyMut.data.reconciled ? `${applyMut.data.reconciled} reconciled. ` : ''}
                 {(applyMut.data.errors as string[])?.length ? <span className="text-amber-700">Not done: {(applyMut.data.errors as string[]).join('; ')}</span> : null}
               </span>
             )}
@@ -2463,6 +2489,8 @@ function IBFlexTab() {
 
           {accountId && (
             <BrokerReconcilePanel broker="ib" records={(parseResult.inv_records ?? []) as Record<string, unknown>[]}
+              txRecords={(parseResult.tx_records ?? []) as Record<string, unknown>[]}
+              brokerCash={((parseResult.meta as Record<string, unknown> | undefined)?.cash_balances ?? null) as Record<string, number> | null}
               invAccountIds={[accountId]} cashAccountId={cashAccountId} dateFrom={filterFrom || null} dateTo={filterTo || null}
               onApplied={async () => {
                 const src = xml || rawXml

@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-18
+
+### Improved
+- **Interactive Brokers import: correct and reconcile against IB.** A trade typed in by hand is now recognised as IB's record of the same trade (same day, action, quantity and security) even when its commission or amount is wrong, and the review says what differs, such as "commission 0.00 in Oikos, 1.25 at IB". **Link & correct** gives it IB's reference, commission, price and total, and its cash side IB's cash, so IB's record isn't imported a second time. **Update** of an imported trade now corrects the commission and total too, not just the cash, including a commission split over two fills. A tick box marks the cash entries that match IB to the cent (trades, deposits, fees, interest) as cleared and reconciled when you click Apply. The cash check fills in IB's own cash balance when the Flex query includes the Cash Report section.
+
 ## 2026-12-17
 
 ### Fixed
