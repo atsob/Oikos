@@ -402,6 +402,8 @@ def broker_reconcile(data: dict):
     IB: a trade typed in by hand is linked to the IB record of the same day, action and quantity (and ISIN, or price)
     even when its amount differs; IB's commission and total are then offered as a correction ("fixes": the commission,
     price, total and cash each Oikos row takes; a commission split over several rows is corrected row by row).
+    amount_diff rows carry "descs", the preview records they cover; "tx_matches" maps each broker cash record found in
+    Oikos to its entry ({desc: {tx_id, reconciled}}), so the preview can show one line per record.
     "reconcile" lists the cash entries not yet reconciled that match an IB record to the cent: trades' cash sides and,
     from tx_records, deposits, fees and the like. The cash check takes IB's own cash balance for the date from
     broker_cash ({date: amount}, the statement's Cash Report / Equity Summary) when there is one.
@@ -431,6 +433,7 @@ def broker_reconcile(data: dict):
             if tid:
                 tx_rec[tid] = bool(rec)
         reconcile: dict = {}      # tx id -> what it is, for the cash entries that match the broker to the cent
+        tx_matches: dict = {}     # broker cash record desc -> the Oikos cash entry it matches to the cent
 
         def _fix(r, inv_id, tx_id):
             """What an Oikos row takes from an IB record of the account's currency to match it."""
@@ -461,7 +464,7 @@ def broker_reconcile(data: dict):
             fixes = [_fix(r, in_db[r["desc"]][0], in_db[r["desc"]][1]) for r in grp] if broker == "ib" else None
             o_comm, b_comm = sum(inv_comm[r["desc"]] for r in grp), sum(float(r.get("commission") or 0) for r in grp)
             rows.append({
-                "kind": "amount_diff", "desc": key, "date": str(r0.get("date"))[:10], "action": r0.get("action"),
+                "kind": "amount_diff", "desc": key, "descs": [r["desc"] for r in grp], "date": str(r0.get("date"))[:10], "action": r0.get("action"),
                 "symbol": r0.get("symbol") or "", "name": r0.get("name") or "",
                 "oikos_amount": oikos_amt, "broker_amount": broker_amt,
                 "inv_id": have[0][0], "tx_id": have[0][1],
@@ -575,6 +578,8 @@ def broker_reconcile(data: dict):
                 acc_cur = (cur.fetchone() or [None])[0]
                 used: set = set(reconcile)
                 for r in txr:
+                    if not r.get("desc"):
+                        continue
                     if r.get("currency") and acc_cur and r["currency"] != acc_cur:
                         continue
                     cur.execute("""SELECT Transactions_Id, COALESCE(Reconciled, FALSE) FROM Transactions
@@ -586,6 +591,7 @@ def broker_reconcile(data: dict):
                         if t_id in used:
                             continue
                         used.add(t_id)
+                        tx_matches[r["desc"]] = {"tx_id": t_id, "reconciled": bool(t_rec)}
                         if not t_rec:
                             reconcile[t_id] = f"{str(r['date'])[:10]} {r.get('description') or r.get('desc')}"
                         break
@@ -601,7 +607,7 @@ def broker_reconcile(data: dict):
                 except Exception:
                     pass
     rows.sort(key=lambda x: x["date"])
-    return {"rows": rows, "cash": cash, "date_from": d_from, "date_to": d_to,
+    return {"rows": rows, "cash": cash, "date_from": d_from, "date_to": d_to, "tx_matches": tx_matches,
             "reconcile": [{"tx_id": k, "label": v} for k, v in reconcile.items()]}
 
 

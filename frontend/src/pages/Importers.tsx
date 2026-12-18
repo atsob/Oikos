@@ -1905,41 +1905,59 @@ function SecurityMappingPanel({
 
 const BR_KIND: Record<string, [string, string]> = {
   amount_diff: ['≈ Amount differs', 'bg-yellow-100 text-yellow-700'],
-  oikos_link: ['🔗 Same as a broker record', 'bg-sky-100 text-sky-700'],
+  oikos_link: ['🔗 Already in Oikos', 'bg-sky-100 text-sky-700'],
   oikos_only: ['📒 Only in Oikos', 'bg-orange-100 text-orange-700'],
 }
 
-/** Under a Saxo or IB preview: the records already imported whose cash in Oikos is not what the broker booked, the
- *  investments in Oikos that no broker record names (linked to the broker's record of the same day and amount where
- *  there is one), and the cash account against the broker's cash balance. */
-function BrokerReconcilePanel({ broker, records, txRecords, brokerCash: ibCash, invAccountIds, cashAccountId, dateFrom, dateTo, onApplied }: {
-  broker: 'saxo' | 'ib'; records: Record<string, unknown>[]; invAccountIds: number[]; cashAccountId?: number | null
+type Rec = Record<string, unknown>
+
+/** The broker review: a Saxo or IB preview checked against Oikos — the records already imported whose cash in Oikos is
+ *  not what the broker booked, the investments in Oikos that no broker record names (linked to the broker's record of
+ *  the same trade where there is one), the broker's cash records found in Oikos, and the cash account against the
+ *  broker's cash balance. The preview shows each finding on the record's own line (ReviewCell); BrokerReconcilePanel
+ *  shows the rest. */
+function useBrokerReview({ broker, records, txRecords, brokerCash: ibCash, invAccountIds, cashAccountId, dateFrom, dateTo }: {
+  broker: 'saxo' | 'ib'; records: Rec[]; invAccountIds: number[]; cashAccountId?: number | null
   /** IB: the cash records (deposits, fees…), checked so the matching ones can be reconciled; IB's cash balance by date */
-  txRecords?: Record<string, unknown>[]; brokerCash?: Record<string, number> | null
-  dateFrom?: string | null; dateTo?: string | null; onApplied?: () => void
+  txRecords?: Rec[]; brokerCash?: Record<string, number> | null
+  dateFrom?: string | null; dateTo?: string | null
 }) {
   const qc = useQueryClient()
   const brokerName = broker === 'saxo' ? 'Saxo' : 'Interactive Brokers'
   const enabled = records.length > 0 && invAccountIds.length > 0
   const q = useQuery({
     queryKey: ['broker-reconcile', broker, invAccountIds, cashAccountId, dateFrom, dateTo, records.length,
-      records.filter(r => r.status === 'exists').length],
+      records.filter(r => r.status === 'exists').length, (txRecords ?? []).length],
     queryFn: () => brokerReconcile({ broker, records, tx_records: txRecords ?? [], broker_cash: ibCash ?? {},
       inv_account_ids: invAccountIds, cash_account_id: cashAccountId ?? null,
       date_from: dateFrom || null, date_to: dateTo || null }),
     enabled, staleTime: 0,
   })
   const [actions, setActions] = useState<Record<string, string>>({})
-  const [filter, setFilter] = useState<string | null>(null)
   const [typedCash, setTypedCash] = useState('')
   const [reconcileOn, setReconcileOn] = useState(true)
-  const rows = (q.data?.rows ?? []) as Record<string, unknown>[]
-  const toReconcile = (q.data?.reconcile ?? []) as { tx_id: number; label: string }[]
-  const keyOf = (r: Record<string, unknown>) => `${r.kind}|${r.inv_id}|${r.desc ?? ''}`
-  const defaultAction = (r: Record<string, unknown>) =>
+  const rows = (enabled ? q.data?.rows ?? [] : []) as Rec[]
+  const toReconcile = (enabled ? q.data?.reconcile ?? [] : []) as { tx_id: number; label: string }[]
+  const txMatches = (enabled ? q.data?.tx_matches ?? {} : {}) as Record<string, { tx_id: number; reconciled: boolean }>
+  const keyOf = (r: Rec) => `${r.kind}|${r.inv_id}|${r.desc ?? ''}`
+  const defaultAction = (r: Rec) =>
     r.kind === 'amount_diff' ? (r.can_update ? 'Update' : 'Keep') : r.kind === 'oikos_link' ? (r.fixes ? 'Link & correct' : 'Link') : 'Keep'
+  const optionsOf = (r: Rec) => r.kind === 'amount_diff' ? (r.can_update ? ['Update', 'Keep'] : ['Keep'])
+    : r.kind === 'oikos_link' ? (r.fixes ? ['Link & correct', 'Link', 'Keep'] : ['Link', 'Keep']) : ['Keep']
   const corrects = (a: string) => a === 'Update' || a === 'Link & correct'
-  const actionOf = (r: Record<string, unknown>) => actions[keyOf(r)] ?? defaultAction(r)
+  const actionOf = (r: Rec) => actions[keyOf(r)] ?? defaultAction(r)
+  const setAction = (r: Rec, a: string) => setActions(prev => ({ ...prev, [keyOf(r)]: a }))
+  const titleOf = (a: string, r: Rec) => a === 'Update' ? (r.fixes ? `Give the trade ${brokerName}'s commission and total, and its cash side ${brokerName}'s cash`
+      : `Give the cash side ${brokerName}'s amount, kept as the booked amount so later edits keep it`)
+    : a === 'Link & correct' ? `Give this investment the ${brokerName} record's reference, and the trade ${brokerName}'s commission and total`
+    : a === 'Link' ? `Give this investment the ${brokerName} record's reference, so the record counts as imported`
+    : 'Leave it as it is'
+  // the preview record each finding belongs to: a linked record, or the records of an amount that differs
+  const byRecord = new Map<string, Rec>()
+  for (const r of rows) {
+    if (r.kind === 'oikos_link' && r.link_desc) byRecord.set(String(r.link_desc), r)
+    if (r.kind === 'amount_diff') for (const d of ((r.descs as string[] | undefined) ?? [String(r.desc)])) byRecord.set(d, r)
+  }
   const applyMut = useMutation({
     mutationFn: () => brokerReconcileApply({ items: rows.filter(r => actionOf(r) !== 'Keep').map(r => ({
       action: actionOf(r), inv_id: r.inv_id, tx_id: r.tx_id, broker_amount: r.broker_amount, link_desc: r.link_desc,
@@ -1949,32 +1967,107 @@ function BrokerReconcilePanel({ broker, records, txRecords, brokerCash: ibCash, 
       setActions({})
       qc.invalidateQueries({ queryKey: ['broker-reconcile'] })
       qc.invalidateQueries({ queryKey: ['bank-accounts'] })
-      onApplied?.()
     },
   })
-  if (!enabled) return null
-  const cash = q.data?.cash as Record<string, unknown> | null | undefined
+  const nFixed = rows.filter(r => corrects(actionOf(r))).length
+  const nChanges = rows.filter(r => actionOf(r) !== 'Keep').length + (reconcileOn ? toReconcile.length : 0)
+  return { broker, brokerName, enabled, q, rows, toReconcile, txMatches, byRecord, keyOf, actionOf, setAction, optionsOf,
+    titleOf, corrects, typedCash, setTypedCash, reconcileOn, setReconcileOn, applyMut, nFixed, nChanges }
+}
+type BrokerReview = ReturnType<typeof useBrokerReview>
+
+const amt6 = (v: unknown) => v == null ? '—' : fmtNum(Number(v), Math.abs(Number(v) * 100 % 1) > 1e-6 ? 6 : 2)
+
+/** The import cell of a preview line: a tick box for a record not in Oikos yet; for one already in Oikos, what the
+ *  review found and the action to take, so each broker record is shown once. */
+function ReviewCell({ review, rec, status, checked, onToggle }: {
+  review: BrokerReview; rec: Rec; status: string; checked: boolean; onToggle: (v: boolean) => void
+}) {
+  const desc = String(rec.desc)
+  const row = review.byRecord.get(desc)
+  if (row) {
+    return (
+      <select value={review.actionOf(row)} onChange={e => review.setAction(row, e.target.value)}
+        className="text-xs border border-slate-200 rounded px-1 py-0.5" title={review.titleOf(review.actionOf(row), row)}>
+        {review.optionsOf(row).map(o => <option key={o}>{o}</option>)}
+      </select>
+    )
+  }
+  if (review.txMatches[desc]) return <span className="text-xs text-slate-300">—</span>
+  return <ImportCheckboxCell status={status} checked={checked} onToggle={onToggle} />
+}
+
+/** The status of a preview line, with the review's finding for a record already in Oikos. */
+function ReviewStatus({ review, rec, children }: { review: BrokerReview; rec: Rec; children: React.ReactNode }) {
+  const desc = String(rec.desc)
+  const row = review.byRecord.get(desc)
+  const tm = review.txMatches[desc]
+  if (row) {
+    const [label, cls] = BR_KIND[String(row.kind)]
+    const descs = (row.descs as string[] | undefined) ?? []
+    const later = descs.length > 1 && descs[0] !== desc
+    return (
+      <div className="space-y-0.5">
+        <span className={`px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${cls}`}>{label}</span>
+        {row.kind === 'oikos_link' && <div className="text-[11px] text-slate-500">your entry{row.description ? ` “${String(row.description)}”` : ', no reference yet'}{row.link_by === 'trade' ? ' · same day, quantity and security' : ''}</div>}
+        {later ? <div className="text-[11px] text-slate-500">one order with the line above</div> : (<>
+          {!!row.why && <div className="text-[11px] text-slate-500">{String(row.why)}</div>}
+          {Math.abs(Number(row.oikos_amount ?? 0) - Number(row.broker_amount ?? 0)) >= 0.000001 && row.broker_amount != null && (
+            <div className="text-[11px] text-slate-500 font-mono whitespace-nowrap">cash Oikos {amt6(row.oikos_amount)} · {review.broker === 'ib' ? 'IB' : 'Saxo'} {amt6(row.broker_amount)}</div>
+          )}
+        </>)}
+      </div>
+    )
+  }
+  if (tm) {
+    return (
+      <span className="inline-flex items-center whitespace-nowrap">
+        <span className="px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-700">✅ In Oikos</span>
+        {tm.reconciled ? <ReconciledTag value={true} />
+          : review.reconcileOn ? <span className="ml-1 text-[11px] text-slate-500">to be reconciled</span> : <ReconciledTag value={false} />}
+      </span>
+    )
+  }
+  return <>{children}</>
+}
+
+/** Under a Saxo or IB preview: the review's findings that have no line in the preview (records outside the dates shown,
+ *  investments in Oikos that the broker has no record of), the cash check and the reconcile choice. The Apply button is
+ *  the tab's own, which applies these together with the import. */
+function BrokerReconcilePanel({ review, shownDescs, dateNote }: {
+  review: BrokerReview; shownDescs: Set<string>; dateNote?: string
+}) {
+  const { brokerName, q, rows, toReconcile, actionOf, corrects } = review
+  const [filter, setFilter] = useState<string | null>(null)
+  if (!review.enabled) return null
+  const cash = q.data?.cash as Rec | null | undefined
+  const typedCash = review.typedCash
   const typed = typedCash.trim() !== '' && !isNaN(Number(typedCash.replace(',', '.'))) ? Number(typedCash.replace(',', '.')) : null
   const brokerCash = cash?.broker != null ? Number(cash.broker) : typed
-  // Oikos's cash after Apply: the updates change it by the difference
+  // Oikos's cash after Apply: the corrections change it by the difference
   const delta = rows.reduce((t, r) => t + (corrects(actionOf(r)) && r.broker_amount != null && r.oikos_amount != null
     && String(r.date) <= String(cash?.date ?? '9999') ? Number(r.broker_amount) - Number(r.oikos_amount) : 0), 0)
   const oikosAfter = cash ? Math.round((Number(cash.oikos) + delta) * 100) / 100 : null
   const cashDiff = brokerCash != null && oikosAfter != null ? Math.round((brokerCash - oikosAfter) * 100) / 100 : null
-  const counts = Object.keys(BR_KIND).map(k => [k, rows.filter(r => r.kind === k).length] as const).filter(([, n]) => n > 0)
-  const shown = filter ? rows.filter(r => r.kind === filter) : rows
-  const nFixed = rows.filter(r => corrects(actionOf(r))).length
-  const nChanges = rows.filter(r => actionOf(r) !== 'Keep').length + (reconcileOn ? toReconcile.length : 0)
+  // what the preview lines above do not already show
+  const inPreview = (r: Rec) => r.kind === 'oikos_link' ? shownDescs.has(String(r.link_desc))
+    : r.kind === 'amount_diff' ? ((r.descs as string[] | undefined) ?? [String(r.desc)]).some(d => shownDescs.has(d)) : false
+  const rest = rows.filter(r => !inPreview(r))
+  const counts = Object.keys(BR_KIND).map(k => [k, rest.filter(r => r.kind === k).length] as const).filter(([, n]) => n > 0)
+  const shown = filter ? rest.filter(r => r.kind === filter) : rest
   return (
     <Card>
       <CardHeader>
         <CardTitle>🔎 Oikos against {brokerName}</CardTitle>
         <p className="text-xs text-slate-500 mt-1">
-          The records above that are already in Oikos, checked against the cash {brokerName} booked, and the investments in
-          Oikos{q.data?.date_from ? <> from {String(q.data.date_from)} to {String(q.data.date_to)}</> : null} that no {brokerName} record names.
-          {broker === 'ib' && ' Records in another currency are not compared one by one: IB converts them itself, so the cash check below covers them.'}
+          Records already in Oikos are shown once, in the lists above, with what to do with them.
+          {rest.length > 0 && <> Below: {rest.some(r => r.kind === 'amount_diff') ? `earlier ${brokerName} records whose cash in Oikos differs` : ''}
+            {rest.some(r => r.kind === 'amount_diff') && rest.some(r => r.kind !== 'amount_diff') ? ', and ' : ''}
+            {rest.some(r => r.kind !== 'amount_diff') ? <>investments in Oikos{q.data?.date_from ? <> from {String(q.data.date_from)} to {String(q.data.date_to)}</> : null} that {brokerName} has no record of</> : ''}.</>}
+          {review.broker === 'ib' && ' Records in another currency are not compared one by one: IB converts them itself, so the cash check covers them.'}
+          {dateNote ? ` ${dateNote}` : ''}
         </p>
-        {counts.length > 0 && (
+        {counts.length > 1 && (
           <div className="flex flex-wrap gap-2 text-sm mt-1">
             {counts.map(([k, n]) => (
               <button key={k} type="button" onClick={() => setFilter(filter === k ? null : k)}
@@ -2006,29 +2099,23 @@ function BrokerReconcilePanel({ broker, records, txRecords, brokerCash: ibCash, 
               </thead>
               <tbody>
                 {shown.map(r => {
-                  const opts = r.kind === 'amount_diff' ? (r.can_update ? ['Update', 'Keep'] : ['Keep'])
-                    : r.kind === 'oikos_link' ? (r.fixes ? ['Link & correct', 'Link', 'Keep'] : ['Link', 'Keep']) : ['Keep']
                   const diff = r.oikos_amount != null && r.broker_amount != null && Math.abs(Number(r.oikos_amount) - Number(r.broker_amount)) >= 0.005
                   return (
-                    <tr key={keyOf(r)} className="border-b border-slate-100 hover:bg-slate-50">
+                    <tr key={review.keyOf(r)} className="border-b border-slate-100 hover:bg-slate-50">
                       <td className="py-1 px-2 whitespace-nowrap">{String(r.date)}</td>
                       <td className="py-1 px-2 max-w-[320px]">
                         <div className="truncate">{String(r.action)} · {String(r.symbol || r.name || '')}</div>
                         {r.kind !== 'amount_diff' && <div className="text-[11px] text-slate-500 truncate" title={String(r.description)}>In Oikos as {String(r.description || '(no reference)')}</div>}
-                        {r.kind === 'oikos_link' && <div className="text-[11px] text-sky-700 truncate" title={String(r.link_desc)}>{brokerName} record {String(r.link_desc)} (shown above as a likely duplicate){r.link_by === 'trade' ? ' — the same trade: day, quantity and security' : ''}</div>}
+                        {r.kind === 'oikos_link' && <div className="text-[11px] text-sky-700 truncate" title={String(r.link_desc)}>{brokerName} record {String(r.link_desc)}{r.link_by === 'trade' ? ' — the same trade: day, quantity and security' : ''}</div>}
                         {!!r.why && <div className="text-[11px] text-slate-500">{String(r.why)}</div>}
                       </td>
-                      <td className={`py-1 px-2 text-right font-mono ${diff ? 'text-amber-700 font-semibold' : ''}`}>{r.oikos_amount != null ? fmtNum(Number(r.oikos_amount), Math.abs(Number(r.oikos_amount) * 100 % 1) > 1e-6 ? 6 : 2) : '—'}</td>
-                      <td className="py-1 px-2 text-right font-mono">{r.broker_amount != null ? fmtNum(Number(r.broker_amount), Math.abs(Number(r.broker_amount) * 100 % 1) > 1e-6 ? 6 : 2) : '—'}</td>
+                      <td className={`py-1 px-2 text-right font-mono ${diff ? 'text-amber-700 font-semibold' : ''}`}>{amt6(r.oikos_amount)}</td>
+                      <td className="py-1 px-2 text-right font-mono">{amt6(r.broker_amount)}</td>
                       <td className="py-1 px-2"><span className={`px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${BR_KIND[String(r.kind)][1]}`}>{BR_KIND[String(r.kind)][0]}</span></td>
                       <td className="py-1 px-2">
-                        <select value={actionOf(r)} onChange={e => setActions(prev => ({ ...prev, [keyOf(r)]: e.target.value }))}
-                          className="text-xs border border-slate-200 rounded px-1 py-0.5"
-                          title={actionOf(r) === 'Update' ? (r.fixes ? `Give the trade ${brokerName}'s commission and total, and its cash side ${brokerName}'s cash`
-                              : `Give the cash side ${brokerName}'s amount, kept as the booked amount so later edits keep it`)
-                            : actionOf(r) === 'Link & correct' ? `Give this investment the ${brokerName} record's reference, and the trade ${brokerName}'s commission and total`
-                            : actionOf(r) === 'Link' ? `Give this investment the ${brokerName} record's reference, so that record counts as imported` : undefined}>
-                          {opts.map(o => <option key={o}>{o}</option>)}
+                        <select value={actionOf(r)} onChange={e => review.setAction(r, e.target.value)}
+                          className="text-xs border border-slate-200 rounded px-1 py-0.5" title={review.titleOf(actionOf(r), r)}>
+                          {review.optionsOf(r).map(o => <option key={o}>{o}</option>)}
                         </select>
                       </td>
                     </tr>
@@ -2043,24 +2130,24 @@ function BrokerReconcilePanel({ broker, records, txRecords, brokerCash: ibCash, 
             <span className="text-slate-500">Cash check, {String(cash.account_name)} on {String(cash.date)}:</span>
             {cash.broker != null ? <span>{String(cash.broker_source)} <span className="font-mono">{fmt2(Number(cash.broker))}</span></span> : (
               <label className="flex items-center gap-1">{brokerName} cash
-                <input value={typedCash} onChange={e => setTypedCash(e.target.value)} placeholder="type it in"
-                  className="w-28 border border-slate-300 rounded px-2 py-0.5 text-sm font-mono" />
+                <input value={typedCash} onChange={e => review.setTypedCash(e.target.value)} placeholder="type it in"
+                  inputMode="decimal" className="w-28 border border-slate-300 rounded px-2 py-0.5 text-sm font-mono" />
               </label>
             )}
             <span>Oikos{delta ? ' after Apply' : ''} <span className="font-mono">{oikosAfter != null ? fmt2(oikosAfter) : '…'}</span></span>
             {cashDiff != null && (cashDiff === 0
               ? <span className="text-green-700 font-semibold">✅ matches to the cent</span>
               : <span className="text-amber-700 font-semibold">difference <span className="font-mono">{fmt2(cashDiff)}</span></span>)}
-            {cash.broker == null && broker === 'saxo' && <span className="text-xs text-slate-500">(Saxo's live balance is today's: it is fetched when the period ends today)</span>}
+            {cash.broker == null && review.broker === 'saxo' && <span className="text-xs text-slate-500">(Saxo's live balance is today's: it is fetched when the period ends today)</span>}
             {cash.hint === 'ib_cash_report' && <span className="text-xs text-slate-500">(to have IB's cash filled in, tick <b>Cash Report</b> in your Flex query's sections at IB)</span>}
           </div>
         )}
-        {(toReconcile.length > 0 || nFixed > 0) && (
+        {(toReconcile.length > 0 || review.nFixed > 0) && (
           <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-0.5" checked={reconcileOn} onChange={e => setReconcileOn(e.target.checked)} />
+            <input type="checkbox" className="mt-0.5" checked={review.reconcileOn} onChange={e => review.setReconcileOn(e.target.checked)} />
             <span>
               Mark the cash entries that match {brokerName} to the cent as cleared and reconciled
-              {' '}<span className="text-slate-500">({toReconcile.length} already match{nFixed > 0 ? `, ${nFixed} corrected above` : ''})</span>
+              {' '}<span className="text-slate-500">({toReconcile.length} already match{review.nFixed > 0 ? `, ${review.nFixed} corrected` : ''})</span>
               {toReconcile.length > 0 && (
                 <details className="text-xs text-slate-500 mt-0.5">
                   <summary className="cursor-pointer">Show them</summary>
@@ -2070,22 +2157,44 @@ function BrokerReconcilePanel({ broker, records, txRecords, brokerCash: ibCash, 
             </span>
           </label>
         )}
-        {(rows.length > 0 || toReconcile.length > 0) && (
-          <div className="flex items-center gap-3">
-            <Button onClick={() => applyMut.mutate()} disabled={applyMut.isPending || nChanges === 0}>
-              {applyMut.isPending ? <><Spinner size={14} /> Applying…</> : <>✅ Apply ({nChanges})</>}
-            </Button>
-            {applyMut.isSuccess && (
-              <span className="text-sm text-green-700">
-                {applyMut.data.updated ? `${applyMut.data.updated} updated. ` : ''}{applyMut.data.linked ? `${applyMut.data.linked} linked. ` : ''}{applyMut.data.reconciled ? `${applyMut.data.reconciled} reconciled. ` : ''}
-                {(applyMut.data.errors as string[])?.length ? <span className="text-amber-700">Not done: {(applyMut.data.errors as string[]).join('; ')}</span> : null}
-              </span>
-            )}
-            {applyMut.isError && <ErrorBox msg={apiErrorMsg(applyMut.error)} />}
-          </div>
-        )}
       </CardBody>
     </Card>
+  )
+}
+
+/** The tab's one Apply button: the review's changes first (links give records their reference, so they no longer count
+ *  as new), then the import of the ticked records. */
+function ApplyBar({ review, importCount, importing, onImport, onDone }: {
+  review: BrokerReview; importCount: number; importing: boolean; onImport: () => void; onDone: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const n = review.nChanges
+  const parts = [importCount ? `${importCount} to import` : '', n ? `${n} change${n === 1 ? '' : 's'}` : ''].filter(Boolean)
+  const run = async () => {
+    setBusy(true)
+    try {
+      if (n) await review.applyMut.mutateAsync()
+      if (importCount) onImport()
+      else onDone()
+    } catch { /* shown below */ } finally { setBusy(false) }
+  }
+  const res = review.applyMut.data as Rec | undefined
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-3 flex-wrap">
+        <Button onClick={run} disabled={busy || importing || (importCount === 0 && n === 0)}>
+          {busy || importing ? <><Spinner size={14} /> Applying…</> : <>✅ Apply{parts.length ? ` (${parts.join(', ')})` : ''}</>}
+        </Button>
+        {review.applyMut.isSuccess && res && (
+          <span className="text-sm text-green-700">
+            {res.updated ? `${res.updated} corrected. ` : ''}{res.linked ? `${res.linked} linked. ` : ''}{res.reconciled ? `${res.reconciled} reconciled. ` : ''}
+            {(res.errors as string[])?.length ? <span className="text-amber-700">Not done: {(res.errors as string[]).join('; ')}</span> : null}
+          </span>
+        )}
+      </div>
+      {importCount === 0 && n === 0 && review.q.data && <InfoBox>Nothing to import or change: every record is already in Oikos as {review.brokerName} booked it.</InfoBox>}
+      {review.applyMut.isError && <ErrorBox msg={apiErrorMsg(review.applyMut.error)} />}
+    </div>
   )
 }
 
@@ -2117,6 +2226,7 @@ function IBFlexTab() {
   const [expandedTx, setExpandedTx] = useState(true)
   const [selectedInv, setSelectedInv] = useState<Set<string>>(new Set())
   const [selectedTx, setSelectedTx] = useState<Set<string>>(new Set())
+  const reparseRef = useRef<(() => void) | null>(null)
 
   const { data: allAccounts = [] } = useQuery({ queryKey: ['all-accounts'], queryFn: getAllAccounts })
   const brokerageAccTypes = ['Brokerage', 'Margin', 'Other Investment', 'Pension']
@@ -2172,20 +2282,34 @@ function IBFlexTab() {
         filter_from: filterFrom || null,
         filter_to: filterTo || null,
         exclude_fx_spot: excludeFxSpot,
-        selected_inv: Array.from(selectedInv),
-        selected_tx: Array.from(selectedTx),
+        selected_inv: Array.from(selectedInv).filter(d => !inOikos(d)),
+        selected_tx: Array.from(selectedTx).filter(d => !inOikos(d)),
       })
     },
     onSuccess: (d) => {
       setImportResult(d)
       _persistSettings()
       lastRun.remember(filterFrom, filterTo, 'import')
+      reparseRef.current?.()
     },
   })
 
   const inv = (parseResult?.inv_records as Record<string, unknown>[]) ?? []
   const tx = (parseResult?.tx_records as Record<string, unknown>[]) ?? []
   const meta = parseResult?.meta as Record<string, unknown> ?? {}
+  const review = useBrokerReview({ broker: 'ib', records: inv, txRecords: tx,
+    brokerCash: (meta.cash_balances ?? null) as Record<string, number> | null,
+    invAccountIds: accountId ? [accountId] : [], cashAccountId, dateFrom: filterFrom || null, dateTo: filterTo || null })
+  const reparse = async () => {
+    const src = xml || rawXml
+    if (!src || !accountId) return
+    const d = await ibFlexParse(src, accountId, cashAccountId ?? undefined)
+    setParseResult(d)
+    setSelectedInv(defaultSelection(d.inv_records ?? []))
+    setSelectedTx(defaultSelection(d.tx_records ?? []))
+  }
+  reparseRef.current = () => { void reparse() }
+  const inOikos = (desc: string) => review.byRecord.has(desc) || !!review.txMatches[desc]
   const rawSecMatches = (parseResult?.sec_matches ?? {}) as Record<string, { sec_id: number | null; match_type: string }>
 
   // Apply date + FX-spot filters to preview display (same logic as server-side import filter)
@@ -2213,10 +2337,10 @@ function IBFlexTab() {
 
   const newInv = visibleInv.filter(r => r.status === 'new').length
   const newTx = visibleTx.filter(r => r.status === 'new').length
-  const importableInv = visibleInv.filter(r => r.status !== 'exists').length
-  const importableTx = visibleTx.filter(r => r.status !== 'exists').length
-  const selInvCount = visibleInv.filter(r => selectedInv.has(r.desc as string)).length
-  const selTxCount = visibleTx.filter(r => selectedTx.has(r.desc as string)).length
+  // a record the review found in Oikos is linked or corrected, never imported again
+  const toImport = (r: Record<string, unknown>, sel: Set<string>) => sel.has(r.desc as string) && !inOikos(r.desc as string)
+  const selInvCount = visibleInv.filter(r => toImport(r, selectedInv)).length
+  const selTxCount = visibleTx.filter(r => toImport(r, selectedTx)).length
 
   return (
     <div className="space-y-6">
@@ -2417,10 +2541,10 @@ function IBFlexTab() {
                       {visibleInv.slice(0, 100).map((r, i) => (
                         <tr key={i} className="border-b border-slate-100">
                           <td className="py-1 px-2">
-                            <ImportCheckboxCell status={r.status as string} checked={selectedInv.has(r.desc as string)}
+                            <ReviewCell review={review} rec={r} status={r.status as string} checked={selectedInv.has(r.desc as string)}
                               onToggle={v => setSelectedInv(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
                           </td>
-                          <td className="py-1 px-2"><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></td>
+                          <td className="py-1 px-2"><ReviewStatus review={review} rec={r}><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></ReviewStatus></td>
                           <td className="py-1 px-2">{r.date as string}</td>
                           <td className="py-1 px-2">{r.action as string}</td>
                           <td className="py-1 px-2 font-mono">{r.symbol as string}</td>
@@ -2461,10 +2585,10 @@ function IBFlexTab() {
                         {visibleTx.slice(0, 100).map((r, i) => (
                           <tr key={i} className="border-b border-slate-100">
                             <td className="py-1 px-2">
-                              <ImportCheckboxCell status={r.status as string} checked={selectedTx.has(r.desc as string)}
+                              <ReviewCell review={review} rec={r} status={r.status as string} checked={selectedTx.has(r.desc as string)}
                                 onToggle={v => setSelectedTx(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
                             </td>
-                            <td className="py-1 px-2"><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></td>
+                            <td className="py-1 px-2"><ReviewStatus review={review} rec={r}><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></ReviewStatus></td>
                             <td className="py-1 px-2">{r.date as string}</td>
                             <td className="py-1 px-2">{r.description as string}</td>
                             <td className="py-1 px-2 text-right">{fmtNum(Number(r.amount ?? 0), 2)}</td>
@@ -2488,29 +2612,11 @@ function IBFlexTab() {
           )}
 
           {accountId && (
-            <BrokerReconcilePanel broker="ib" records={(parseResult.inv_records ?? []) as Record<string, unknown>[]}
-              txRecords={(parseResult.tx_records ?? []) as Record<string, unknown>[]}
-              brokerCash={((parseResult.meta as Record<string, unknown> | undefined)?.cash_balances ?? null) as Record<string, number> | null}
-              invAccountIds={[accountId]} cashAccountId={cashAccountId} dateFrom={filterFrom || null} dateTo={filterTo || null}
-              onApplied={async () => {
-                const src = xml || rawXml
-                if (!src) return
-                const d = await ibFlexParse(src, accountId, cashAccountId ?? undefined)
-                setParseResult(d)
-                setSelectedInv(defaultSelection(d.inv_records ?? []))
-                setSelectedTx(defaultSelection(d.tx_records ?? []))
-              }} />
+            <BrokerReconcilePanel review={review} shownDescs={new Set(visibleInv.concat(visibleTx).map(r => String(r.desc)))} />
           )}
 
-          {importableInv + importableTx > 0 ? (
-            <div className="flex gap-2 items-center">
-              <Button onClick={() => importMut.mutate()} disabled={importMut.isPending || selInvCount + selTxCount === 0}>
-                {importMut.isPending ? <><Spinner size={14} /> Importing…</> : <>✅ Confirm Import ({selInvCount + selTxCount} records)</>}
-              </Button>
-            </div>
-          ) : (
-            <InfoBox>Nothing new to import. All records already exist in the database.</InfoBox>
-          )}
+          <ApplyBar review={review} importCount={selInvCount + selTxCount} importing={importMut.isPending}
+            onImport={() => importMut.mutate()} onDone={() => { void reparse() }} />
           {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
           {importResult && <SuccessBox msg={`Import complete! Investments: ${(importResult as Record<string, unknown>).investments ?? 0} imported, ${(importResult as Record<string, unknown>).investments_skip ?? 0} skipped. Transactions: ${(importResult as Record<string, unknown>).transactions ?? 0} imported.`} />}
         </div>
@@ -2972,7 +3078,7 @@ function SaxoTab() {
       const selectedDescs = preview
         ? (preview.inv_records as Array<Record<string, unknown>>)
             .concat((preview.charge_records as Array<Record<string, unknown>>) ?? [])
-            .filter(r => selectedInv.has(r.desc as string))
+            .filter(r => selectedInv.has(r.desc as string) && !inOikos(r.desc as string))
             .map(r => r.desc as string)
         : null
       return saxoImport({ access_token: accessToken, client_key: clientKey, saxo_accounts: saxoAccounts, date_from: dateFrom, date_to: dateTo, use_sim: useSim, replace_mode: replaceMode, import_inv: importInv, import_charges: importCharges, selected_descs: selectedDescs })
@@ -2980,6 +3086,12 @@ function SaxoTab() {
     onSuccess: (d) => { setImportResult(d); setPreview(null); lastRun.remember(dateFrom, dateTo, 'import') },
   })
 
+  const previewRecs = preview ? (preview.inv_records as Record<string, unknown>[]).concat((preview.charge_records as Record<string, unknown>[]) ?? []) : []
+  const review = useBrokerReview({ broker: 'saxo', records: previewRecs,
+    invAccountIds: saxoAccounts.filter(a => a.app_account_id).map(a => Number(a.app_account_id)),
+    dateFrom: dateFrom || null, dateTo: dateTo || todayLocal() })
+  // a record the review found in Oikos is linked or corrected, never imported again
+  const inOikos = (desc: string) => review.byRecord.has(desc)
   const statusColor = (s: string) => ({ new: 'text-green-600 bg-green-50', exists: 'text-slate-400 bg-slate-50', likely_dup: 'text-orange-500 bg-orange-50' }[s] || 'text-slate-600 bg-slate-100')
   const statusLabel = (s: string) => ({ new: 'New', exists: 'Exists', likely_dup: 'Fuzzy Dup' }[s] || s)
 
@@ -3152,7 +3264,7 @@ function SaxoTab() {
             {(() => {
               const recs = preview.inv_records as Array<Record<string, unknown>>
               const chg = preview.charge_records as Array<Record<string, unknown>>
-              const importCount = recs.filter(r => selectedInv.has(r.desc as string)).length + chg.filter(r => selectedInv.has(r.desc as string)).length
+              const importCount = recs.concat(chg).filter(r => selectedInv.has(r.desc as string) && !inOikos(r.desc as string)).length
               return <CardTitle>Preview — {recs.length} trades, {chg.length} account entries · <span className="text-green-600">{importCount} to import</span></CardTitle>
             })()}
           </CardHeader>
@@ -3170,18 +3282,20 @@ function SaxoTab() {
                   </tr></thead>
                   <tbody>
                     {(preview.inv_records as Array<Record<string, unknown>>).map((r, i) => {
-                      const willImport = selectedInv.has(r.desc as string)
+                      const willImport = selectedInv.has(r.desc as string) && !inOikos(r.desc as string)
                       return (
                         <tr key={i} className={`border-b last:border-0 ${!willImport && r.status !== 'exists' ? 'opacity-50' : ''}`}>
                           <td className="py-1 pr-3">
-                            <ImportCheckboxCell status={r.status as string} checked={willImport}
+                            <ReviewCell review={review} rec={r} status={r.status as string} checked={willImport}
                               onToggle={v => setSelectedInv(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
                           </td>
                           <td className="py-1 pr-3">
-                            <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${statusColor(r.status as string)}`}>
-                              {statusLabel(r.status as string)}
-                            </span>
-                            <ReconciledTag value={r.reconciled as boolean | null | undefined} />
+                            <ReviewStatus review={review} rec={r}>
+                              <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${statusColor(r.status as string)}`}>
+                                {statusLabel(r.status as string)}
+                              </span>
+                              <ReconciledTag value={r.reconciled as boolean | null | undefined} />
+                            </ReviewStatus>
                           </td>
                           <td className="py-1 pr-3 font-mono">{r.date as string}</td>
                           <td className="py-1 pr-3">{r.account as string}</td>
@@ -3211,16 +3325,18 @@ function SaxoTab() {
                   </tr></thead>
                   <tbody>
                     {(preview.charge_records as Array<Record<string, unknown>>).map((r, i) => {
-                      const willImport = selectedInv.has(r.desc as string)
+                      const willImport = selectedInv.has(r.desc as string) && !inOikos(r.desc as string)
                       return (
                         <tr key={i} className={`border-b last:border-0 ${!willImport && r.status !== 'exists' ? 'opacity-50' : ''}`}>
                           <td className="py-1 pr-3">
-                            <ImportCheckboxCell status={String(r.status ?? 'new')} checked={willImport}
+                            <ReviewCell review={review} rec={r} status={String(r.status ?? 'new')} checked={willImport}
                               onToggle={v => setSelectedInv(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
                           </td>
                           <td className="py-1 pr-3">
-                            <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${statusColor(String(r.status ?? 'new'))}`}>{statusLabel(String(r.status ?? 'new'))}</span>
-                            <ReconciledTag value={r.reconciled as boolean | null | undefined} />
+                            <ReviewStatus review={review} rec={r}>
+                              <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${statusColor(String(r.status ?? 'new'))}`}>{statusLabel(String(r.status ?? 'new'))}</span>
+                              <ReconciledTag value={r.reconciled as boolean | null | undefined} />
+                            </ReviewStatus>
                           </td>
                           <td className="py-1 pr-3 font-mono">{r.date as string}</td>
                           <td className="py-1 pr-3">{r.charge_type as string}</td>
@@ -3241,19 +3357,12 @@ function SaxoTab() {
                 onChange={(key, val) => setSecMappingOverrides(prev => ({ ...prev, [key]: val }))}
               />
             )}
-            <BrokerReconcilePanel broker="saxo"
-              records={(preview.inv_records as Record<string, unknown>[]).concat((preview.charge_records as Record<string, unknown>[]) ?? [])}
-              invAccountIds={saxoAccounts.filter(a => a.app_account_id).map(a => Number(a.app_account_id))}
-              dateFrom={dateFrom || null} dateTo={dateTo || todayLocal()}
-              onApplied={() => fetchTradesMut.mutate()} />
+            <BrokerReconcilePanel review={review} shownDescs={new Set(previewRecs.map(r => String(r.desc)))} />
             {(() => {
-              const recs = preview.inv_records as Array<Record<string, unknown>>
-              const chg = preview.charge_records as Array<Record<string, unknown>>
-              const importCount = recs.filter(r => selectedInv.has(r.desc as string)).length + chg.filter(r => selectedInv.has(r.desc as string)).length
+              const importCount = previewRecs.filter(r => selectedInv.has(r.desc as string) && !inOikos(r.desc as string)).length
               return (
-                <Button onClick={() => importMut.mutate()} disabled={importMut.isPending || importCount === 0}>
-                  {importMut.isPending ? <><Spinner size={14} /> Importing…</> : <>✅ Confirm Import ({importCount} records)</>}
-                </Button>
+                <ApplyBar review={review} importCount={importCount} importing={importMut.isPending}
+                  onImport={() => importMut.mutate()} onDone={() => fetchTradesMut.mutate()} />
               )
             })()}
             {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}

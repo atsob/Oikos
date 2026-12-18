@@ -5,7 +5,11 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-18
 
 ### Improved
+- **Saxo and Interactive Brokers imports: each record shown once.** A record already in Oikos appeared twice: in the preview as a likely duplicate, and again in the review below with what to do about it. The preview now shows each record once: a tick box for a record to import, or, for one already in Oikos, what the review found (**Already in Oikos**, **Amount differs**, or **In Oikos** for an IB deposit or fee) with its Link, Update or Keep choice on the same line. The review below lists only what the preview has no line for, with the cash check, and a single **Apply** button applies the choices and imports the ticked records.
 - **Interactive Brokers import: correct and reconcile against IB.** A trade typed in by hand is now recognised as IB's record of the same trade (same day, action, quantity and security) even when its commission or amount is wrong, and the review says what differs, such as "commission 0.00 in Oikos, 1.25 at IB". **Link & correct** gives it IB's reference, commission, price and total, and its cash side IB's cash, so IB's record isn't imported a second time. **Update** of an imported trade now corrects the commission and total too, not just the cash, including a commission split over two fills. A tick box marks the cash entries that match IB to the cent (trades, deposits, fees, interest) as cleared and reconciled when you click Apply. The cash check fills in IB's own cash balance when the Flex query includes the Cash Report section.
+
+### Fixed
+- **Dividends: amounts per share to 8 decimals.** A security's Dividends tab shows 8 decimals, but an amount was kept to only 6, so a dividend such as 0.56071234 was saved as 0.560712. Amounts are now kept to 8 decimals; ones already saved are unchanged.
 
 ## 2026-12-17
 

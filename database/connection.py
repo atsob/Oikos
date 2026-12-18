@@ -384,6 +384,13 @@ def _seed_reference_data(conn) -> None:
 def _run_startup_migrations():
     """Run idempotent DDL migrations on startup (once per process)."""
     _STMTS = [
+        # Securities_Dividends: a dividend per share to 8 decimals, as brokers announce it (was 6, so 0.56071234 was kept as 0.560712)
+        """DO $$ BEGIN
+               IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'securities_dividends'
+                          AND column_name = 'amount' AND numeric_scale < 8) THEN
+                   ALTER TABLE Securities_Dividends ALTER COLUMN Amount TYPE NUMERIC(18,8);
+               END IF;
+           END $$""",
         # Tax_Category_Rules: the tax-return line of a category's gains on a foreign issuer's securities (Gains_Tax_Code is the home issuer's) and of its dividends, by issuer
         "ALTER TABLE Tax_Category_Rules ADD COLUMN IF NOT EXISTS Gains_Tax_Code_Foreign    VARCHAR(20)",
         "ALTER TABLE Tax_Category_Rules ADD COLUMN IF NOT EXISTS Dividend_Tax_Code         VARCHAR(20)",

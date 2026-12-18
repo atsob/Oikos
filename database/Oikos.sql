@@ -239,7 +239,7 @@ CREATE TABLE IF NOT EXISTS Securities_Dividends (
                    REFERENCES Securities(Securities_Id) ON DELETE CASCADE,
     Ex_Date        DATE    NOT NULL,
     Pay_Date       DATE,
-    Amount         NUMERIC(16,6) NOT NULL,
+    Amount         NUMERIC(18,8) NOT NULL,
     Paid_As        VARCHAR(10) CHECK (Paid_As IN ('Cash', 'Units')),   -- this dividend only (a scrip option); NULL = the security's setting
     UNIQUE (Securities_Id, Ex_Date)
 );
