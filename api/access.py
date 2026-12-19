@@ -93,6 +93,7 @@ RULES: list[Rule] = [
     _r("PUT", r"^/api/plan/items/\d+$", write=True),
     _r("POST", r"^/api/plan/items/\d+/status$", write=True),
     _r("DELETE", r"^/api/plan/(items/\d+|plans)$", write=True),
+    _r("PUT", r"^/api/plan/plans$", write=True),
     _r("GET", r"^/api/retirement/(starting-plan|plans)$"),
     _r("GET", r"^/api/retirement/assets$", query_accounts=("account_ids",)),
     _r("POST", r"^/api/retirement/(project|levers|compare)$", reads=True),

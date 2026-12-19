@@ -161,6 +161,24 @@ def delete_item(item_id: int) -> bool:
         conn.close()
 
 
+def rename_plan(plan: str, new_name: str) -> int:
+    """Every step of `plan` moves to `new_name` (into it, when a plan of that name exists already). Returns how many steps moved."""
+    new_name = (new_name or "").strip()
+    if not new_name:
+        raise ValueError("The new name is empty")
+    ensure_table()
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE Plan_Items SET Plan_Name = %s WHERE Plan_Name = %s AND Owner_Users_Id IS NOT DISTINCT FROM %s",
+                        (new_name[:200], plan, _owner()))
+            n = cur.rowcount
+        conn.commit()
+        return n
+    finally:
+        conn.close()
+
+
 def delete_plan(plan: str) -> int:
     ensure_table()
     conn = get_connection()

@@ -5,6 +5,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-19
 
 ### Added
+- **Plan: Rename this plan.** With a plan chosen, one click renames all its steps. The name of another plan moves them into that one, after asking.
 - **Users: a read-only user can see the household's Plan.** Account (bottom of the sidebar) → Users and access → edit a Read-only user → *Sees the household's Plan, Retirement plans, Budgets and Goals*. It is for the login an MCP server or an assistant uses, which would otherwise see an empty Plan of its own. It still cannot change anything.
 - **Reports → Credit Cards: Mark as checked and Dismiss.** An interest charge you have looked into keeps your note and leaves the warning. A recommendation can be dismissed until its figure changes, and restored from *Show … dismissed*.
 - **Reports → Credit Cards: interest charged, checked.** Each interest charge of the last 24 months is compared with what the card's transactions and rates say it should have been. Both ways are shown: from the statement date, and from each purchase date. Charges above both, or charged although the statement was paid in full by its due date, are flagged and listed as a recommendation to take up with the bank.

@@ -82,6 +82,15 @@ def delete(item_id: int):
     return {"ok": True}
 
 
+@router.put("/plans")
+def rename_plan(body: dict, name: str = Query(...)):
+    """Rename a plan: all its steps take the new name (and join that plan, if one has it already)."""
+    try:
+        return {"renamed": P.rename_plan(name, str(body.get("new_name") or ""))}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @router.delete("/plans")
 def delete_plan(name: str = Query(...)):
     return {"deleted": P.delete_plan(name)}

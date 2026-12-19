@@ -1462,6 +1462,8 @@ export const savePlanItem = (id: number | null, body: { plan: string; due_date: 
   (id == null ? api.post('/plan/items', body) : api.put(`/plan/items/${id}`, body)).then(r => r.data)
 export const setPlanStatus = (id: number, status: PlanItem['status']): Promise<PlanItem> => api.post(`/plan/items/${id}/status`, { status }).then(r => r.data)
 export const deletePlanItem = (id: number) => api.delete(`/plan/items/${id}`).then(r => r.data)
+export const renamePlan = (name: string, newName: string): Promise<{ renamed: number }> =>
+  api.put('/plan/plans', { new_name: newName }, { params: { name } }).then(r => r.data)
 export const deletePlan = (name: string): Promise<{ deleted: number }> => api.delete('/plan/plans', { params: { name } }).then(r => r.data)
 export const importPlan = (text: string, plan: string): Promise<{ created: number; errors: string[]; plan: string }> => api.post('/plan/import', { text, plan: plan || null }).then(r => r.data)
 export const remindPlanNow = (): Promise<{ sent: boolean; detail: string }> => api.post('/plan/remind-now').then(r => r.data)

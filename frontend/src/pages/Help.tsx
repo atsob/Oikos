@@ -664,6 +664,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           checklist, a savings schedule — with a <b>Telegram reminder every morning</b>. Each <b>step</b> has a plan name (steps of one plan are shown
           together), a due date, what to do, and optional details (amounts, accounts, limit prices, the reason). The page groups the open steps into
           <i> Overdue</i>, <i>Today</i> and one section per later day; a closed step moves to <i>Done and skipped</i>.
+          With one plan chosen in the picker, <b>Rename this plan</b> gives all its steps a new name (the name of another plan moves
+          them into that one, after asking), and <b>Delete this plan</b> removes it. A single step moves to another plan by editing its
+          Plan field.
         </P>
         <H3>Adding steps</H3>
         <P>

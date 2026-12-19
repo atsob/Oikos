@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, Pencil, Plus, SkipForward, Trash2, Undo2, Upload, X } from 'lucide-react'
 import { PageHeader, Button, Input, Select, Spinner } from '@/components/ui'
 import {
-  deletePlan, deletePlanItem, getPlanItems, importPlan, remindPlanNow, savePlanItem, setPlanStatus, type PlanItem,
+  deletePlan, renamePlan, deletePlanItem, getPlanItems, importPlan, remindPlanNow, savePlanItem, setPlanStatus, type PlanItem,
 } from '@/lib/api'
 import { usePersist } from '@/lib/hooks'
 import { useRole } from '@/lib/auth'
@@ -122,6 +122,16 @@ export default function Plan() {
   const status = useMutation({ mutationFn: ({ id, s }: { id: number; s: PlanItem['status'] }) => setPlanStatus(id, s), onSuccess: refresh })
   const remove = useMutation({ mutationFn: (id: number) => deletePlanItem(id), onSuccess: refresh })
   const removePlan = useMutation({ mutationFn: (name: string) => deletePlan(name), onSuccess: () => { setPlan('all'); refresh() } })
+  const rename = useMutation({
+    mutationFn: ({ from, to }: { from: string; to: string }) => renamePlan(from, to),
+    onSuccess: (_r, v) => { setPlan(v.to); refresh() },
+  })
+  const askRename = (from: string) => {
+    const to = window.prompt(`New name for the plan “${from}”:`, from)?.trim()
+    if (!to || to === from) return
+    if (plans.includes(to) && !confirm(`A plan “${to}” exists already. Move all the steps of “${from}” into it?`)) return
+    rename.mutate({ from, to })
+  }
   const remind = useMutation({
     mutationFn: remindPlanNow,
     onSuccess: r => setMsg({ ok: true, text: `Sent to Telegram — ${r.detail}.` }),
@@ -203,8 +213,11 @@ export default function Plan() {
                 )}
                 <span className="text-slate-500">{open.length} open{overdue.length ? <> · <span className="text-red-600 font-medium">{overdue.length} overdue</span></> : ''}{closed.length ? ` · ${closed.length} closed` : ''}</span>
                 {selected !== 'all' && !readOnly && (
-                  <button className="ml-auto text-xs text-slate-400 hover:text-red-600 underline"
-                    onClick={() => { if (confirm(`Delete the whole plan “${selected}” (${shown.length} steps)?`)) removePlan.mutate(selected) }}>Delete this plan</button>
+                  <span className="ml-auto flex gap-3">
+                    <button className="text-xs text-slate-400 hover:text-blue-600 underline" onClick={() => askRename(selected)}>Rename this plan</button>
+                    <button className="text-xs text-slate-400 hover:text-red-600 underline"
+                      onClick={() => { if (confirm(`Delete the whole plan “${selected}” (${shown.length} steps)?`)) removePlan.mutate(selected) }}>Delete this plan</button>
+                  </span>
                 )}
               </div>
               {open.length === 0 && <p className="text-sm text-green-700">Nothing left to do in {selected === 'all' ? 'any plan' : 'this plan'}. 🎉</p>}
