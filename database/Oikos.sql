@@ -884,7 +884,7 @@ CREATE TABLE IF NOT EXISTS Users (
 
 -- Roles: 'admin' (everything), 'limited' (read and write on the accounts mapped to the user below) or 'readonly' (read only on those accounts) — api/access.py.
 ALTER TABLE Users ADD COLUMN IF NOT EXISTS Role TEXT NOT NULL DEFAULT 'admin';
--- A read-only user that reads the household's Plan, Retirement plans, Budgets and Goals instead of its own (Tools → Users; an MCP server's login, say).
+-- A read-only user that reads the household's Plan, Retirement plans, Budgets and Goals instead of its own (Account → Users and access; an MCP server's login, say).
 ALTER TABLE Users ADD COLUMN IF NOT EXISTS Shares_Household BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE TABLE IF NOT EXISTS User_Account_Access (
     Users_Id    INTEGER NOT NULL REFERENCES Users(Users_Id) ON DELETE CASCADE,
