@@ -127,12 +127,13 @@ function StatusBadge({ status, reconciled }: { status: string; reconciled?: bool
     oikos_dup: 'bg-red-100 text-red-700',
     oikos_pending: 'bg-slate-100 text-slate-600',
     oikos_only: 'bg-orange-100 text-orange-700',
+    in_oikos: 'bg-green-100 text-green-700',
   }
   const label: Record<string, string> = {
     exists: '✅ Exists', matched: '✅ Matched', likely_dup: '⚠️ Likely Dup', possible_dup: '⚠️ Possible Dup',
     new: '🆕 New', ignored: '⏭️ Ignored',
     cent_diff: '≈ Cents off', wrong_date: '📅 Other date', split: '🧩 Split in Oikos',
-    oikos_dup: '♊ Duplicate in Oikos', oikos_pending: '⏳ Not posted yet', oikos_only: '📒 Only in Oikos',
+    oikos_dup: '♊ Duplicate in Oikos', oikos_pending: '⏳ Not posted yet', oikos_only: '📒 Only in Oikos', in_oikos: '✅ In Oikos',
   }
   return (
     <span className="status-badge inline-flex items-center whitespace-nowrap">
@@ -153,7 +154,7 @@ function ReconciledTag({ value }: { value?: boolean | null }) {
 
 /** Checkbox cell for a broker preview row — records already imported ("exists") can't be re-selected. */
 function ImportCheckboxCell({ status, checked, onToggle }: { status: string; checked: boolean; onToggle: (v: boolean) => void }) {
-  if (status === 'exists') return <span className="text-xs text-slate-300">—</span>
+  if (status === 'exists' || status === 'in_oikos') return <span className="text-xs text-slate-300">—</span>
   return <input type="checkbox" checked={checked} onChange={e => onToggle(e.target.checked)} className="rounded" />
 }
 
@@ -164,7 +165,7 @@ function SelectAllCheckbox({ records, selected, setSelected, keyField = 'desc' }
   setSelected: React.Dispatch<React.SetStateAction<Set<string>>>
   keyField?: string
 }) {
-  const keys = records.filter(r => r.status !== 'exists').map(r => String(r[keyField]))
+  const keys = records.filter(r => r.status !== 'exists' && r.status !== 'in_oikos').map(r => String(r[keyField]))
   const allChecked = keys.length > 0 && keys.every(k => selected.has(k))
   return (
     <input type="checkbox" checked={allChecked} className="rounded"
@@ -1931,13 +1932,13 @@ type Rec = Record<string, unknown>
  *  broker's cash balance. The preview shows each finding on the record's own line (ReviewCell); BrokerReconcilePanel
  *  shows the rest. */
 function useBrokerReview({ broker, records, txRecords, brokerCash: ibCash, invAccountIds, cashAccountId, dateFrom, dateTo }: {
-  broker: 'saxo' | 'ib'; records: Rec[]; invAccountIds: number[]; cashAccountId?: number | null
+  broker: 'saxo' | 'ib' | 'revolut'; records: Rec[]; invAccountIds: number[]; cashAccountId?: number | null
   /** IB: the cash records (deposits, fees…), checked so the matching ones can be reconciled; IB's cash balance by date */
   txRecords?: Rec[]; brokerCash?: Record<string, number> | null
   dateFrom?: string | null; dateTo?: string | null
 }) {
   const qc = useQueryClient()
-  const brokerName = broker === 'saxo' ? 'Saxo' : 'Interactive Brokers'
+  const brokerName = broker === 'saxo' ? 'Saxo' : broker === 'revolut' ? 'Revolut' : 'Interactive Brokers'
   const enabled = records.length > 0 && invAccountIds.length > 0
   const q = useQuery({
     queryKey: ['broker-reconcile', broker, invAccountIds, cashAccountId, dateFrom, dateTo, records.length,
@@ -2027,7 +2028,7 @@ function ReviewStatus({ review, rec, children }: { review: BrokerReview; rec: Re
         {later ? <div className="text-[11px] text-slate-500">one order with the line above</div> : (<>
           {!!row.why && <div className="text-[11px] text-slate-500">{String(row.why)}</div>}
           {Math.abs(Number(row.oikos_amount ?? 0) - Number(row.broker_amount ?? 0)) >= 0.000001 && row.broker_amount != null && (
-            <div className="text-[11px] text-slate-500 font-mono whitespace-nowrap">cash Oikos {amt6(row.oikos_amount)} · {review.broker === 'ib' ? 'IB' : 'Saxo'} {amt6(row.broker_amount)}</div>
+            <div className="text-[11px] text-slate-500 font-mono whitespace-nowrap">cash Oikos {amt6(row.oikos_amount)} · {review.broker === 'ib' ? 'IB' : review.brokerName} {amt6(row.broker_amount)}</div>
           )}
         </>)}
       </div>
@@ -2153,6 +2154,7 @@ function BrokerReconcilePanel({ review, shownDescs, dateNote }: {
               ? <span className="text-green-700 font-semibold">✅ matches to the cent</span>
               : <span className="text-amber-700 font-semibold">difference <span className="font-mono">{fmt2(cashDiff)}</span></span>)}
             {cash.broker == null && review.broker === 'saxo' && <span className="text-xs text-slate-500">(Saxo's live balance is today's: it is fetched when the period ends today)</span>}
+            {cash.broker == null && review.broker === 'revolut' && <span className="text-xs text-slate-500">(Revolut's statement has no cash balance: type in the cash the Revolut app shows in the trading account)</span>}
             {cash.hint === 'ib_cash_report' && <span className="text-xs text-slate-500">(to have IB's cash filled in, tick <b>Cash Report</b> in your Flex query's sections at IB)</span>}
           </div>
         )}
@@ -2696,9 +2698,10 @@ function RevolutTradingTab() {
       if (Object.keys(toSave).length > 0) {
         await saveSecurityMappings('Revolut Trading', toSave)
       }
-      return revtImport(file!, accountId!, replaceMode, importInv, importTx, Array.from(selectedInv), Array.from(selectedTx))
+      return revtImport(file!, accountId!, replaceMode, importInv, importTx,
+        Array.from(selectedInv).filter(d => !inOikos(d)), Array.from(selectedTx).filter(d => !inOikos(d)))
     },
-    onSuccess: (d) => { setImportResult(d); saveSettings({ account_id: accountId }) },
+    onSuccess: (d) => { setImportResult(d); saveSettings({ account_id: accountId }); parseMut.mutate() },
   })
 
   const inv = (parseResult?.inv_records as Record<string, unknown>[]) ?? []
@@ -2709,6 +2712,14 @@ function RevolutTradingTab() {
   const selTxCount = tx.filter(r => selectedTx.has(r.desc as string)).length
   const summary = parseResult?.summary as Record<string, unknown> ?? {}
   const secMatches = (parseResult?.sec_matches ?? {}) as Record<string, { sec_id: number | null; match_type: string }>
+  // Oikos against Revolut, as for IB and Saxo: the cash of each trade already in Oikos, the investments in the file's dates
+  // that Revolut has no record of, reconciling what matches, and the cash held in the trading account
+  const review = useBrokerReview({ broker: 'revolut', records: inv, txRecords: tx,
+    invAccountIds: accountId ? [accountId] : [], cashAccountId: accountId,
+    dateFrom: (summary.date_from as string | undefined) ?? null, dateTo: (summary.date_to as string | undefined) ?? null })
+  const inOikos = (desc: string) => review.byRecord.has(desc) || !!review.txMatches[desc]
+  const invToImport = importInv ? inv.filter(r => selectedInv.has(r.desc as string) && !inOikos(r.desc as string)).length : 0
+  const txToImport = importTx ? tx.filter(r => selectedTx.has(r.desc as string) && !inOikos(r.desc as string)).length : 0
 
   return (
     <div className="space-y-6">
@@ -2832,10 +2843,10 @@ function RevolutTradingTab() {
                       {inv.slice(0, 100).map((r, i) => (
                         <tr key={i} className="border-b border-slate-100">
                           <td className="py-1 px-2">
-                            <ImportCheckboxCell status={r.status as string} checked={selectedInv.has(r.desc as string)}
+                            <ReviewCell review={review} rec={r} status={r.status as string} checked={importInv && selectedInv.has(r.desc as string)}
                               onToggle={v => setSelectedInv(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
                           </td>
-                          <td className="py-1 px-2"><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></td>
+                          <td className="py-1 px-2"><ReviewStatus review={review} rec={r}><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></ReviewStatus></td>
                           <td className="py-1 px-2">{r.date as string}</td>
                           <td className="py-1 px-2">{r.action as string}</td>
                           <td className="py-1 px-2 font-mono">{r.symbol as string}</td>
@@ -2875,10 +2886,18 @@ function RevolutTradingTab() {
                         {tx.slice(0, 100).map((r, i) => (
                           <tr key={i} className="border-b border-slate-100">
                             <td className="py-1 px-2">
-                              <ImportCheckboxCell status={r.status as string} checked={selectedTx.has(r.desc as string)}
+                              <span className={importTx ? '' : 'opacity-40 pointer-events-none'} title={importTx ? undefined : 'Tick “Cash transactions” to import these'}>
+                              <ReviewCell review={review} rec={r} status={r.status as string} checked={importTx && selectedTx.has(r.desc as string)}
                                 onToggle={v => setSelectedTx(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
+                            </span>
                             </td>
-                            <td className="py-1 px-2"><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></td>
+                            <td className="py-1 px-2">
+                              <ReviewStatus review={review} rec={r}><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></ReviewStatus>
+                              {r.status === 'in_oikos' && !!r.covered_by && (
+                                <div className="text-[11px] text-slate-500" title="Revolut moves the money for a buy into the trading account first; in Oikos the buy is paid straight from the cash account, so this top-up is already there">
+                                  paid with the trade: {String(r.covered_by)}
+                                </div>)}
+                            </td>
                             <td className="py-1 px-2">{r.date as string}</td>
                             <td className="py-1 px-2">{r.description as string}</td>
                             <td className="py-1 px-2 text-right">{fmtNum(Number(r.amount ?? 0), 2)}</td>
@@ -2896,11 +2915,11 @@ function RevolutTradingTab() {
           <div className="flex flex-wrap items-center gap-4 p-3 bg-slate-50 border border-slate-200 rounded-lg">
             <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
               <input type="checkbox" checked={importInv} onChange={e => setImportInv(e.target.checked)} />
-              Investments ({selInvCount} selected)
+              Investments ({importInv ? selInvCount : 0} selected)
             </label>
             <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
               <input type="checkbox" checked={importTx} onChange={e => setImportTx(e.target.checked)} />
-              Cash transactions ({selTxCount} selected)
+              Cash transactions ({importTx ? selTxCount : 0} selected)
             </label>
             {linkedAccountName && importTx && (
               <span className="text-xs text-blue-600">→ will land on <strong>{linkedAccountName}</strong></span>
@@ -2915,13 +2934,12 @@ function RevolutTradingTab() {
             />
           )}
 
-          {(importInv ? selInvCount : 0) + (importTx ? selTxCount : 0) > 0 ? (
-            <Button onClick={() => importMut.mutate()} disabled={importMut.isPending}>
-              {importMut.isPending ? <><Spinner size={14} /> Importing…</> : <>✅ Confirm Import ({(importInv ? selInvCount : 0) + (importTx ? selTxCount : 0)} records)</>}
-            </Button>
-          ) : (
-            <InfoBox>Nothing new to import.</InfoBox>
+          {accountId && (
+            <BrokerReconcilePanel review={review} shownDescs={new Set(inv.concat(tx).map(r => String(r.desc)))} />
           )}
+
+          <ApplyBar review={review} importCount={invToImport + txToImport} importing={importMut.isPending}
+            onImport={() => importMut.mutate()} onDone={() => parseMut.mutate()} />
           {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
           {importResult && <SuccessBox msg={`Import complete! Investments: ${(importResult as Record<string, unknown>).investments ?? 0} imported, ${(importResult as Record<string, unknown>).investments_skip ?? 0} skipped. Transactions: ${(importResult as Record<string, unknown>).transactions ?? 0} imported.`} />}
         </div>

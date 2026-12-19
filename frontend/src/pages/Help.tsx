@@ -1991,13 +1991,18 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <H2>Importers</H2>
         <P>Bring in transactions from banks and brokers instead of entering them by hand, grouped into three families:</P>
         <Note>
-          <b>Oikos against the broker (Saxo, Interactive Brokers).</b> The preview checks every broker record against
+          <b>Oikos against the broker (Saxo, Interactive Brokers, Revolut Trading).</b> The preview checks every broker record against
           Oikos and shows it once. A record not in Oikos has a tick box to import it. A record already in Oikos has, in
           place of the tick box, what to do with it: <i>🔗 Already in Oikos</i> when an investment in Oikos with no
           broker reference is the same trade (typically entered by hand or from a PDF statement), where{' '}
           <b>Link</b> gives it the broker's reference so the record counts as imported; <i>≈ Amount differs</i> when
           its cash in Oikos differs from the broker's; and <i>✅ In Oikos</i> for an IB deposit, fee or interest entry
-          that Oikos already has to the cent. Below the preview, the review lists what the preview has no line for:
+          that Oikos already has to the cent. In Revolut Trading a cash top-up or withdrawal shows <i>✅ In Oikos</i> when it is
+          the money for a trade that Oikos pays straight from the cash account: a payment or transfer into the brokerage
+          account of the same amount, on the day or up to 3 days apart. It is never imported again, since that would count
+          the money twice. Revolut's statement has no cash balance, so its cash check takes the cash the Revolut app
+          shows in the trading account, typed in. The cash rows follow <i>What to import</i>: with <i>Cash transactions</i>
+          unticked none of them is imported. Below the preview, the review lists what the preview has no line for:
           earlier records whose amount differs, and the investments in Oikos in the period that the broker has no record
           of (<i>📒 Only in Oikos</i>, to look into). One <b>Apply</b> button applies the actions and imports the ticked
           records together. For Interactive Brokers a trade typed in by hand is also recognised when its amount

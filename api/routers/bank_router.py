@@ -413,7 +413,7 @@ def broker_reconcile(data: dict):
     broker = data.get("broker")
     recs = [r for r in (data.get("records") or []) if r.get("desc")]
     acc_ids = [int(a) for a in (data.get("inv_account_ids") or []) if a]
-    if broker not in ("saxo", "ib") or not acc_ids:
+    if broker not in ("saxo", "ib", "revolut") or not acc_ids:
         raise HTTPException(400, "broker and inv_account_ids are required")
     dates = sorted(str(r.get("date"))[:10] for r in recs if r.get("date"))
     d_from = data.get("date_from") or (dates[0] if dates else None)
@@ -2262,6 +2262,45 @@ async def revolut_savings_import(
 
 # ── Revolut Trading ───────────────────────────────────────────────────────────
 
+def _revt_covered(tx_records: list, account_id: int) -> dict:
+    """Revolut Trading cash records (top-ups, withdrawals) that are already in Oikos. Revolut moves the money for a buy
+    into the trading account first, while Oikos pays the buy straight from the cash account, so a top-up matches a
+    transfer or a trade's payment into this brokerage account of the same amount (a withdrawal, one out of it): on the
+    day, else up to 3 days apart. One Oikos entry covers one record. Returns {desc: what covers it}."""
+    recs = [r for r in tx_records if r.get("amount") and r.get("date")
+            and str(r.get("description", "")).endswith(("Top-Up", "Withdrawal"))]
+    if not recs:
+        return {}
+    dates = sorted(str(r["date"])[:10] for r in recs)
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("""SELECT t.Transactions_Id, t.Date, t.Total_Amount, COALESCE(a.Accounts_Name, ''),
+                              COALESCE(s.Securities_Name, t.Description, '')
+                       FROM Transactions t
+                       JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
+                       LEFT JOIN Investments i ON i.Transactions_Id = t.Transactions_Id
+                       LEFT JOIN Securities s ON s.Securities_Id = i.Securities_Id
+                       WHERE t.Accounts_Id_Target = %s AND t.Accounts_Id <> %s
+                         AND t.Date BETWEEN (%s::date - 3) AND (%s::date + 3) AND NOT COALESCE(t.Is_Draft, FALSE)
+                       ORDER BY t.Date, t.Transactions_Id""", (account_id, account_id, dates[0], dates[-1]))
+        oikos = cur.fetchall()
+    used: set = set()
+    out: dict = {}
+    for window in (0, 3):
+        for r in recs:
+            if r["desc"] in out:
+                continue
+            d = _date.fromisoformat(str(r["date"])[:10])
+            for tid, dt, amt, acc, what in oikos:
+                # the cash account's side: -100 for a top-up of 100 into the trading account
+                if tid in used or abs(float(amt) + float(r["amount"])) >= 0.005 or abs((dt - d).days) > window:
+                    continue
+                used.add(tid)
+                out[r["desc"]] = f"{acc}, {dt.isoformat()}: {(what or '')[:60]}"
+                break
+    return out
+
+
 @router.post("/revolut-trading-parse")
 @_with_reconciled
 async def revolut_trading_parse(
@@ -2282,12 +2321,16 @@ async def revolut_trading_parse(
         fuzzy_inv -= existing_inv
         fuzzy_tx -= existing_tx
         sec_matches = preview_security_matches(inv_records)
+        covered = _revt_covered(tx_records, account_id)
 
         def _annotate(records, existing, fuzzy):
             out = []
             for r in records:
                 d = dict(r)
-                if r["desc"] in existing:
+                if r["desc"] in covered and r["desc"] not in existing:
+                    d["status"] = "in_oikos"
+                    d["covered_by"] = covered[r["desc"]]
+                elif r["desc"] in existing:
                     d["status"] = "exists"
                 elif r["desc"] in fuzzy:
                     d["status"] = "likely_dup"
@@ -2335,6 +2378,9 @@ async def revolut_trading_import(
         file_bytes = await file.read()
         df_raw = parse_revolut_trading_csv(file_bytes)
         inv_records, tx_records = build_trading_records(df_raw)
+        # a top-up already in Oikos as a trade's payment is never imported again (it would count the money twice)
+        covered = _revt_covered(tx_records, account_id)
+        tx_records = [r for r in tx_records if r["desc"] not in covered]
         if not replace_mode:
             existing_inv, existing_tx = check_existing_records(inv_records, tx_records, account_id)
             if sel_inv is None or sel_tx is None:

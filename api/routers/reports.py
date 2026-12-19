@@ -3340,7 +3340,7 @@ def get_budget_vs_actual(year: int = Query(2024), ref_years: int = Query(2)):
     hist_annual AS (
         SELECT s.Categories_Id,
                EXTRACT(year FROM t.Date)::int AS yr,
-               ABS(SUM(s.Amount *
+               (-SUM(s.Amount *
                    CASE WHEN cur.Currencies_ShortName = 'EUR' THEN 1
                         ELSE COALESCE(fx.FX_Rate, 1) END)) AS annual_spend
         FROM Splits s
@@ -3361,7 +3361,7 @@ def get_budget_vs_actual(year: int = Query(2024), ref_years: int = Query(2)):
     ),
     actual_year AS (
         SELECT s.Categories_Id,
-               ROUND(ABS(SUM(s.Amount *
+               ROUND((-SUM(s.Amount *
                    CASE WHEN cur.Currencies_ShortName = 'EUR' THEN 1
                         ELSE COALESCE(fx.FX_Rate, 1) END))::numeric, 2) AS actual_amount
         FROM Splits s
@@ -3377,7 +3377,7 @@ def get_budget_vs_actual(year: int = Query(2024), ref_years: int = Query(2)):
     ),
     prior_year AS (
         SELECT s.Categories_Id,
-               ROUND(ABS(SUM(s.Amount *
+               ROUND((-SUM(s.Amount *
                    CASE WHEN cur.Currencies_ShortName = 'EUR' THEN 1
                         ELSE COALESCE(fx.FX_Rate, 1) END))::numeric, 2) AS prior_amount
         FROM Splits s
@@ -5561,7 +5561,7 @@ def get_spending_trends(months: int = Query(12)):
     fx AS (SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate FROM Historical_FX ORDER BY Currencies_Id_1, Date DESC)
     SELECT DATE_TRUNC('month', t.Date)::date::text AS month,
            cr.top_category AS category,
-           ABS(SUM(s.Amount * CASE WHEN cur.Currencies_ShortName='EUR' THEN 1 ELSE COALESCE(fx.FX_Rate,1) END)) AS amount_eur
+           (-SUM(s.Amount * CASE WHEN cur.Currencies_ShortName='EUR' THEN 1 ELSE COALESCE(fx.FX_Rate,1) END)) AS amount_eur
     FROM Splits s
     JOIN Transactions t ON t.Transactions_Id=s.Transactions_Id
     JOIN cat_root cr ON cr.Categories_Id=s.Categories_Id
