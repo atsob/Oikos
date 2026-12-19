@@ -194,6 +194,19 @@ def run_sql(req: SqlRequest):
 
 # ── Data Export ────────────────────────────────────────────────────────────────
 
+def _excel_safe_times(df):
+    """Excel stores no time zones: columns of timestamptz values become the server's local time without a zone."""
+    import datetime as _dt
+    df = df.copy()
+    for col in df.columns:
+        s = df[col]
+        if isinstance(s.dtype, pd.DatetimeTZDtype):
+            df[col] = s.dt.tz_convert(_dt.datetime.now().astimezone().tzinfo).dt.tz_localize(None)
+        elif s.dtype == object and s.map(lambda v: isinstance(v, _dt.datetime) and v.tzinfo is not None).any():
+            df[col] = s.map(lambda v: v.astimezone().replace(tzinfo=None) if isinstance(v, _dt.datetime) and v.tzinfo is not None else v)
+    return df
+
+
 @router.get("/export-excel")
 def export_excel():
     from database.queries import export_all_data
@@ -203,7 +216,7 @@ def export_excel():
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         for sheet_name, df in data.items():
-            df.to_excel(writer, sheet_name=sheet_name[:31], index=False)
+            _excel_safe_times(df).to_excel(writer, sheet_name=sheet_name[:31], index=False)
     buf.seek(0)
     import datetime
     fname = f"oikos_export_{datetime.date.today()}.xlsx"

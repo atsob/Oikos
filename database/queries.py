@@ -8076,7 +8076,10 @@ def export_all_data() -> dict:
     result = {}
     for label, sql in _TABLES.items():
         try:
-            result[label] = pd.read_sql(sql, conn)
+            df = pd.read_sql(sql, conn)
+            # The AI search vectors (embedding) are hundreds of numbers a row: unreadable in Excel and, for the transactions and
+            # splits, hundreds of MB. Oikos rebuilds them on its own.
+            result[label] = df.drop(columns=[c for c in df.columns if c.lower() == "embedding"])
         except Exception:
             pass
     conn.close()
