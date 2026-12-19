@@ -929,7 +929,11 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           (charged although the statement was paid in full by its due date) are worth asking the bank about, and they are
           also a recommendation. A payment made on the due date itself may reach the card a day later. The due date of
           past statements is assumed from the card's payment template, and a charge from before the first rate entered
-          uses that first rate: enter older rates (with their dates) for a closer check.
+          uses that first rate: enter older rates (with their dates) for a closer check. Once you have looked into a
+          charge (asked the bank, got it refunded), <b>Mark as checked…</b> keeps your note with it and takes it out of
+          the warning; <i>undo</i> brings it back. A recommendation can be <b>dismissed</b>: it stays hidden until its
+          figure changes (more interest charged, a new rate), and <i>Show … dismissed</i> lists them to restore. A paying
+          account that cannot cover a statement cannot be dismissed.
         </P>
         <Note>
           <b>Recommendations</b>: a card without rates; interest paid in the last 12 months, with what the same balance would
@@ -2477,6 +2481,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <Note>
           A Limited user keeps their <b>own Plan</b> (the dated steps), <b>Retirement plans</b>, <b>Budgets</b> and <b>Goals</b>, apart from the household's and from every other user's: each starts empty,
           the Retirement planner and Budget vs Actual work from their accounts, and the Telegram reminder and the AI summaries stay with the admin. A Read-only user can read but not change them.
+          A Read-only user can instead be set to see the <b>household's</b> Plan, Retirement plans, Budgets and Goals (edit the user, tick
+          <i>Sees the household's Plan…</i>): useful for the login an MCP server or an assistant uses, which has none of its own. It still
+          cannot change them, and their text and saved figures can mention accounts the user is not given.
           Everyone can change their own password under Account.
         </Note>
         <H3>Signing in from the internet</H3>

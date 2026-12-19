@@ -353,8 +353,63 @@ def check_charge(cur, card: dict, tx_id: int, charged_on: date, actual: float) -
     return out
 
 
+def _checked(cur) -> dict:
+    try:
+        cur.execute("SELECT Transactions_Id, Note, Checked_At FROM Card_Interest_Checks")
+        return {r[0]: {"note": r[1], "at": r[2].isoformat()} for r in cur.fetchall()}
+    except Exception:
+        cur.connection.rollback()
+        return {}
+
+
+def mark_checked(tx_id: int, note: str | None) -> None:
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""INSERT INTO Card_Interest_Checks (Transactions_Id, Note) VALUES (%s, %s)
+                       ON CONFLICT (Transactions_Id) DO UPDATE SET Note = EXCLUDED.Note, Checked_At = CURRENT_TIMESTAMP""",
+                    (tx_id, (note or "").strip()[:255] or None))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def unmark_checked(tx_id: int) -> None:
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM Card_Interest_Checks WHERE Transactions_Id = %s", (tx_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# Recommendations you dismiss (their keys), kept in App Settings; a key carries the figure it is about, so a recommendation
+# whose figure changes comes back. Critical ones (a paying account short) cannot be dismissed.
+_DISMISSED_KEY = "card_recs_dismissed"
+
+
+def _dismissed() -> list[str]:
+    import json
+    from database.queries import get_app_setting
+    try:
+        return list(json.loads(get_app_setting(_DISMISSED_KEY) or "[]"))
+    except Exception:
+        return []
+
+
+def set_dismissed(key: str, dismissed: bool) -> None:
+    import json
+    from database.queries import save_app_setting
+    keys = [k for k in _dismissed() if k != key]
+    if dismissed:
+        keys.append(key)
+    save_app_setting(_DISMISSED_KEY, json.dumps(keys[-200:]))
+
+
 def check_charges(cur, cards: list[dict], today: date) -> list[dict]:
     since = today - timedelta(days=CHECK_MONTHS * 31)
+    marks = _checked(cur)
     out = []
     for c in cards:
         if not c["statement_day"]:
@@ -362,7 +417,9 @@ def check_charges(cur, cards: list[dict], today: date) -> list[dict]:
         for tx_id, d, amt, _desc in _interest_charges(cur, c["id"], since):
             if _f(amt) < 0.005:
                 continue                    # a refunded interest charge
-            out.append(check_charge(cur, c, tx_id, d, _f(amt)))
+            x = check_charge(cur, c, tx_id, d, _f(amt))
+            x["checked"] = marks.get(tx_id)
+            out.append(x)
     out.sort(key=lambda r: r["date"], reverse=True)
     return out
 
@@ -468,16 +525,21 @@ def report(today: date | None = None, ids: list[int] | None = None) -> dict:
                 r["statement"]["pay_from_short"] = r["pay_from_balance"] is not None and r["pay_from_balance"] < total - 0.005
         checks = check_charges(cur, cards, today)
         recs = _recommendations(out, best_save)
-        wrong = [x for x in checks if x["verdict"] in ("higher", "not_expected")]
+        wrong = [x for x in checks if x["verdict"] in ("higher", "not_expected") and not x.get("checked")]
         if wrong:
             extra = sum(x["actual"] - (x["from_purchase"] if x["verdict"] == "higher" else 0) for x in wrong)
-            recs.insert(0, {"level": "warning", "card": None,
+            recs.insert(0, {"level": "warning", "card": None, "key": "check:" + ",".join(str(x["transaction_id"]) for x in wrong),
                             "title": f"{len(wrong)} interest charge{'s' if len(wrong) > 1 else ''} to check with the bank",
                             "detail": (f"More than Oikos works out from your transactions and the card's rates, by about €{extra:,.2f} in all"
                                        " (or charged although the statement was paid in full by its due date). See Interest charged, checked, below;"
                                        " a payment recorded late or a rate that changed can explain it too."),
                             "saving": None})
-        return {"cards": out, "recommendations": recs, "as_of": today.isoformat(),
+        gone = set(_dismissed())
+        for r in recs:
+            r["dismissible"] = r["level"] != "critical" and bool(r.get("key"))
+        dismissed = [r for r in recs if r["dismissible"] and r["key"] in gone]
+        recs = [r for r in recs if not (r["dismissible"] and r["key"] in gone)]
+        return {"cards": out, "recommendations": recs, "dismissed_recommendations": dismissed, "as_of": today.isoformat(),
                 "best_savings_rate": best_save, "interest_checks": checks}
     finally:
         conn.close()
@@ -495,7 +557,7 @@ def _recommendations(cards: list[dict], best_save: float | None) -> list[dict]:
     rated = [c for c in cards if c["rate"]]
     for c in cards:
         if not c["rate"]:
-            recs.append({"level": "info", "card": c["name"], "title": f"No interest rate for {c['name']}",
+            recs.append({"level": "info", "card": c["name"], "key": f"no_rate:{c['id']}", "title": f"No interest rate for {c['name']}",
                          "detail": "Set the card's rates in Static Data → Accounts → % (purchases, cash withdrawals), as the bank's rate sheet gives them, so its cost can be worked out."})
     cheapest = min(rated, key=lambda c: _eff(c["rate"])) if rated else None
     for c in cards:
@@ -513,20 +575,20 @@ def _recommendations(cards: list[dict], best_save: float | None) -> list[dict]:
             if best_save is not None and r:
                 detail += (f" Paying it off from savings instead saves about {r - best_save:.2f}% a year: your best savings rate is "
                            f"{best_save:.2f}%, the card's {r:.2f}%.")
-            recs.append({"level": "warning", "card": c["name"], "title": f"Interest paid on {c['name']}", "detail": detail,
+            recs.append({"level": "warning", "card": c["name"], "key": f"interest:{c['id']}:{paid:.2f}", "title": f"Interest paid on {c['name']}", "detail": detail,
                          "saving": saving})
         w = c["last_12m"].get("withdrawals")
         if w:
             r = _eff(c["rate"], "cash") or _eff(c["rate"])
             est = round(c["last_12m"]["withdrawn"] * (r or 0) / 100 * 30 / 365, 2) if r else None
-            recs.append({"level": "warning", "card": c["name"], "title": f"Cash withdrawals with {c['name']}",
+            recs.append({"level": "warning", "card": c["name"], "key": f"cash:{c['id']}:{w}:{c['last_12m']['withdrawn']:.2f}", "title": f"Cash withdrawals with {c['name']}",
                          "detail": (f"{w} cash withdrawal{'s' if w != 1 else ''} (€{c['last_12m']['withdrawn']:,.2f}) in the last 12 months. "
                                     f"A card charges interest on cash from the day it is taken, even when the statement is paid in full"
                                     + (f" — at {r:.2f}%, about €{est:,.2f} for a month" if est is not None else "")
                                     + ", plus the withdrawal fee. A debit card from a current account costs nothing in interest.")})
         st = c["statement"]
         if st and st["owed"] >= 0.01 and not c["pay_from"]:
-            recs.append({"level": "warning", "card": c["name"], "title": f"No automatic payment for {c['name']}",
+            recs.append({"level": "warning", "card": c["name"], "key": f"no_template:{c['id']}", "title": f"No automatic payment for {c['name']}",
                          "detail": "There is no card-payment template paying this card, so nothing makes sure the statement is paid in full by its due date. Add one in Recurring (a transfer into the card, marked as a card payment)."})
         elif st and st.get("pay_from_short"):
             also = st["pay_from_needs"] - st["owed"]
@@ -538,11 +600,11 @@ def _recommendations(cards: list[dict], best_save: float | None) -> list[dict]:
         order = sorted(rated, key=lambda c: _eff(c["rate"]))
         lo, hi = order[0], order[-1]
         if _eff(hi["rate"]) > _eff(lo["rate"]):
-            recs.append({"level": "info", "card": None, "title": "Cheapest card to carry a balance",
+            recs.append({"level": "info", "card": None, "key": f"cheapest:{lo['id']}:{hi['id']}:{_eff(lo['rate']):.2f}:{_eff(hi['rate']):.2f}", "title": "Cheapest card to carry a balance",
                          "detail": (f"If a balance ever has to be carried, carry it on {lo['name']} ({_eff(lo['rate']):.2f}% with the levy); "
                                     f"{hi['name']} is the dearest at {_eff(hi['rate']):.2f}%. Paid in full by the due date, every card costs nothing.")})
     if not any(r["level"] in ("warning", "critical") for r in recs) and rated:
-        recs.insert(0, {"level": "ok", "card": None, "title": "No interest paid",
+        recs.insert(0, {"level": "ok", "card": None, "key": "ok", "title": "No interest paid",
                         "detail": "No card was charged interest in the last 12 months and no cash was withdrawn with a card: every statement was paid in full."})
     return recs
 

@@ -73,13 +73,13 @@ export const getMe = (): Promise<{ username: string; role: 'admin' | 'limited' |
 export const changePassword = (currentPassword: string, newPassword: string): Promise<{ ok: boolean }> =>
   api.post('/auth/change-password', { current_password: currentPassword, new_password: newPassword }).then(r => r.data)
 
-export const getUsers = (): Promise<{ users_id: number; username: string; created_at: string; role: 'admin' | 'limited' | 'readonly'; account_ids: number[]; mfa_enabled: boolean }[]> =>
+export const getUsers = (): Promise<{ users_id: number; username: string; created_at: string; role: 'admin' | 'limited' | 'readonly'; account_ids: number[]; mfa_enabled: boolean; shares_household?: boolean }[]> =>
   api.get('/auth/users').then(r => r.data)
 
 export const addUser = (username: string, password: string, role: 'admin' | 'limited' | 'readonly' = 'admin', accountIds: number[] = []): Promise<{ users_id: number; username: string }> =>
   api.post('/auth/users', { username, password, role, account_ids: accountIds }).then(r => r.data)
 
-export const updateUserAccess = (usersId: number, body: { role: 'admin' | 'limited' | 'readonly'; account_ids: number[]; new_password?: string }): Promise<{ ok: boolean }> =>
+export const updateUserAccess = (usersId: number, body: { role: 'admin' | 'limited' | 'readonly'; account_ids: number[]; new_password?: string; shares_household?: boolean }): Promise<{ ok: boolean }> =>
   api.put(`/auth/users/${usersId}`, body).then(r => r.data)
 
 export const deleteUser = (usersId: number): Promise<{ ok: boolean }> =>
@@ -1598,12 +1598,21 @@ export type InterestCheck = {
   last_payment?: string | null; first_payment_after_due?: string | null; paid_on_due_day?: boolean
   cash_withdrawn?: number; cash_interest?: number; from_statement?: number; from_purchase?: number; difference?: number
   verdict: 'matches' | 'higher' | 'lower' | 'not_expected' | 'no_rate'; basis?: 'statement' | 'purchase' | null
+  checked?: { note: string | null; at: string } | null
+}
+export type CardRecommendation = {
+  level: 'ok' | 'info' | 'warning' | 'critical'; card: string | null; title: string; detail: string; saving?: number | null
+  key?: string; dismissible?: boolean
 }
 export type CreditCardsReport = {
   cards: CreditCardRow[]; as_of: string; best_savings_rate?: number | null; interest_checks?: InterestCheck[]
-  recommendations: { level: 'ok' | 'info' | 'warning' | 'critical'; card: string | null; title: string; detail: string; saving?: number | null }[]
+  recommendations: CardRecommendation[]; dismissed_recommendations?: CardRecommendation[]
 }
 export const getCreditCards = (): Promise<CreditCardsReport> => api.get('/reports/credit-cards').then(r => r.data)
+export const markInterestChecked = (txId: number, note: string) => api.post(`/reports/credit-cards/checked/${txId}`, { note }).then(r => r.data)
+export const unmarkInterestChecked = (txId: number) => api.delete(`/reports/credit-cards/checked/${txId}`).then(r => r.data)
+export const dismissCardRecommendation = (key: string, dismissed = true) =>
+  api.post('/reports/credit-cards/dismiss', { key, dismissed }).then(r => r.data)
 export const getCardRates = (accountsId: number): Promise<CardRate[]> =>
   api.get('/static-data/card-interest-rates', { params: { accounts_id: accountsId } }).then(r => r.data)
 export const saveCardRate = (data: Record<string, unknown>) => api.post('/static-data/card-interest-rates', data).then(r => r.data)

@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { X } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Spinner, Tooltip, useEscapeKey } from '@/components/ui'
 import { fmtEur, fmtDate } from '@/lib/utils'
-import { getCreditCards, type CreditCardRow, type CardScenario, type InterestCheck } from '@/lib/api'
+import { getCreditCards, markInterestChecked, unmarkInterestChecked, dismissCardRecommendation, type CreditCardRow, type CardScenario, type InterestCheck, type CardRecommendation } from '@/lib/api'
 import CardRatesModal from '@/components/CardRates'
 
 // Reports → Credit Cards: each card's rates, what its current statement would cost if it were not paid in full — worked out
@@ -154,6 +154,14 @@ function ChargesModal({ card, kind, onClose }: { card: CreditCardRow; kind: 'int
 
 function InterestChecks({ checks }: { checks: InterestCheck[] }) {
   const navigate = useNavigate()
+  const qc = useQueryClient()
+  const refresh = () => qc.invalidateQueries({ queryKey: ['credit-cards'] })
+  const mark = useMutation({ mutationFn: ({ id, note }: { id: number; note: string }) => markInterestChecked(id, note), onSuccess: refresh })
+  const unmark = useMutation({ mutationFn: (id: number) => unmarkInterestChecked(id), onSuccess: refresh })
+  const ask = (x: InterestCheck) => {
+    const note = window.prompt('Checked with the bank? A short note (refunded, bank confirmed, my payment was late…):', x.checked?.note ?? '')
+    if (note !== null) mark.mutate({ id: x.transaction_id, note })
+  }
   if (!checks.length) return <p className="text-xs text-slate-500">No interest charged on any card in the last 24 months.</p>
   return (
     <table className="w-full text-xs max-w-5xl">
@@ -176,12 +184,58 @@ function InterestChecks({ checks }: { checks: InterestCheck[] }) {
             <td className="py-1 px-2 text-right tabular-nums">{fmtEur(x.actual)}</td>
             <td className={`py-1 px-2 text-right tabular-nums ${x.basis === 'statement' ? 'font-semibold' : ''}`}>{x.from_statement != null ? fmtEur(x.from_statement) : '—'}</td>
             <td className={`py-1 px-2 text-right tabular-nums ${x.basis === 'purchase' ? 'font-semibold' : ''}`}>{x.from_purchase != null ? fmtEur(x.from_purchase) : '—'}</td>
-            <td className={`py-1 px-2 whitespace-nowrap ${VERDICT[x.verdict].cls}`}>{VERDICT[x.verdict].label}</td>
-            <td className="py-1 pl-2 text-slate-600">{why(x)}</td>
+            <td className="py-1 px-2 whitespace-nowrap">
+              <div className={x.checked ? 'text-slate-500' : VERDICT[x.verdict].cls}>{VERDICT[x.verdict].label}</div>
+              {x.checked ? (
+                <div className="text-[11px] text-green-700">✓ Checked {fmtDate(x.checked.at.slice(0, 10))}{' '}
+                  <button className="no-print text-blue-600 hover:underline" onClick={() => unmark.mutate(x.transaction_id)}>undo</button>
+                </div>
+              ) : x.verdict !== 'matches' && (
+                <button className="no-print text-[11px] text-blue-600 hover:underline" onClick={() => ask(x)}>Mark as checked…</button>
+              )}
+            </td>
+            <td className="py-1 pl-2 text-slate-600">
+              {x.checked?.note && <div className="text-green-800 font-medium">Your note: {x.checked.note}</div>}
+              {why(x)}
+            </td>
           </tr>
         ))}
       </tbody>
     </table>
+  )
+}
+
+function Recommendations({ recs, dismissed }: { recs: CardRecommendation[]; dismissed: CardRecommendation[] }) {
+  const qc = useQueryClient()
+  const [showDismissed, setShowDismissed] = useState(false)
+  const dismiss = useMutation({
+    mutationFn: ({ key, on }: { key: string; on: boolean }) => dismissCardRecommendation(key, on),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['credit-cards'] }),
+  })
+  const box = (r: CardRecommendation, i: number, gone: boolean) => (
+    <div key={r.key ?? i} className={`border rounded-lg px-3 py-2 text-sm ${gone ? 'border-slate-200 bg-slate-50 text-slate-500' : LEVEL[r.level]}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="font-medium">{ICON[r.level]} {r.title}{r.saving ? <span className="ml-2 text-xs font-normal">saves about {fmtEur(r.saving)} a year</span> : null}</div>
+        {r.dismissible && r.key && (
+          <button className="no-print shrink-0 text-xs text-slate-500 hover:text-slate-800 hover:underline"
+            title={gone ? 'Show it among the recommendations again' : 'Hide it until its figure changes'}
+            onClick={() => dismiss.mutate({ key: r.key!, on: !gone })}>{gone ? 'Restore' : 'Dismiss'}</button>
+        )}
+      </div>
+      <div className="text-xs mt-0.5">{r.detail}</div>
+    </div>
+  )
+  return (
+    <div className="space-y-2">
+      {recs.map((r, i) => box(r, i, false))}
+      {!recs.length && <p className="text-xs text-slate-500">Nothing to recommend.</p>}
+      {dismissed.length > 0 && (
+        <button className="no-print text-xs text-blue-600 hover:underline" onClick={() => setShowDismissed(v => !v)}>
+          {showDismissed ? 'Hide' : 'Show'} {dismissed.length} dismissed
+        </button>
+      )}
+      {showDismissed && dismissed.map((r, i) => box(r, i, true))}
+    </div>
   )
 }
 
@@ -203,14 +257,7 @@ export default function CreditCards() {
       </p>
 
       <Section title="Recommendations">
-        <div className="space-y-2">
-          {data.recommendations.map((r, i) => (
-            <div key={i} className={`border rounded-lg px-3 py-2 text-sm ${LEVEL[r.level]}`}>
-              <div className="font-medium">{ICON[r.level]} {r.title}{r.saving ? <span className="ml-2 text-xs font-normal">saves about {fmtEur(r.saving)} a year</span> : null}</div>
-              <div className="text-xs mt-0.5">{r.detail}</div>
-            </div>
-          ))}
-        </div>
+        <Recommendations recs={data.recommendations} dismissed={data.dismissed_recommendations ?? []} />
       </Section>
 
       <Section title="Rates" tip="The rate in force today, with the levy added. Cheapest first.">

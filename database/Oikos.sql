@@ -884,6 +884,8 @@ CREATE TABLE IF NOT EXISTS Users (
 
 -- Roles: 'admin' (everything), 'limited' (read and write on the accounts mapped to the user below) or 'readonly' (read only on those accounts) — api/access.py.
 ALTER TABLE Users ADD COLUMN IF NOT EXISTS Role TEXT NOT NULL DEFAULT 'admin';
+-- A read-only user that reads the household's Plan, Retirement plans, Budgets and Goals instead of its own (Tools → Users; an MCP server's login, say).
+ALTER TABLE Users ADD COLUMN IF NOT EXISTS Shares_Household BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE TABLE IF NOT EXISTS User_Account_Access (
     Users_Id    INTEGER NOT NULL REFERENCES Users(Users_Id) ON DELETE CASCADE,
     Accounts_Id INTEGER NOT NULL REFERENCES Accounts(Accounts_Id) ON DELETE CASCADE,
@@ -1041,6 +1043,13 @@ CREATE TABLE IF NOT EXISTS Recurring_Matches (
     Status                VARCHAR(10) NOT NULL DEFAULT 'linked',
     Matched_At            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (Templates_Id, Transactions_Id)
+);
+
+-- Reports → Credit Cards: an interest charge you have looked into, with a note; it leaves the warning (database/card_interest.py).
+CREATE TABLE IF NOT EXISTS Card_Interest_Checks (
+    Transactions_Id  INTEGER PRIMARY KEY REFERENCES Transactions(Transactions_Id) ON DELETE CASCADE,
+    Note             VARCHAR(255),
+    Checked_At       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Reports → Credit Cards: each card's rates (purchases, cash withdrawals), the levy added on top (Greece: N. 128/75, 0.60%),

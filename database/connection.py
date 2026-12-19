@@ -384,6 +384,14 @@ def _seed_reference_data(conn) -> None:
 def _run_startup_migrations():
     """Run idempotent DDL migrations on startup (once per process)."""
     _STMTS = [
+        # A read-only user that sees the household's Plan, Retirement plans, Budgets and Goals instead of its own (an MCP server's login) — api/access.owner_now
+        "ALTER TABLE Users ADD COLUMN IF NOT EXISTS Shares_Household BOOLEAN NOT NULL DEFAULT FALSE",
+        # Reports -> Credit Cards: an interest charge you have looked into (with the bank, say), with a note — database/card_interest.py
+        """CREATE TABLE IF NOT EXISTS Card_Interest_Checks (
+            Transactions_Id  INTEGER PRIMARY KEY REFERENCES Transactions(Transactions_Id) ON DELETE CASCADE,
+            Note             VARCHAR(255),
+            Checked_At       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""",
         # Recurring: a template's entry already in Oikos (imported, or typed before it came due), linked instead of a draft
         # copy being made; 'linked' until acknowledged, 'seen', or 'rejected' (never offered again) — database/recurring_match.py
         """CREATE TABLE IF NOT EXISTS Recurring_Matches (

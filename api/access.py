@@ -20,7 +20,8 @@ Three layers keep a restricted user to their accounts:
   2. the endpoints narrow their own queries (`scope_sql`, `narrow_ids`, `_parse_account_ids`);
   3. on a *read* request every database connection the request opens shows only the user's accounts (temporary views, database/connection.py), so a report that
      forgot to narrow itself still cannot see what is not theirs. A read that is a POST (a report that takes its filters in the body) says so with `reads=True`.
-Plans, Retirement plans and Budgets are the user's own: each restricted user has theirs, apart from the household's (`owner_now`).
+Plans, Retirement plans and Budgets are the user's own: each restricted user has theirs, apart from the household's (`owner_now`) — except a read-only user
+set to share the household's (Users.Shares_Household, Tools → Users), which reads the household's instead.
 """
 from __future__ import annotations
 
@@ -228,6 +229,8 @@ def owner_now() -> int | None:
     u = _CURRENT.get()
     if not u or u.get("role", "admin") == "admin":
         return None
+    if u.get("role") == "readonly" and u.get("shares_household"):
+        return None                       # a read-only user set to see the household's (Tools → Users); it still cannot change them
     return int(u["users_id"])
 
 

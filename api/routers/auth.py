@@ -14,7 +14,7 @@ from database.queries import (
     ROLES, add_trusted_device, clear_login_failures, clear_user_mfa, create_mfa_pending, create_session, create_user,
     delete_mfa_pending, delete_other_sessions, delete_session, delete_trusted_devices, delete_user, get_mfa_pending,
     get_user_by_username, get_user_mfa, list_trusted_devices, list_users, login_failure_counts, mark_session_mfa,
-    record_login_failure, set_user_access, set_user_mfa, update_password, use_trusted_device,
+    record_login_failure, set_user_access, set_shares_household, set_user_mfa, update_password, use_trusted_device,
 )
 
 router = APIRouter()
@@ -385,6 +385,8 @@ def update_user_access(users_id: int, body: dict, _user: dict = Depends(require_
         set_user_access(users_id, role, account_ids)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    if "shares_household" in body:
+        set_shares_household(users_id, bool(body.get("shares_household")) and role == "readonly")
     if new_pw:
         update_password(users_id, bcrypt.hashpw(new_pw.encode(), bcrypt.gensalt()).decode())
     return {"ok": True}

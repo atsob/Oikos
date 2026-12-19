@@ -845,7 +845,7 @@ def get_session(token_hash: str) -> dict | None:
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute("""
-            SELECT u.Users_Id, u.Username, u.Role, s.Mfa, u.Mfa_Enabled_At IS NOT NULL
+            SELECT u.Users_Id, u.Username, u.Role, s.Mfa, u.Mfa_Enabled_At IS NOT NULL, COALESCE(u.Shares_Household, FALSE)
             FROM Sessions s
             JOIN Users u ON u.Users_Id = s.Users_Id
             WHERE s.Token_Hash = %s AND s.Expires_At > now()
@@ -860,7 +860,8 @@ def get_session(token_hash: str) -> dict | None:
         if role != "admin":
             cur.execute("SELECT Accounts_Id FROM User_Account_Access WHERE Users_Id = %s ORDER BY Accounts_Id", (row[0],))
             accounts = [r[0] for r in cur.fetchall()]
-        return {"users_id": row[0], "username": row[1], "role": role, "accounts": accounts, "mfa_enabled": bool(row[4])}
+        return {"users_id": row[0], "username": row[1], "role": role, "accounts": accounts, "mfa_enabled": bool(row[4]),
+                "shares_household": role == "readonly" and bool(row[5])}
 
 
 def delete_session(token_hash: str) -> None:
@@ -918,9 +919,10 @@ def list_users() -> list[dict]:
     """All accounts (no password hashes), oldest first."""
     with get_db() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT Users_Id, Username, Created_At, Role, Mfa_Enabled_At IS NOT NULL FROM Users ORDER BY Users_Id")
+        cur.execute("""SELECT Users_Id, Username, Created_At, Role, Mfa_Enabled_At IS NOT NULL, COALESCE(Shares_Household, FALSE)
+                       FROM Users ORDER BY Users_Id""")
         users = [{"users_id": r[0], "username": r[1], "created_at": r[2], "role": r[3] or "admin", "account_ids": [],
-                  "mfa_enabled": bool(r[4])} for r in cur.fetchall()]
+                  "mfa_enabled": bool(r[4]), "shares_household": (r[3] == "readonly") and bool(r[5])} for r in cur.fetchall()]
         cur.execute("SELECT Users_Id, Accounts_Id FROM User_Account_Access ORDER BY Accounts_Id")
         by_user: dict[int, list[int]] = {}
         for uid, aid in cur.fetchall():
@@ -931,6 +933,13 @@ def list_users() -> list[dict]:
 
 
 ROLES = ("admin", "limited", "readonly")
+
+
+def set_shares_household(users_id: int, on: bool) -> None:
+    """A read-only user reads the household's Plan, Retirement plans, Budgets and Goals (on) or its own (off). Only read-only users keep it on."""
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("UPDATE Users SET Shares_Household = (%s AND Role = 'readonly') WHERE Users_Id = %s", (bool(on), users_id))
 
 
 def create_user(username: str, password_hash: str, role: str = "admin", account_ids: list[int] | None = None) -> int:

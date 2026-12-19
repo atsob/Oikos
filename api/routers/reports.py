@@ -8709,3 +8709,26 @@ def get_credit_cards():
     from database.card_interest import report
     from api.access import scope_now
     return report(ids=None if scope_now() is None else sorted(scope_now()))
+
+
+@router.post("/credit-cards/checked/{transaction_id}")
+def mark_card_interest_checked(transaction_id: int, data: dict):
+    """An interest charge you have looked into (with the bank, say): it leaves the warning, with your note."""
+    from database.card_interest import mark_checked
+    mark_checked(transaction_id, data.get("note"))
+    return {"checked": transaction_id}
+
+
+@router.delete("/credit-cards/checked/{transaction_id}")
+def unmark_card_interest_checked(transaction_id: int):
+    from database.card_interest import unmark_checked
+    unmark_checked(transaction_id)
+    return {"unchecked": transaction_id}
+
+
+@router.post("/credit-cards/dismiss")
+def dismiss_card_recommendation(data: dict):
+    """Dismiss a Credit Cards recommendation by its key ({"key", "dismissed": false} brings it back)."""
+    from database.card_interest import set_dismissed
+    set_dismissed(str(data["key"]), bool(data.get("dismissed", True)))
+    return {"ok": True}

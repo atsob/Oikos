@@ -61,7 +61,7 @@ export default function UsersAccess() {
   const { data: users = [], isLoading } = useQuery({ queryKey: ['auth-users'], queryFn: getUsers })
   const { data: accounts = [] } = useQuery({ queryKey: ['allAccountsForPreset'], queryFn: () => getAccounts() })
   const nameOf = useMemo(() => new Map((accounts as Row[]).map(a => [Number(a.id), String(a.name)])), [accounts])
-  const [form, setForm] = useState<{ id: number | null; username: string; password: string; role: Role; accountIds: number[] } | null>(null)
+  const [form, setForm] = useState<{ id: number | null; username: string; password: string; role: Role; accountIds: number[]; shares?: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -69,8 +69,11 @@ export default function UsersAccess() {
     if (!form) return
     setError(null); setSaving(true)
     try {
-      if (form.id == null) await addUser(form.username.trim(), form.password, form.role, form.accountIds)
-      else await updateUserAccess(form.id, { role: form.role, account_ids: form.accountIds, new_password: form.password || undefined })
+      const shares_household = form.role === 'readonly' && !!form.shares
+      if (form.id == null) {
+        const r = await addUser(form.username.trim(), form.password, form.role, form.accountIds)
+        if (shares_household && r?.users_id) await updateUserAccess(r.users_id, { role: form.role, account_ids: form.accountIds, shares_household })
+      } else await updateUserAccess(form.id, { role: form.role, account_ids: form.accountIds, new_password: form.password || undefined, shares_household })
       setForm(null)
       qc.invalidateQueries({ queryKey: ['auth-users'] })
     } catch (e) { setError(errMsg(e, 'Could not save the user.')) } finally { setSaving(false) }
@@ -103,6 +106,7 @@ export default function UsersAccess() {
                   <span className="font-medium text-slate-800">{u.username}</span>
                   {u.username === me?.username && <span className="text-xs text-slate-400 ml-1.5">(you)</span>}
                   <span className={`text-xs ml-2 px-1.5 py-0.5 rounded ${u.role === 'admin' ? 'bg-blue-50 text-blue-700' : u.role === 'limited' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>{ROLE_LABEL[u.role]}</span>
+                  {u.shares_household && <span className="text-xs ml-2 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700" title="Sees the household's Plan, Retirement plans, Budgets and Goals">household plans</span>}
                   <span className="text-xs text-slate-400 ml-2">since {fmtDate(u.created_at)}</span>
                   <span title={u.mfa_enabled ? 'Two-factor sign-in on' : u.role === 'admin' ? 'Two-factor sign-in not set up yet — required at the next sign-in' : 'Two-factor sign-in off'}
                     className={`inline-flex items-center gap-0.5 text-xs ml-2 ${u.mfa_enabled ? 'text-green-700' : 'text-slate-400'}`}>
@@ -112,7 +116,7 @@ export default function UsersAccess() {
                 </div>
                 <div className="flex gap-2 shrink-0">
                   <button title="Edit role and accounts" className="text-slate-400 hover:text-blue-600"
-                    onClick={() => { setForm({ id: u.users_id, username: u.username, password: '', role: u.role, accountIds: ids }); setError(null) }}><Pencil size={14} /></button>
+                    onClick={() => { setForm({ id: u.users_id, username: u.username, password: '', role: u.role, accountIds: ids, shares: !!u.shares_household }); setError(null) }}><Pencil size={14} /></button>
                   {u.mfa_enabled && u.username !== me?.username && (
                     <button title="Reset two-factor sign-in (lost phone and recovery codes)" className="text-slate-400 hover:text-amber-600"
                       onClick={() => resetMfa(u.users_id, u.username)}><ShieldOff size={14} /></button>
@@ -139,6 +143,13 @@ export default function UsersAccess() {
               {(['admin', 'limited', 'readonly'] as Role[]).map(r => <option key={r} value={r}>{ROLE_LABEL[r]} — {ROLE_HELP[r]}</option>)}
             </Select>
           </label>
+          {form.role === 'readonly' && (
+            <label className="flex items-start gap-2 text-xs text-slate-600">
+              <input type="checkbox" className="mt-0.5" checked={!!form.shares} onChange={e => setForm({ ...form, shares: e.target.checked })} />
+              <span><b>Sees the household's Plan, Retirement plans, Budgets and Goals</b> instead of its own (it cannot change them). For a
+                login used by an MCP server or an assistant, say. Their text and saved figures can mention accounts this user is not given.</span>
+            </label>
+          )}
           {form.role !== 'admin' && <AccountPicker value={form.accountIds} onChange={ids => setForm({ ...form, accountIds: ids })} />}
           <div className="flex gap-2">
             <Button size="sm" disabled={saving || (form.id == null && (!form.username.trim() || form.password.length < 8)) || (form.role !== 'admin' && form.accountIds.length === 0)} onClick={save}>{saving ? 'Saving…' : 'Save'}</Button>
