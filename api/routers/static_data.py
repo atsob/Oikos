@@ -909,6 +909,30 @@ def delete_account_interest_rate_schedule(schedule_id: int):
         conn.close()
 
 
+
+# ── Credit-card interest rates (Reports → Credit Cards; database/card_interest.py) ──────────────────
+
+@router.get("/card-interest-rates")
+def get_card_interest_rates(accounts_id: int = Query(...)):
+    from database.card_interest import list_rates
+    return list_rates(accounts_id)
+
+
+@router.post("/card-interest-rates")
+def save_card_interest_rate(data: dict):
+    from database.card_interest import save_rate
+    try:
+        return {"id": save_rate(data)}
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
+@router.delete("/card-interest-rates/{rate_id}")
+def delete_card_interest_rate(rate_id: int):
+    from database.card_interest import delete_rate
+    delete_rate(rate_id)
+    return {"deleted": rate_id}
+
 # ── Securities ────────────────────────────────────────────────────────────────
 
 @router.get("/securities")

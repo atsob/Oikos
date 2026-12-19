@@ -4,6 +4,7 @@ import { usePersist, useGridColumnState, useGridScrollState, useGridFilterState,
 import { useShownCount, countText } from '@/lib/rowCount'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import AppGrid from '@/components/AppGrid'
+import CardRatesModal from '@/components/CardRates'
 import type { RowClickedEvent } from 'ag-grid-community'
 import {
   api,
@@ -650,6 +651,7 @@ function AccountsTab({ search, onSearchChange }: { search: string; onSearchChang
   const [showInactive, setShowInactive] = useState(false)
   const [showInactiveLinked, setShowInactiveLinked] = useState(false)
   const [ratesAccount, setRatesAccount] = useState<Record<string, unknown> | null>(null)
+  const [cardRatesAccount, setCardRatesAccount] = useState<{ id: number; name: string } | null>(null)
 
   const { data: accounts = [], isLoading } = useQuery({ queryKey: ['accounts-master'], queryFn: () => getAccountsMaster() })
   const { data: institutions = [] } = useQuery({ queryKey: ['institutions'], queryFn: () => getInstitutions() })
@@ -808,6 +810,9 @@ function AccountsTab({ search, onSearchChange }: { search: string; onSearchChang
         <div className="flex gap-1 items-center h-full">
           {INTEREST_RATE_ACCOUNT_TYPES.includes(String(p.data.type)) && (
             <button onClick={() => setRatesAccount(p.data)} className="text-emerald-500 hover:text-emerald-700 p-1" title="Interest Rates"><Percent size={13} /></button>
+          )}
+          {String(p.data.type) === 'Credit Card' && (
+            <button onClick={() => setCardRatesAccount({ id: Number(p.data.id), name: String(p.data.name) })} className="text-emerald-500 hover:text-emerald-700 p-1" title="Interest rates (purchases, cash withdrawals)"><Percent size={13} /></button>
           )}
           <button onClick={() => openEdit(p.data)} className="text-blue-500 hover:text-blue-700 p-1"><Pencil size={13} /></button>
           <button onClick={() => handleDeactivate(Number(p.data.id))} className="text-red-400 hover:text-red-600 p-1" title="Delete"><Trash2 size={13} /></button>
@@ -1080,6 +1085,7 @@ function AccountsTab({ search, onSearchChange }: { search: string; onSearchChang
       {ratesAccount && (
         <InterestRatesModal account={ratesAccount} onClose={() => setRatesAccount(null)} />
       )}
+      {cardRatesAccount && <CardRatesModal account={cardRatesAccount} onClose={() => setCardRatesAccount(null)} />}
     </div>
   )
 }

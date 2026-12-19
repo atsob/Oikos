@@ -881,6 +881,35 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           they follow the Compare with choice. The heading says how many categories match. The choice, the mode and the thresholds are remembered.
         </Note>
 
+        <H3>💳 Credit Cards</H3>
+        <P>
+          What your credit cards cost, or would cost. Set each card's rates first in <b>Static Data → Accounts → %</b> (or the
+          <b> Rates…</b> button on the tab), as the bank's rate sheet gives them: the nominal rate for purchases and for cash
+          withdrawals, the levy added on top (Greece: N. 128/75, 0.60%), the late-payment surcharge in points (Alpha Bank: 2.5)
+          and, where the card terms give it, the minimum payment. Each change is kept from the date it applies, so the history stays.
+        </P>
+        <P>
+          <b>What the current statement would cost.</b> For each card, the statement its payment template settles next, with
+          its due date and the account that pays it (a statement not issued yet is shown with what the card owes so far). The
+          table shows what paying it in full, the minimum (when set), half, or nothing would cost by the next statement, worked
+          out both ways, since card terms differ: interest <b>from the statement date</b> on what is left unpaid, or interest
+          <b> from each purchase date</b>, on the whole statement up to the due date and on what is left after it. Paying less
+          than the minimum counts as late and adds the surcharge. Cash withdrawals bear the cash rate from the day they are taken,
+          even when the statement is paid in full. <b>For a year</b> is the same unpaid balance carried for twelve months.
+        </P>
+        <P>
+          <b>Rates</b> lists the cards cheapest first, with the interest and the fees actually charged on each in the last 12
+          months (by category: names with <i>Interest</i>, and bank charges such as service charges and card subscriptions).
+        </P>
+        <Note>
+          <b>Recommendations</b>: a card without rates; interest paid in the last 12 months, with what the same balance would
+          have cost on your cheapest card and against your best savings rate; cash withdrawals made with a card; a card that no
+          payment template pays; and a paying account that cannot cover the statements it has to pay by their due dates (one
+          account often pays several cards, so they are added up). That last one is also an alert under <b>Upcoming Events</b>
+          in the week before the due date, with what the statement would cost if it were not paid. Every figure is an estimate:
+          simple interest, actual days over 365. Your card's terms decide the exact charge.
+        </Note>
+
         <H3>📈 Inv. Portfolio</H3>
         <P>Point-in-time holdings snapshot and historical positions detail, with allocation charts.</P>
         <Note>

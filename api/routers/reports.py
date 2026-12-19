@@ -8700,3 +8700,12 @@ def generate_year_review(data: dict):
 
     _threading.Thread(target=_run, daemon=True).start()
     return {"status": "running", "year": year, "running_since": started}
+
+
+# ── Credit Cards: rates, what an unpaid statement would cost, interest and fees charged, recommendations ──────
+@router.get("/credit-cards")
+def get_credit_cards():
+    """Reports → Credit Cards (database/card_interest.py)."""
+    from database.card_interest import report
+    from api.access import scope_now
+    return report(ids=None if scope_now() is None else sorted(scope_now()))

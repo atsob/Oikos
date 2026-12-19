@@ -7923,6 +7923,9 @@ def check_triggered_alerts() -> list:
         _source('loan', _get_loan_payment_alerts)
         from database.private_funds import get_fund_call_alerts
         _source('fund', get_fund_call_alerts)
+        # a card statement due within a week that its paying account cannot cover (Reports → Credit Cards)
+        from database.card_interest import get_alerts as get_card_due_alerts
+        _source('card', get_card_due_alerts)
 
         # ── support / resistance: holdings, Watchlist, exposed currencies ─────
         from database.sr_alerts import get_sr_alerts

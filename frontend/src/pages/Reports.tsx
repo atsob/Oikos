@@ -7,6 +7,7 @@ import Plot from '@/components/Plot'
 import RetirementPlanner from '@/components/RetirementPlanner'
 import PrivateFunds from '@/components/PrivateFunds'
 import YearInReview from '@/components/YearInReview'
+import CreditCards from '@/components/CreditCards'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import {
   getPortfolioSummary,
@@ -69,6 +70,7 @@ const REPORT_TABS = [
   { key: 'cashflow',        label: '🔄 Cash Flow Forecast' },
   { key: 'funds-flow',      label: '🔀 Funds Flow' },
   { key: 'budget',          label: '🎯 Budget & Spending' },
+  { key: 'credit-cards',    label: '💳 Credit Cards' },
   { key: 'inv-positions',   label: '📈 Inv. Portfolio' },
   { key: 'inv-performance', label: '💹 Inv. Performance' },
   { key: 'tax',             label: '🧾 Investment Tax' },
@@ -11830,7 +11832,7 @@ function DividendSourceBadge({ source }: { source: string }) {
 
 export default function Reports() {
   const { isAdmin } = useRole()
-  const tabs = isAdmin ? REPORT_TABS : REPORT_TABS.filter(t => t.key !== 'private-funds' && t.key !== 'year-review')       // the household's private funds and its Year in Review stay with the admin
+  const tabs = isAdmin ? REPORT_TABS : REPORT_TABS.filter(t => t.key !== 'private-funds' && t.key !== 'year-review' && t.key !== 'credit-cards')       // the household's private funds and its Year in Review stay with the admin
   const [searchParams, setSearchParams] = useSearchParams()
   const [activeTab, setActiveTab] = usePersist('reports_active_tab', searchParams.get('tab') ?? 'net-worth')
   const [startDate, setStartDate] = useState('2020-01-01')
@@ -11881,7 +11883,7 @@ export default function Reports() {
           {['net-worth', 'inv-positions', 'inv-performance', 'securities', 'planning', 'custom'].includes(activeTab) && (
             <PricesUpdatedAuto className="ml-auto mr-4" />
           )}
-          {activeTab !== 'year-review' && activeTab !== 'net-worth' && activeTab !== 'funds-flow' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
+          {activeTab !== 'year-review' && activeTab !== 'credit-cards' && activeTab !== 'net-worth' && activeTab !== 'funds-flow' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
             <div className="flex items-center gap-2">
               <Input type="date" className="w-36 text-sm" value={startDate} onChange={e => setStartDate(e.target.value)} />
               <span className="text-slate-400 text-sm">to</span>
@@ -11900,6 +11902,7 @@ export default function Reports() {
           <Card>
             <CardBody>
               {activeTab === 'year-review' && current?.key === 'year-review' && <YearInReviewSection />}
+              {activeTab === 'credit-cards' && <CreditCards />}
               {activeTab === 'net-worth' && <NetWorthSection />}
               {activeTab === 'funds-flow' && <FundsFlowSection />}
               {activeTab === 'inv-positions' && <InvPositionsSection startDate={startDate} />}

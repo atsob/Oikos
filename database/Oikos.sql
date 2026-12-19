@@ -1030,6 +1030,22 @@ CREATE TABLE IF NOT EXISTS AI_Monthly_Summaries (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_monthly_summaries_month ON AI_Monthly_Summaries(Month_Start);
 
+-- Reports → Credit Cards: each card's rates (purchases, cash withdrawals), the levy added on top (Greece: N. 128/75, 0.60%),
+-- the late-payment surcharge in points and the minimum payment where the card terms give it; one row per Effective_From.
+CREATE TABLE IF NOT EXISTS Card_Interest_Rates (
+    Card_Interest_Rates_Id  SERIAL PRIMARY KEY,
+    Accounts_Id             INTEGER NOT NULL REFERENCES Accounts(Accounts_Id) ON DELETE CASCADE,
+    Effective_From          DATE NOT NULL,
+    Purchase_Rate_Pct       NUMERIC(7,4) NOT NULL,
+    Cash_Rate_Pct           NUMERIC(7,4),
+    Levy_Pct                NUMERIC(6,4) NOT NULL DEFAULT 0.60,
+    Late_Surcharge_Pct      NUMERIC(6,4) NOT NULL DEFAULT 0,
+    Min_Payment_Pct         NUMERIC(6,3),
+    Min_Payment_Amount      NUMERIC(14,2),
+    Notes                   VARCHAR(255),
+    UNIQUE (Accounts_Id, Effective_From)
+);
+
 -- Reports -> Year in Review: the AI's annual summary and the figures it was written from (ai/annual_summary.py); re-run at will.
 -- One per year and set of accounts: Accounts_Key '' = every account, else an Account Preset's sorted ids ('3,7,12').
 CREATE TABLE IF NOT EXISTS AI_Annual_Summaries (

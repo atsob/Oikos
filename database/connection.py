@@ -384,6 +384,20 @@ def _seed_reference_data(conn) -> None:
 def _run_startup_migrations():
     """Run idempotent DDL migrations on startup (once per process)."""
     _STMTS = [
+        # Reports -> Credit Cards: each card's interest rates as the bank's rate sheet gives them, kept as a history (database/card_interest.py)
+        """CREATE TABLE IF NOT EXISTS Card_Interest_Rates (
+            Card_Interest_Rates_Id  SERIAL PRIMARY KEY,
+            Accounts_Id             INTEGER NOT NULL REFERENCES Accounts(Accounts_Id) ON DELETE CASCADE,
+            Effective_From          DATE NOT NULL,
+            Purchase_Rate_Pct       NUMERIC(7,4) NOT NULL,
+            Cash_Rate_Pct           NUMERIC(7,4),
+            Levy_Pct                NUMERIC(6,4) NOT NULL DEFAULT 0.60,
+            Late_Surcharge_Pct      NUMERIC(6,4) NOT NULL DEFAULT 0,
+            Min_Payment_Pct         NUMERIC(6,3),
+            Min_Payment_Amount      NUMERIC(14,2),
+            Notes                   VARCHAR(255),
+            UNIQUE (Accounts_Id, Effective_From)
+        )""",
         # Reports -> Year in Review: the AI's annual summary, with the figures it was written from (ai/annual_summary.py) — one per year
         # and set of accounts ('' = every account, else an Account Preset's sorted ids). A table made by an early build with Year alone as
         # its key gets the two columns and the two-column key.

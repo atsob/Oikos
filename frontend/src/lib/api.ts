@@ -1569,3 +1569,32 @@ export const deletePrivateFund = (id: number) => api.delete(`/private-funds/${id
 export const addPrivateFundEvent = (id: number, body: { date: string; type: string; amount: number; note?: string | null }): Promise<PrivateFundDetail> => api.post(`/private-funds/${id}/events`, body).then(r => r.data)
 export const updatePrivateFundEvent = (id: number, eventId: number, body: { date: string; type: string; amount: number; note?: string | null }): Promise<PrivateFundDetail> => api.put(`/private-funds/${id}/events/${eventId}`, body).then(r => r.data)
 export const deletePrivateFundEvent = (id: number, eventId: number): Promise<PrivateFundDetail> => api.delete(`/private-funds/${id}/events/${eventId}`).then(r => r.data)
+
+// ── Credit Cards (Reports → Credit Cards; database/card_interest.py) ─────────────
+export type CardRate = {
+  id: number; effective_from: string; purchase_rate_pct: number; cash_rate_pct: number | null; levy_pct: number
+  late_surcharge_pct: number; min_payment_pct: number | null; min_payment_amount: number | null; notes: string | null
+}
+export type CardScenario = {
+  plan: 'In full' | 'Minimum' | 'Half' | 'Nothing'; paid: number; unpaid: number; late: boolean
+  from_statement: number; from_purchase: number; cash_interest: number; per_year: number
+}
+export type CreditCardRow = {
+  id: number; name: string; currency: string; statement_day: number | null; credit_limit: number | null; balance: number
+  pay_from: string | null; pay_from_balance: number | null
+  rate: { effective_from: string; purchase: number; cash: number | null; levy: number; late: number; min_pct: number | null; min_amount: number | null } | null
+  last_12m: { interest: number; fees: number; withdrawals?: number; withdrawn?: number }
+  ytd: { interest: number; fees: number }
+  statement: { statement_date: string; due_date: string | null; next_statement: string; owed: number; withdrawn: number; issued: boolean
+    due_assumed?: boolean; minimum?: number | null; pay_from_needs?: number; pay_from_short?: boolean } | null
+  scenarios: CardScenario[]
+}
+export type CreditCardsReport = {
+  cards: CreditCardRow[]; as_of: string; best_savings_rate?: number | null
+  recommendations: { level: 'ok' | 'info' | 'warning' | 'critical'; card: string | null; title: string; detail: string; saving?: number | null }[]
+}
+export const getCreditCards = (): Promise<CreditCardsReport> => api.get('/reports/credit-cards').then(r => r.data)
+export const getCardRates = (accountsId: number): Promise<CardRate[]> =>
+  api.get('/static-data/card-interest-rates', { params: { accounts_id: accountsId } }).then(r => r.data)
+export const saveCardRate = (data: Record<string, unknown>) => api.post('/static-data/card-interest-rates', data).then(r => r.data)
+export const deleteCardRate = (id: number) => api.delete(`/static-data/card-interest-rates/${id}`).then(r => r.data)
