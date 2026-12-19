@@ -2090,7 +2090,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <li>
             <b>Bank</b> — Import &amp; Reconcile (a statement file, or the transactions straight from the bank, matched
             against existing transactions — each existing transaction to one bank row only, so two equal charges on the same
-            day need two transactions; one the bank lists twice but Oikos has once comes in as new), Enable Banking, Revolut Personal, Revolut Savings, Import Profiles (define column
+            day need two transactions; one the bank lists twice but Oikos has once comes in as new; a recurring draft can be the match, and
+            applying confirms it, with the bank's date and amount on Update), Enable Banking, Revolut Personal, Revolut Savings, Import Profiles (define column
             mappings for a bank's export format), Payee Rules (auto-categorize by payee), Import History.
           </li>
           <li>
@@ -2446,6 +2447,11 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <code>held_only=true</code> or <code>action=Reduce,Sell</code> to narrow it). See <b>INSTALL.md</b>'s "Optional: Connecting Claude to Oikos" section for
           setup.
         </P>
+        <Note>
+          Give it its own <b>Read-only</b> user (Account → Users and access): admins need two-factor sign-in, which a program cannot
+          type. Give that user the accounts it should see, and tick <i>Sees the household's Plan, Retirement plans, Budgets and Goals</i>:
+          otherwise it reads that user's own Plan, which is always empty.
+        </Note>
       </>
     ),
   },

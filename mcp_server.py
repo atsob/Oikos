@@ -13,11 +13,12 @@ This file is fully standalone — only "mcp[cli]" and "requests" as
 dependencies, no other Oikos module required — so it's fine to copy just this
 one file to a machine that doesn't have the rest of the Oikos repo checked
 out (e.g. a Windows workstation, with Oikos itself running on a separate
-server/Pi). Set credentials via OIKOS_MCP_USERNAME/OIKOS_MCP_PASSWORD in that
-case. If it's instead sitting inside a full Oikos checkout (e.g. Claude Code
-working in this repo), it'll pick up ADMIN_USERNAME/ADMIN_PASSWORD from that
-checkout's own .env automatically, so you don't have to set anything —
-config/settings.py is imported opportunistically, never required.
+server/Pi). Set credentials via OIKOS_MCP_USERNAME/OIKOS_MCP_PASSWORD: a
+Read-only user of its own (Account → Users and access), with "Sees the
+household's Plan, Retirement plans, Budgets and Goals" ticked. Admins need
+two-factor sign-in, which this script cannot do, so the fallback to a full
+checkout's ADMIN_USERNAME/ADMIN_PASSWORD (.env, via config/settings.py,
+imported opportunistically) only works where two-factor is not set up.
 
 Logs in once at startup, then reuses that session cookie for every call.
 

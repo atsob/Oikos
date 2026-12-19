@@ -315,6 +315,12 @@ directly, skipping the nginx/TLS layer and its self-signed cert entirely)
 only in the less common case where you're running Claude Desktop/Code
 directly on the Oikos host itself.
 
+0. In Oikos, create a user for it: **Account** (bottom of the sidebar) →
+   **Users and access** → **Add user**, role **Read-only**, with the accounts it
+   should see. Not an admin: admins need two-factor sign-in, which a program
+   cannot type. Then edit that user and tick **Sees the household's Plan,
+   Retirement plans, Budgets and Goals**, or it reads the user's own Plan,
+   which a read-only user can never fill.
 1. On the machine running Claude Desktop/Code, install the two dependencies:
    ```bash
    pip install "mcp[cli]" requests
@@ -330,16 +336,17 @@ directly on the Oikos host itself.
          "args": ["<path-to>/mcp_server.py"],
          "env": {
            "OIKOS_API_URL": "https://<your-host-or-tailscale-ip>:8443",
-           "OIKOS_MCP_USERNAME": "<your ADMIN_USERNAME>",
-           "OIKOS_MCP_PASSWORD": "<your ADMIN_PASSWORD>"
+           "OIKOS_MCP_USERNAME": "<the Read-only user's name>",
+           "OIKOS_MCP_PASSWORD": "<its password>"
          }
        }
      }
    }
    ```
    `OIKOS_API_URL` defaults to this deployment's own address if you leave it
-   out; the username/password vars are only required when `mcp_server.py` is
-   running outside a full checkout (no `.env` to fall back to). Since Step 5's
+   out. Without the username/password vars, `mcp_server.py` falls back to the
+   `ADMIN_*` account in a checkout's `.env`, which two-factor sign-in now
+   refuses: set them. Since Step 5's
    TLS certificate is self-signed, certificate verification is off by default
    for this script's own requests — set `OIKOS_VERIFY_SSL=true` in that same
    `env` block once the client machine actually trusts it (having gone through

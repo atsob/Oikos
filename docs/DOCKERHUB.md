@@ -21,16 +21,20 @@ reporting and portfolio analysis. FastAPI + React/TypeScript on PostgreSQL. Sing
 
 ## What you get
 
-- **Cash and investments together** — a transaction register with splits, transfers, recurring templates and card statements; an
+- **Cash and investments together** — a transaction register with splits, transfers, recurring templates (an entry already imported is
+  linked, not entered twice) and card statements; an
   investment ledger with holdings, FIFO realized / unrealized P&L, dividends, corporate actions and TWR / MWR.
-- **Reports** — net worth, income and expense, cash-flow forecast, P&L by account and security, benchmark comparison (price or total return),
+- **Reports** — Year in Review with an AI summary; Credit Cards (rates, what an unpaid statement would cost, each interest charge
+  checked); net worth, income and expense, cash-flow forecast, P&L by account and security, benchmark comparison (price or total return),
   risk metrics, tax, Portfolio X-Ray (look-through asset allocation, sectors, countries, currencies), stress tests.
 - **Signals and alerts** — Action verdicts (Add / Hold / Reduce / Sell), support / resistance, Market Watch and Local Market Watch, with a
   Dashboard you can customize and optional **Telegram** notifications.
 - **Plan** — dated to-do steps (a rebalancing plan, a tax-year checklist) with a morning Telegram reminder.
 - **Imports** — Interactive Brokers, Saxo, Revolut, bank statements and open banking (Enable Banking); market data from Yahoo
   Finance, TradingView and optional EODHD / FRED keys.
-- **AI assistant** (optional) — a local model through Ollama, or Anthropic's API; a read-only connector lets Claude query your data.
+- **AI assistant** (optional) — a local model through Ollama, or Anthropic's API; a read-only connector lets Claude query your data,
+  signed in as a Read-only user.
+- **Users and two-factor sign-in** — Admin, Limited and Read-only roles enforced by the server; two-factor required for admins.
 - **Phone-friendly** — installs as a home-screen app; tables become cards on a small screen.
 
 ## How the image is used

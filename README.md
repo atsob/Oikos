@@ -30,15 +30,18 @@ This page is the fast path.
   and the bank's own balance shown next to Oikos's. Credit cards show
   available credit and credit used.
 - **Recurring templates** for rent, subscriptions, salary and loan instalments,
-  feeding the forecast and the upcoming bills.
+  feeding the forecast and the upcoming bills. An entry already imported or
+  typed before its template comes due is linked to the template instead of
+  being entered twice.
 - **Plan**: a dated to-do list for money moves (rebalancing, tax-year steps),
   with a daily Telegram reminder.
 
 **Importing**
 - **Import & Reconcile**: load a CSV or Excel statement, or fetch the
   transactions straight from the bank. Rows are matched against what is
-  already in Oikos, near-duplicates are flagged, new ones are imported with
-  payee rules, and everything is marked reconciled.
+  already in Oikos (a recurring draft included, which is then confirmed),
+  near-duplicates are flagged, new ones are imported with payee rules, and
+  everything is marked reconciled.
 - **Open banking (PSD2)** through [Enable Banking](https://enablebanking.com):
   balances and booked transactions from most European banks.
 - **Brokers and exchanges**: Interactive Brokers (Flex), Saxo Bank, Revolut
@@ -61,6 +64,13 @@ This page is the fast path.
 - **Private funds** with commitments, capital calls, NAV, DPI/RVPI/TVPI and IRR.
 
 **Reports and planning**
+- **Year in Review**: a year at a glance, with an AI-written summary you can
+  re-run when late transactions arrive.
+- **Credit Cards**: each card's rates, what not paying a statement in full
+  would cost (interest from the statement date and from each purchase date),
+  every interest charge checked against what it should have been, the
+  interest and fees behind each figure, and recommendations, with an alert
+  when the paying account cannot cover a statement.
 - Net worth history, income and expense by category with drill-down,
   budget vs actual, spending trends, savings rate.
 - **Cash flow forecast** from scheduled entries, recurring templates and
@@ -86,11 +96,14 @@ This page is the fast path.
 - Weekly and monthly AI summaries on the Dashboard.
 - A read-only [MCP](https://modelcontextprotocol.io) server
   (`mcp_server.py`) so Claude Desktop or Claude Code can query your Oikos
-  over HTTPS.
+  over HTTPS, signed in as a Read-only user of its own.
 
 **Running it**
 - Users with roles: Admin, Limited (only the accounts mapped to them) and
-  Read-only, enforced by the server.
+  Read-only, enforced by the server. A Read-only user can be set to see the
+  household's Plan, Retirement plans, Budgets and Goals (for an MCP login).
+- Two-factor sign-in (required for admins) with recovery codes and trusted
+  devices.
 - Sign-in lockout after repeated failures, HTTPS, and settings and filters
   stored on the server so they follow you across devices.
 - Works on a phone and can be added to the home screen.
