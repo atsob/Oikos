@@ -1,6 +1,6 @@
 <!--
-  The overview (full description) for the Docker Hub repository atsob/oikos — everything below the line. Each release
-  (.github/workflows/release.yml) copies it to Docker Hub → Repository → General → Overview. Docker Hub's *short description* (100 characters) is the line right below this comment's
+  The overview (full description) for the Docker Hub repository atsob/oikos — paste everything below the line into
+  Docker Hub → Repository → General → Overview. Docker Hub's *short description* (100 characters) is the line right below this comment's
   heading "Short description".
 -->
 

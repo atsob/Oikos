@@ -12,8 +12,8 @@
 #
 # One-time setup in GitHub -> Settings -> Secrets and variables -> Actions:
 #   DOCKERHUB_USERNAME  atsob
-#   DOCKERHUB_TOKEN     a Docker Hub access token with Read & Write scope (Read, Write & Delete if Docker Hub refuses the description update,
-#                       which then only warns: the image is still published)
+#   DOCKERHUB_TOKEN     a Docker Hub access token with Read & Write scope
+# The Docker Hub overview is not updated here: paste docs/DOCKERHUB.md there by hand (its header says how).
 name: Release image
 
 on:
@@ -221,30 +221,3 @@ jobs:
 
       - name: Show the published platforms
         run: docker buildx imagetools inspect "$IMAGE:${{ github.ref_name }}" | grep 'Platform:' | grep -v unknown
-
-      # Docker Hub's overview and short description, from docs/DOCKERHUB.md: the overview is everything below its first "---" line,
-      # the short description the line under "## Short description". A failure here leaves the image published and the old text in place.
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: docs/DOCKERHUB.md
-          sparse-checkout-cone-mode: false
-
-      - name: Prepare the Docker Hub text
-        id: hub
-        run: |
-          awk 'f; /^---$/ && !f {f=1}' docs/DOCKERHUB.md > "$RUNNER_TEMP/hub-overview.md"
-          short=$(awk 'f && NF {print; exit} /^## Short description/ {f=1}' docs/DOCKERHUB.md)
-          if [ ! -s "$RUNNER_TEMP/hub-overview.md" ] || [ -z "$short" ] || [ ${#short} -gt 100 ]; then
-            echo "::error::docs/DOCKERHUB.md: no overview below a --- line, or no short description of at most 100 characters"; exit 1
-          fi
-          echo "short=$short" >> "$GITHUB_OUTPUT"
-
-      - name: Update the Docker Hub description
-        uses: peter-evans/dockerhub-description@v4
-        continue-on-error: true
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-          repository: ${{ env.IMAGE }}
-          short-description: ${{ steps.hub.outputs.short }}
-          readme-filepath: ${{ runner.temp }}/hub-overview.md
