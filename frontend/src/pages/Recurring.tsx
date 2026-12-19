@@ -10,6 +10,8 @@ import {
   getRecentTransactionsForTemplate, createTemplateFromTransaction,
   getCardPaymentPreview,
 } from '@/lib/api'
+import { LinkedEntries, TwinHint } from '@/components/RecurringLinked'
+import type { RecurringTwin } from '@/lib/api'
 import { PageHeader, Card, CardBody, Button, Badge, Input, Spinner, ColHeader, useSortTable, useEscapeKey, AccountOptions, AmountCalculator } from '@/components/ui'
 import { fmtEur, fmtDate } from '@/lib/utils'
 import { Play, Plus, Pencil, Trash2, X, Save, RefreshCw, Check, List, Calendar, Copy, Search } from 'lucide-react'
@@ -631,7 +633,8 @@ function DraftsTab() {
     onSuccess: (res: Record<string, unknown>) => {
       invalidate()
       qc.invalidateQueries({ queryKey: ['recurring-templates'] })
-      alert(`${res.generated} draft(s) generated.`)
+      qc.invalidateQueries({ queryKey: ['recurring-linked'] })
+      alert(`${res.generated} draft(s) generated.${res.linked ? ` ${res.linked} already entered, linked instead.` : ''}`)
     },
   })
 
@@ -655,6 +658,7 @@ function DraftsTab() {
         )}
       </div>
 
+      <LinkedEntries />
       {isLoading ? (
         <div className="flex justify-center py-8"><Spinner /></div>
       ) : (drafts as Row[]).length === 0 ? (
@@ -682,6 +686,7 @@ function DraftsTab() {
                       {fmtEur(Number(d.amount))}
                     </span>
                   </div>
+                  <TwinHint draftId={Number(d.id)} twin={d.twin as RecurringTwin | null} />
                 </div>
                 <div className="flex gap-1 ml-3 shrink-0">
                   <Button size="sm" variant="secondary" onClick={() => setReviewDraft(d)}><Pencil size={13} /> Review</Button>

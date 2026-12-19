@@ -329,6 +329,20 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Transactions imported or projected but not yet confirmed — confirm or discard them individually or
           all at once.
         </P>
+        <Note>
+          <b>Already entered.</b> When a recurring template comes due and its entry is already in Oikos (imported
+          from the bank, or typed by hand a few days before), Oikos links that transaction to the template instead of
+          making a draft copy. A blue line, <i>Already entered on …, linked</i>, says so here and in Recurring → Pending
+          Drafts, with the template's amount when the actual one differs: ✓ to acknowledge it, ↶ when it is not the
+          same transaction (it is unlinked, never offered for that template again, and the draft is made). To count as
+          the entry, a transaction must be in the same account (for a transfer, between the same two accounts), have the
+          same sign, come from no template, be dated from a few days before the due date (up to 10, less for weekly and
+          monthly templates) and have the same payee with an amount within 25%, or a shared word with an amount within
+          5%. Exactly one must fit. A draft already waiting whose entry looks entered shows <i>Looks already entered</i>,
+          with <b>Use it, delete the draft</b>. Card payments and instalment series are left out. In Importers, a
+          statement row can match a recurring draft: applying confirms the draft (with the bank's date and amount on
+          Update) instead of importing the row again.
+        </Note>
         <H3>Net Worth Breakdown &amp; Trend</H3>
         <P>A donut chart of current composition, and a historical line/area chart over 1/3/5 years or all time.</P>
         <Note>
@@ -900,6 +914,22 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <P>
           <b>Rates</b> lists the cards cheapest first, with the interest and the fees actually charged on each in the last 12
           months (by category: names with <i>Interest</i>, and bank charges such as service charges and card subscriptions).
+          Click a figure to see the transactions behind it; click one of them to open it in the Cash Register.
+        </P>
+        <P>
+          <b>Interest charged, checked.</b> Every interest charge of the last 24 months, against what the card's own
+          transactions and rates say it should have been. A bank posts a cycle's interest on the statement date, for the
+          cycle since the previous statement, so Oikos takes that statement's balance, what was paid by its due date and
+          when, and works the interest out both ways: <b>from the statement date</b> (what was left unpaid at the due date,
+          for the whole cycle) and <b>from each purchase date</b> (the previous statement's purchases from their own dates,
+          the balance owed day by day as payments came in, and the cycle's new purchases from their dates, since a
+          statement not paid in full loses the interest-free period). Cash withdrawals bear the cash rate from their date,
+          and paying less than the minimum adds the late surcharge. Within 10% (50 cents at least) of either counts as
+          <i>As expected</i>, and the basis it matches is in bold. <i>More than expected</i> and <i>Not expected</i>
+          (charged although the statement was paid in full by its due date) are worth asking the bank about, and they are
+          also a recommendation. A payment made on the due date itself may reach the card a day later. The due date of
+          past statements is assumed from the card's payment template, and a charge from before the first rate entered
+          uses that first rate: enter older rates (with their dates) for a closer check.
         </P>
         <Note>
           <b>Recommendations</b>: a card without rates; interest paid in the last 12 months, with what the same balance would

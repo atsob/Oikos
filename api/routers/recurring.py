@@ -1,6 +1,8 @@
 """Recurring transaction template endpoints."""
+from datetime import date
 from fastapi import APIRouter, HTTPException
 from typing import Optional
+import logging
 import math
 import re
 import pandas as pd
@@ -377,7 +379,70 @@ def get_drafts():
             WHERE t.Is_Draft = TRUE
             ORDER BY t.Date ASC, t.Transactions_Id ASC
         """, conn)
-    return _df(df)
+    rows = _df(df)
+    # A draft whose entry looks already in Oikos (imported, or typed by hand): its likely twin, for "Use the existing one"
+    try:
+        from database.recurring_match import twins
+        with get_db() as conn:
+            found = twins(conn.cursor(), rows)
+        for r in rows:
+            r["twin"] = found.get(int(r["id"]))
+    except Exception as e:
+        logging.getLogger(__name__).warning("recurring twins: %s", e)
+    return rows
+
+
+@router.post("/drafts/{tx_id}/use-existing")
+def use_existing_for_draft(tx_id: int, data: dict):
+    """The draft's entry is already in Oikos: link that transaction to the template and delete the draft."""
+    from database.recurring_match import use_existing
+    conn = get_connection()
+    try:
+        use_existing(conn.cursor(), tx_id, int(data["transaction_id"]))
+        conn.commit()
+        return {"linked": int(data["transaction_id"]), "deleted": tx_id}
+    except (ValueError, KeyError) as e:
+        conn.rollback()
+        raise HTTPException(400, str(e))
+    finally:
+        conn.close()
+
+
+@router.get("/linked")
+def get_linked():
+    """Entries already in Oikos that a template was linked to instead of making a draft, not yet acknowledged."""
+    from database.recurring_match import pending_links
+    from api.access import scope_now
+    with get_db() as conn:
+        return pending_links(conn.cursor(), scope_now())
+
+
+@router.post("/linked/{match_id}/ok")
+def acknowledge_linked(match_id: int):
+    from database.recurring_match import acknowledge
+    conn = get_connection()
+    try:
+        acknowledge(conn.cursor(), match_id)
+        conn.commit()
+        return {"ok": match_id}
+    finally:
+        conn.close()
+
+
+@router.post("/linked/{match_id}/reject")
+def reject_linked(match_id: int):
+    """Not the same transaction: unlink it and make the draft it replaced."""
+    from database.recurring_match import reject
+    conn = get_connection()
+    try:
+        draft = reject(conn.cursor(), match_id)
+        conn.commit()
+        return {"draft": draft}
+    except ValueError as e:
+        conn.rollback()
+        raise HTTPException(404, str(e))
+    finally:
+        conn.close()
 
 
 @router.post("/generate-drafts")
@@ -398,12 +463,18 @@ def generate_drafts():
         """)
         templates = cur.fetchall()
         cols = [d[0] for d in cur.description]
-        generated = 0
+        generated = linked = 0
         for row in templates:
             tmpl = dict(zip(cols, row))
             tid = tmpl["templates_id"]
             is_auto = bool(tmpl.get("auto_confirm"))
             target_account = tmpl.get("accounts_id_target")
+            # Already in Oikos (imported, or typed before it came due): linked to the template, no draft copy
+            from database.recurring_match import link_existing
+            if not tmpl.get("is_card_payment") and link_existing(cur, tid, tmpl["next_due_date"] or date.today()):
+                _advance_template(cur, tid)
+                linked += 1
+                continue
             if tmpl.get("is_card_payment"):
                 # A card payment is whatever the statement says is owed right now.
                 calc = card_statements.template_payment(cur, tid)
@@ -500,7 +571,7 @@ def generate_drafts():
             """, (tid,))
             generated += 1
         conn.commit()
-        return {"generated": generated}
+        return {"generated": generated, "linked": linked}
     except Exception as e:
         conn.rollback()
         raise HTTPException(500, str(e))

@@ -384,6 +384,18 @@ def _seed_reference_data(conn) -> None:
 def _run_startup_migrations():
     """Run idempotent DDL migrations on startup (once per process)."""
     _STMTS = [
+        # Recurring: a template's entry already in Oikos (imported, or typed before it came due), linked instead of a draft
+        # copy being made; 'linked' until acknowledged, 'seen', or 'rejected' (never offered again) — database/recurring_match.py
+        """CREATE TABLE IF NOT EXISTS Recurring_Matches (
+            Recurring_Matches_Id  SERIAL PRIMARY KEY,
+            Templates_Id          INTEGER NOT NULL REFERENCES Recurring_Templates(Templates_Id) ON DELETE CASCADE,
+            Transactions_Id       INTEGER NOT NULL REFERENCES Transactions(Transactions_Id) ON DELETE CASCADE,
+            Due_Date              DATE NOT NULL,
+            How                   VARCHAR(10) NOT NULL DEFAULT 'auto',
+            Status                VARCHAR(10) NOT NULL DEFAULT 'linked',
+            Matched_At            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (Templates_Id, Transactions_Id)
+        )""",
         # Reports -> Credit Cards: each card's interest rates as the bank's rate sheet gives them, kept as a history (database/card_interest.py)
         """CREATE TABLE IF NOT EXISTS Card_Interest_Rates (
             Card_Interest_Rates_Id  SERIAL PRIMARY KEY,

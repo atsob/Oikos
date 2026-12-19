@@ -752,6 +752,7 @@ def apply_import(data: dict):
     reconcile_ids = []
     imported_count = 0
     updated_count = 0
+    confirmed_drafts = 0
     deleted: list = []
     errors = []
 
@@ -856,6 +857,15 @@ def apply_import(data: dict):
                             (session_id, d["tx"]["transactions_id"], json.dumps(d["tx"]), json.dumps(d["splits"])))
 
         if reconcile_ids:
+            # A recurring draft the statement shows was paid: confirmed (its transfer's other leg made), then reconciled
+            cur.execute("SELECT Transactions_Id FROM Transactions WHERE Transactions_Id = ANY(%s) AND Is_Draft = TRUE",
+                        (reconcile_ids,))
+            drafts_paid = [r[0] for r in cur.fetchall()]
+            if drafts_paid:
+                from database.queries import _confirm_draft_row
+                for d in drafts_paid:
+                    _confirm_draft_row(cur, d)
+                confirmed_drafts = len(drafts_paid)
             placeholders = ", ".join(["%s"] * len(reconcile_ids))
             cur.execute(f"""
                 UPDATE Transactions SET Reconciled = TRUE, Reconciliation_Session_Id = %s
@@ -874,6 +884,7 @@ def apply_import(data: dict):
         conn.close()
 
     return {"reconciled": len(reconcile_ids), "imported": imported_count, "updated": updated_count,
+            "confirmed_drafts": confirmed_drafts,
             "deleted": len(deleted), "session_id": session_id, "errors": errors}
 
 

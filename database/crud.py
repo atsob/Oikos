@@ -1346,6 +1346,13 @@ def generate_draft_transactions() -> int:
                 )
                 continue
 
+            # Already in Oikos (imported, or typed before it came due): linked to the template, no draft copy
+            from database.recurring_match import link_existing
+            if not is_card_payment and link_existing(cur, tid, next_due):
+                adv = periodicity_advance_fn(periodicity)
+                cur.execute("UPDATE Recurring_Templates SET Next_Due_Date = %s WHERE Templates_Id = %s", (adv(next_due), tid))
+                continue
+
             if is_card_payment:
                 # A card payment is whatever the card's statement says is owed at this moment —
                 # not the figure stored when the template was last looked at.

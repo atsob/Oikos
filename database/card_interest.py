@@ -231,6 +231,167 @@ def _charged(cur, ids: list[int], since: date) -> dict:
     return out
 
 
+# ── Interest charged: was it right? ───────────────────────────────────────────────
+# An issuer posts a cycle's interest on the statement date S, for the cycle since the previous statement P. Oikos
+# recomputes it from the card's own transactions, both ways (as the forecast above): from the statement date
+# (what was left unpaid at the due date, for the whole cycle) and from each purchase date (the previous statement's
+# purchases from their own dates, then the balance owed day by day as payments came in). Cash withdrawals bear the
+# cash rate from their date. Paying less than the minimum by the due date adds the late surcharge.
+
+CHECK_MONTHS = 24
+
+
+def _rate_or_first(cur, card_id: int, day: date) -> tuple[dict | None, bool]:
+    """The rate in force on `day`; before the first one entered, the earliest (flagged as assumed)."""
+    r = _rate_on(cur, card_id, day)
+    if r:
+        return r, False
+    cur.execute("SELECT MIN(Effective_From) FROM Card_Interest_Rates WHERE Accounts_Id = %s", (card_id,))
+    first = cur.fetchone()[0]
+    return (_rate_on(cur, card_id, first), True) if first else (None, False)
+
+
+def _due_offset(card: dict) -> int:
+    sd, nd = card["statement_day"], card["next_due"]
+    if sd and nd:
+        off = (nd - issue_date_on_or_before(int(sd), nd)).days
+        if 10 <= off <= 40:
+            return off
+    return 25
+
+
+def _interest_charges(cur, card_id: int, since: date) -> list[tuple]:
+    cur.execute("""
+        WITH RECURSIVE ch AS (SELECT Categories_Id, Categories_Name::text AS path FROM Categories WHERE Categories_Id_Parent IS NULL
+                              UNION ALL SELECT c.Categories_Id, ch.path || ' : ' || c.Categories_Name
+                              FROM Categories c JOIN ch ON c.Categories_Id_Parent = ch.Categories_Id)
+        SELECT t.Transactions_Id, t.Date, SUM(-s.Amount), MAX(t.Description)
+        FROM Transactions t JOIN Splits s ON s.Transactions_Id = t.Transactions_Id JOIN ch ON ch.Categories_Id = s.Categories_Id
+        WHERE t.Accounts_Id = %s AND t.Date >= %s AND ch.path ~* %s AND NOT COALESCE(t.Is_Draft, FALSE)
+        GROUP BY 1, 2 ORDER BY 2""", (card_id, since, _INTEREST_PATH))
+    return cur.fetchall()
+
+
+def check_charge(cur, card: dict, tx_id: int, charged_on: date, actual: float) -> dict:
+    """One interest charge against what the card's transactions and rates say it should have been."""
+    sd = int(card["statement_day"])
+    s = issue_date_on_or_before(sd, charged_on)
+    p = issue_date_on_or_before(sd, s - timedelta(days=1))
+    pp = issue_date_on_or_before(sd, p - timedelta(days=1))
+    due = p + timedelta(days=_due_offset(card))
+    rate, assumed = _rate_or_first(cur, card["id"], s)
+    out = {"transaction_id": tx_id, "card_id": card["id"], "card": card["name"], "date": charged_on.isoformat(),
+           "statement_date": s.isoformat(), "previous_statement": p.isoformat(), "due_date": due.isoformat(),
+           "actual": round(actual, 2), "rate_assumed": assumed, "rate": None}
+    if not rate:
+        out.update({"verdict": "no_rate"})
+        return out
+    out["rate"] = {"purchase": rate["purchase"] + rate["levy"], "cash": (rate["cash"] if rate["cash"] is not None else rate["purchase"]) + rate["levy"],
+                   "late": rate["late"], "effective_from": rate["effective_from"]}
+    day = (rate["purchase"] + rate["levy"]) / 100 / 365
+    cash_day = out["rate"]["cash"] / 100 / 365
+    # the balance owed at the previous statement (without this charge), what came in after it, and the cycle's cash withdrawals
+    cur.execute("""SELECT COALESCE(SUM(Total_Amount), 0) FROM Transactions
+                   WHERE Accounts_Id = %s AND Date <= %s AND NOT COALESCE(Is_Draft, FALSE)""", (card["id"], p))
+    owed = max(0.0, -_f(cur.fetchone()[0]))
+    cur.execute("""SELECT Date, Total_Amount FROM Transactions
+                   WHERE Accounts_Id = %s AND Date > %s AND Date <= %s AND Total_Amount > 0 AND NOT COALESCE(Is_Draft, FALSE)
+                   ORDER BY Date""", (card["id"], p, s))
+    credits = [(d, _f(a)) for d, a in cur.fetchall()]
+    cur.execute("""SELECT t.Date, -t.Total_Amount,
+                          (t.Accounts_Id_Target IN (SELECT Accounts_Id FROM Accounts WHERE Accounts_Type = 'Cash')
+                           OR COALESCE(t.Description, '') ~* %s)
+                   FROM Transactions t
+                   WHERE t.Accounts_Id = %s AND t.Date > %s AND t.Date <= %s AND t.Total_Amount < 0
+                     AND t.Transactions_Id <> %s AND NOT COALESCE(t.Is_Draft, FALSE)""", (_CASH_WITHDRAWAL, card["id"], pp, s, tx_id))
+    rows = cur.fetchall()
+    prev_purchases = [(d, _f(a)) for d, a, c in rows if d <= p and not c]
+    new_purchases = [(d, _f(a)) for d, a, c in rows if d > p and not c]
+    cash = [(d, _f(a)) for d, a, c in rows if d > p and c]
+    paid = sum(a for d, a in credits if d <= due)
+    unpaid = max(0.0, owed - paid)
+    minimum = min_payment(owed, rate)
+    late = owed >= 0.01 and paid + 0.005 < (minimum if minimum is not None else 0.01)
+    surcharge = unpaid * rate["late"] / 100 / 365 * max(0, (s - due).days) if late else 0.0
+    cash_int = sum(a * cash_day * max(1, (s - d).days) for d, a in cash)
+    if unpaid < 0.005:
+        from_stmt = from_purch = cash_int
+    else:
+        from_stmt = unpaid * day * (s - p).days + surcharge + cash_int
+        debt, acc, k = owed, 0.0, 0
+        for i in range(1, (s - p).days + 1):
+            d = p + timedelta(days=i)
+            while k < len(credits) and credits[k][0] <= d:
+                debt = max(0.0, debt - credits[k][1]); k += 1
+            acc += debt * day
+        # with the statement not paid in full, the cycle's own purchases bear interest from their dates too
+        from_purch = (sum(a * day * max(0, (p - d).days) for d, a in prev_purchases) + acc
+                      + sum(a * day * max(0, (s - d).days) for d, a in new_purchases) + surcharge + cash_int)
+    last_pay = max((d for d, a in credits if d <= due), default=None)
+    on_due_day = last_pay == due and paid + 0.005 >= owed
+    late_pay = min((d for d, a in credits if d > due), default=None)
+    exp = sorted([from_stmt, from_purch])
+    tol = max(0.50, 0.10 * exp[1])
+    if exp[1] < 0.005 and actual >= 0.01:
+        verdict = "not_expected"           # statement paid in full by the due date, no cash: no interest was due
+    elif actual > exp[1] + tol:
+        verdict = "higher"
+    elif actual < exp[0] - tol:
+        verdict = "lower"
+    else:
+        verdict = "matches"
+    basis = None
+    if verdict == "matches":
+        basis = "statement" if abs(actual - from_stmt) <= abs(actual - from_purch) else "purchase"
+    out.update({"owed": round(owed, 2), "paid_by_due": round(paid, 2), "unpaid": round(unpaid, 2), "minimum": minimum,
+                "late": late, "last_payment": last_pay.isoformat() if last_pay else None,
+                "first_payment_after_due": late_pay.isoformat() if late_pay else None,
+                "cash_withdrawn": round(sum(a for _, a in cash), 2), "cash_interest": round(cash_int, 2),
+                "from_statement": round(from_stmt, 2), "from_purchase": round(from_purch, 2),
+                "difference": round(actual - (from_stmt if basis == "statement" else from_purch if basis == "purchase" else exp[1]), 2),
+                "verdict": verdict, "basis": basis, "paid_on_due_day": on_due_day})
+    return out
+
+
+def check_charges(cur, cards: list[dict], today: date) -> list[dict]:
+    since = today - timedelta(days=CHECK_MONTHS * 31)
+    out = []
+    for c in cards:
+        if not c["statement_day"]:
+            continue
+        for tx_id, d, amt, _desc in _interest_charges(cur, c["id"], since):
+            if _f(amt) < 0.005:
+                continue                    # a refunded interest charge
+            out.append(check_charge(cur, c, tx_id, d, _f(amt)))
+    out.sort(key=lambda r: r["date"], reverse=True)
+    return out
+
+
+def _charge_items(cur, ids: list[int], since: date) -> dict:
+    """{card id: [the interest and fee transactions since `since`]}, for the figures in the Rates table to open."""
+    cur.execute("""
+        WITH RECURSIVE ch AS (SELECT Categories_Id, Categories_Name::text AS path FROM Categories WHERE Categories_Id_Parent IS NULL
+                              UNION ALL SELECT c.Categories_Id, ch.path || ' : ' || c.Categories_Name
+                              FROM Categories c JOIN ch ON c.Categories_Id_Parent = ch.Categories_Id)
+        SELECT t.Accounts_Id, t.Transactions_Id, t.Date, t.Description, p.Payees_Name,
+               SUM(CASE WHEN ch.path ~* %s THEN -s.Amount ELSE 0 END),
+               SUM(CASE WHEN ch.path !~* %s AND ch.path ~* %s THEN -s.Amount ELSE 0 END),
+               STRING_AGG(DISTINCT ch.path, ', ') FILTER (WHERE ch.path ~* %s OR ch.path ~* %s)
+        FROM Transactions t JOIN Splits s ON s.Transactions_Id = t.Transactions_Id JOIN ch ON ch.Categories_Id = s.Categories_Id
+        LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
+        WHERE t.Accounts_Id = ANY(%s) AND t.Date >= %s AND NOT COALESCE(t.Is_Draft, FALSE)
+        GROUP BY 1, 2, 3, 4, 5
+        HAVING SUM(CASE WHEN ch.path ~* %s OR ch.path ~* %s THEN 1 ELSE 0 END) > 0
+        ORDER BY t.Date DESC""", (_INTEREST_PATH, _INTEREST_PATH, _FEE_PATH, _INTEREST_PATH, _FEE_PATH, ids, since, _INTEREST_PATH, _FEE_PATH))
+    out: dict = {}
+    for acc, tx, d, desc, payee, i, f, cat in cur.fetchall():
+        for kind, amt in (("interest", _f(i)), ("fees", _f(f))):
+            if abs(amt) >= 0.005:
+                out.setdefault(int(acc), []).append({"id": tx, "date": d.isoformat(), "description": desc, "payee": payee,
+                                                     "amount": round(amt, 2), "kind": kind, "category": cat})
+    return out
+
+
 def _best_savings_rate(cur) -> float | None:
     """The best nominal rate any active savings or checking account's current schedule offers (for comparison)."""
     try:
@@ -257,6 +418,7 @@ def report(today: date | None = None, ids: list[int] | None = None) -> dict:
         charged = _charged(cur, [c["id"] for c in cards], year_ago)
         ytd = _charged(cur, [c["id"] for c in cards], date(today.year, 1, 1))
         best_save = _best_savings_rate(cur)
+        items = _charge_items(cur, [c["id"] for c in cards], year_ago)
         out = []
         for c in cards:
             rate = _rate_on(cur, c["id"], today)
@@ -265,7 +427,8 @@ def report(today: date | None = None, ids: list[int] | None = None) -> dict:
                    "credit_limit": _f(c["credit_limit"]) or None, "balance": round(_f(c["balance"]), 2),
                    "pay_from": c["pay_from_name"], "pay_from_balance": None if c["pay_from_id"] is None else round(_f(c["pay_from_balance"]), 2),
                    "rate": rate, "last_12m": charged.get(c["id"], {"interest": 0.0, "fees": 0.0}),
-                   "ytd": ytd.get(c["id"], {"interest": 0.0, "fees": 0.0}), "statement": None, "scenarios": []}
+                   "ytd": ytd.get(c["id"], {"interest": 0.0, "fees": 0.0}), "statement": None, "scenarios": [],
+                   "charges": items.get(c["id"], [])}
             if st:
                 row["statement"] = {"statement_date": st["statement_date"].isoformat(),
                                     "due_date": st["due_date"].isoformat() if st["due_date"] else None,
@@ -303,8 +466,19 @@ def report(today: date | None = None, ids: list[int] | None = None) -> dict:
                 total += r["statement"]["owed"]
                 r["statement"]["pay_from_needs"] = round(total, 2)
                 r["statement"]["pay_from_short"] = r["pay_from_balance"] is not None and r["pay_from_balance"] < total - 0.005
-        return {"cards": out, "recommendations": _recommendations(out, best_save), "as_of": today.isoformat(),
-                "best_savings_rate": best_save}
+        checks = check_charges(cur, cards, today)
+        recs = _recommendations(out, best_save)
+        wrong = [x for x in checks if x["verdict"] in ("higher", "not_expected")]
+        if wrong:
+            extra = sum(x["actual"] - (x["from_purchase"] if x["verdict"] == "higher" else 0) for x in wrong)
+            recs.insert(0, {"level": "warning", "card": None,
+                            "title": f"{len(wrong)} interest charge{'s' if len(wrong) > 1 else ''} to check with the bank",
+                            "detail": (f"More than Oikos works out from your transactions and the card's rates, by about €{extra:,.2f} in all"
+                                       " (or charged although the statement was paid in full by its due date). See Interest charged, checked, below;"
+                                       " a payment recorded late or a rate that changed can explain it too."),
+                            "saving": None})
+        return {"cards": out, "recommendations": recs, "as_of": today.isoformat(),
+                "best_savings_rate": best_save, "interest_checks": checks}
     finally:
         conn.close()
 

@@ -1588,9 +1588,19 @@ export type CreditCardRow = {
   statement: { statement_date: string; due_date: string | null; next_statement: string; owed: number; withdrawn: number; issued: boolean
     due_assumed?: boolean; minimum?: number | null; pay_from_needs?: number; pay_from_short?: boolean } | null
   scenarios: CardScenario[]
+  charges?: { id: number; date: string; description: string | null; payee: string | null; amount: number; kind: 'interest' | 'fees'; category: string | null }[]
+}
+export type InterestCheck = {
+  transaction_id: number; card_id: number; card: string; date: string; statement_date: string; previous_statement: string
+  due_date: string; actual: number; rate_assumed: boolean
+  rate: { purchase: number; cash: number; late: number; effective_from: string } | null
+  owed?: number; paid_by_due?: number; unpaid?: number; minimum?: number | null; late?: boolean
+  last_payment?: string | null; first_payment_after_due?: string | null; paid_on_due_day?: boolean
+  cash_withdrawn?: number; cash_interest?: number; from_statement?: number; from_purchase?: number; difference?: number
+  verdict: 'matches' | 'higher' | 'lower' | 'not_expected' | 'no_rate'; basis?: 'statement' | 'purchase' | null
 }
 export type CreditCardsReport = {
-  cards: CreditCardRow[]; as_of: string; best_savings_rate?: number | null
+  cards: CreditCardRow[]; as_of: string; best_savings_rate?: number | null; interest_checks?: InterestCheck[]
   recommendations: { level: 'ok' | 'info' | 'warning' | 'critical'; card: string | null; title: string; detail: string; saving?: number | null }[]
 }
 export const getCreditCards = (): Promise<CreditCardsReport> => api.get('/reports/credit-cards').then(r => r.data)
@@ -1598,3 +1608,15 @@ export const getCardRates = (accountsId: number): Promise<CardRate[]> =>
   api.get('/static-data/card-interest-rates', { params: { accounts_id: accountsId } }).then(r => r.data)
 export const saveCardRate = (data: Record<string, unknown>) => api.post('/static-data/card-interest-rates', data).then(r => r.data)
 export const deleteCardRate = (id: number) => api.delete(`/static-data/card-interest-rates/${id}`).then(r => r.data)
+
+// ── Recurring: entries already in Oikos, linked to their template instead of a draft copy (database/recurring_match.py) ──
+export type RecurringTwin = { id: number; date: string; amount: number; description: string | null; payee: string | null; count: number }
+export type RecurringLink = {
+  id: number; due_date: string; matched_at: string; template: string; transaction_id: number; date: string; amount: number
+  description: string | null; account: string; account_id: number; template_amount: number | null
+}
+export const getRecurringLinked = (): Promise<RecurringLink[]> => api.get('/recurring/linked').then(r => r.data)
+export const acknowledgeRecurringLink = (id: number) => api.post(`/recurring/linked/${id}/ok`).then(r => r.data)
+export const rejectRecurringLink = (id: number) => api.post(`/recurring/linked/${id}/reject`).then(r => r.data)
+export const applyExistingForDraft = (draftId: number, transactionId: number) =>
+  api.post(`/recurring/drafts/${draftId}/use-existing`, { transaction_id: transactionId }).then(r => r.data)

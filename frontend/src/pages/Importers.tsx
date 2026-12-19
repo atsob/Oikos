@@ -482,23 +482,26 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
           match_date: m ? String(m.date) : null,
           match_amount: m ? Number(m.amount) : null,
           match_payee: m ? String(m.payee ?? '') : null,
+          match_draft: m ? !!m.is_draft : false,
           action: defaultAction,
         }
       })
       // ── Second look at the rows still new, then at the app's transactions no statement row took ──
       const firstD = dates[0], lastD = dates[dates.length - 1]
+      // A recurring draft can be a statement row's match (applying confirms it); it is left out of split sums and of
+      // the app-only rows below, where a draft not yet paid is no surprise.
       const live = (a: Record<string, unknown>) => !a.is_draft
       const cents = (v: unknown) => Math.round(Number(v) * 100)
       const setMatch = (row: Record<string, unknown>, a: Record<string, unknown>, status: string, action: string) =>
         Object.assign(row, { status, action, match_tx_id: a.id, already_reconciled: a.reconciled ?? false,
-          match_date: String(a.date), match_amount: Number(a.amount), match_payee: String(a.payee ?? '') })
+          match_date: String(a.date), match_amount: Number(a.amount), match_payee: String(a.payee ?? ''), match_draft: !!a.is_draft })
       // A few cents off (a rounding, an instalment's last cent): Update gives Oikos the bank's amount. That includes a
       // row already matched within the 2-cent tolerance above, so a cent no longer goes through unnoticed.
       for (const row of matched) if ((row.status === 'matched' || row.status === 'possible_dup') && row.match_amount != null
         && cents(row.match_amount) !== cents(row.amount)) Object.assign(row, { status: 'cent_diff', action: 'Update' })
       for (const row of matched) if (row.status === 'new') {
         const amount = Number(row.amount)
-        const a = nearest(row, a => live(a) && Math.sign(Number(a.amount)) === Math.sign(amount)
+        const a = nearest(row, a => Math.sign(Number(a.amount)) === Math.sign(amount)
           && Math.abs(Number(a.amount) - amount) <= 0.05 && daysApart(String(a.date), String(row.date)) <= FUZZY_DAY_WINDOW)
         if (a) setMatch(row, a, 'cent_diff', 'Update')
       }
@@ -506,7 +509,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
       // one such transaction, and not for small change (a €1 fee recurs every month).
       // A round amount (12.00) needs a shared word too: many unrelated payments have it.
       for (const row of matched) if (row.status === 'new' && Math.abs(Number(row.amount)) >= 1) {
-        const cands = app.filter(a => !used.has(a.id) && live(a) && cents(a.amount) === cents(row.amount)
+        const cands = app.filter(a => !used.has(a.id) && cents(a.amount) === cents(row.amount)
           && String(a.date) <= lastD && daysApart(String(a.date), String(row.date)) <= WRONG_DATE_DAYS
           && (cents(a.amount) % 100 !== 0 || sharesWord(row, a)))
         if (cands.length === 1) { used.add(cands[0].id); setMatch(row, cands[0], 'wrong_date', 'Update') }
@@ -815,6 +818,9 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
                         {isOikos(r) && r.status === 'oikos_dup' && (
                           <div className="text-[11px] text-red-600">The same amount is matched to the statement row above: this one looks entered twice.</div>
                         )}
+                        {!isOikos(r) && !!r.match_draft && (r.action === 'Reconcile' || r.action === 'Update') && (
+                          <div className="text-[11px] text-sky-700">Matched to a recurring draft in Oikos: it is confirmed when you apply, not imported again.</div>
+                        )}
                         {r.status === 'split' && (
                           <div className="text-[11px] text-slate-500 truncate" title={r.split_note as string}>{r.split_note as string}</div>
                         )}
@@ -940,7 +946,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
       {step === 3 && result && (
         <Card>
           <CardBody>
-            <SuccessBox msg={`Done! Reconciled ${result.reconciled}${result.updated ? ` (${result.updated} updated)` : ''}, imported ${result.imported}${result.deleted ? ` and deleted ${result.deleted}` : ''} transaction(s).${(result.errors as string[])?.length ? ` Errors: ${(result.errors as string[]).join(', ')}` : ''}`} />
+            <SuccessBox msg={`Done! Reconciled ${result.reconciled}${result.updated ? ` (${result.updated} updated)` : ''}${result.confirmed_drafts ? `, ${result.confirmed_drafts} recurring draft(s) confirmed` : ''}, imported ${result.imported}${result.deleted ? ` and deleted ${result.deleted}` : ''} transaction(s).${(result.errors as string[])?.length ? ` Errors: ${(result.errors as string[]).join(', ')}` : ''}`} />
             {Number(result.deleted) > 0 && result.session_id != null && (
               <div className="mt-2 text-sm flex items-center gap-2">
                 {undoMut.isSuccess ? <span className="text-green-700">Put back {undoMut.data.restored} deleted transaction(s).</span> : (

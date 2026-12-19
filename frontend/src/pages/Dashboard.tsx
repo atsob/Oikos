@@ -9,6 +9,8 @@ import {
   generateMonthlySummary, generateWeeklySummary,
   getUpcomingBills, getAnomalies, syncBalances, getShillerCapeSummary,
 } from '@/lib/api'
+import { LinkedEntries, TwinHint, useRecurringLinked } from '@/components/RecurringLinked'
+import type { RecurringTwin } from '@/lib/api'
 import { PageHeader, StatCard, Card, CardHeader, CardTitle, CardBody, Button, Badge, Spinner, SyncBalancesButton, AccountLink, Tooltip, DateInput } from '@/components/ui'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { TxModal, useTxModal } from '@/components/TxModal'
@@ -914,6 +916,7 @@ export default function Dashboard() {
     queryFn: getRecurringDrafts,
   })
   const [reviewDraft, setReviewDraft] = React.useState<Record<string, unknown> | null>(null)
+  const { data: linked = [] } = useRecurringLinked()
   const { data: draftPayees = [] } = useQuery({ queryKey: ['payees'], queryFn: () => getPayees() })
   const { data: draftCategories = [] } = useQuery({ queryKey: ['categories'], queryFn: () => getCategories() })
 
@@ -1132,14 +1135,16 @@ export default function Dashboard() {
               )}
             </CardHeader>
             <CardBody className="p-0 max-h-64 overflow-y-auto">
+              <LinkedEntries compact />
               {(drafts as unknown[]).length === 0 ? (
-                <p className="text-sm text-slate-400 px-4 py-6 text-center">No pending drafts</p>
+                !linked.length && <p className="text-sm text-slate-400 px-4 py-6 text-center">No pending drafts</p>
               ) : (
                 (drafts as Record<string, unknown>[]).map((d) => (
                   <div key={String(d.id)} className="flex items-center justify-between px-4 py-2.5 border-b border-slate-100 last:border-0">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-800 truncate">{String(d.description || d.payee || '—')}</p>
                       <p className="text-xs text-slate-400">{fmtDate(String(d.date))} · {String(d.account || '')}</p>
+                      <TwinHint draftId={Number(d.id)} twin={d.twin as RecurringTwin | null} />
                     </div>
                     <div className="flex items-center gap-1.5 ml-2 shrink-0">
                       <span className={`text-sm font-semibold tabular-nums ${Number(d.amount) < 0 ? 'text-red-600' : 'text-green-600'}`}>

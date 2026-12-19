@@ -1030,6 +1030,19 @@ CREATE TABLE IF NOT EXISTS AI_Monthly_Summaries (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_monthly_summaries_month ON AI_Monthly_Summaries(Month_Start);
 
+-- Recurring: a template's entry already in Oikos (imported, or typed before it came due), linked to the template instead of
+-- a draft copy being made (database/recurring_match.py). Status: linked (shown until acknowledged), seen, rejected.
+CREATE TABLE IF NOT EXISTS Recurring_Matches (
+    Recurring_Matches_Id  SERIAL PRIMARY KEY,
+    Templates_Id          INTEGER NOT NULL REFERENCES Recurring_Templates(Templates_Id) ON DELETE CASCADE,
+    Transactions_Id       INTEGER NOT NULL REFERENCES Transactions(Transactions_Id) ON DELETE CASCADE,
+    Due_Date              DATE NOT NULL,
+    How                   VARCHAR(10) NOT NULL DEFAULT 'auto',
+    Status                VARCHAR(10) NOT NULL DEFAULT 'linked',
+    Matched_At            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (Templates_Id, Transactions_Id)
+);
+
 -- Reports → Credit Cards: each card's rates (purchases, cash withdrawals), the levy added on top (Greece: N. 128/75, 0.60%),
 -- the late-payment surcharge in points and the minimum payment where the card terms give it; one row per Effective_From.
 CREATE TABLE IF NOT EXISTS Card_Interest_Rates (
