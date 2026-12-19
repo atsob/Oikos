@@ -686,8 +686,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <P>
           A year at a glance, with an AI summary of it on top. Pick the year; a year still running is shown to date and
           compared with the same days of the year before. The figures come from the same calculations as the other tabs, so they match them:
-          net worth at the start and end of the year and what moved it (the <b>investment result</b>, and <b>everything else</b> — money saved or spent,
-          asset values, debts), income, spending, tax, what was <b>saved</b> and the <b>savings rate</b> month by month, the year against the year before,
+          net worth at the start and end of the year and what moved it (the <b>investment result</b>, what was <b>saved</b>, money moved in from or out to accounts outside an
+          Account Preset, and <b>other changes</b> such as pension and asset values or currency), income, spending, tax, what was <b>saved</b> and the <b>savings rate</b> month by month, the year against the year before,
           the largest spending categories and the biggest changes, the investment result with its realised and currency parts and the best and worst
           investments, and the Plan steps that were due in the year.
         </P>

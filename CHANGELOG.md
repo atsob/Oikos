@@ -11,6 +11,13 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ### Improved
 - **Enable Banking: a bank that shares no accounts is flagged.** A bank login that worked but shared no accounts showed a green "connected: 0 account(s)". It now shows a warning, also on the bank's card, saying what to do: with a restricted Enable Banking application, which is the usual personal set-up, link the bank's accounts to the application in the Enable Banking Control Panel, then connect the bank again. Some accounts, such as savings accounts at some banks, are not shared through open banking at all.
 
+### Fixed
+- **Refunds lowered spending instead of adding to it.** A refund booked to an expense or tax category, such as a returned purchase or a tax refund, was counted as more spending. Reports → Income & Expense, its categories, the savings rate and the Year in Review now take refunds off the total, so spending, tax and what was saved are right. Totals for past years go down by the refunds they contained.
+- **Year in Review remembers the year.** The tab opens on the year you last viewed, not always on the default year.
+- **Year in Review: the net worth bridge is broken down.** "Everything else" is now split into what was saved, money moved in from or out to accounts outside an Account Preset, and other changes (pension and asset values, currency). Each line has a tooltip. The chart's points are labelled by month end, starting with December of the year before.
+- **Year in Review: the AI's money in and out.** The AI no longer says you spent more than you earned when it was spending and tax together that exceeded income. It is also kept from claims about years it has no figures for.
+- **Interactive Brokers: the cash check uses IB's cash again.** IB's cash balance is as of the statement's last day, which is often later than the last trade or the end of the date filter. The check then asked you to type the cash in, although the statement had it. It now checks on the statement's day and fills in IB's figure.
+
 ## 2026-12-18
 
 ### Improved

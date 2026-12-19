@@ -265,7 +265,7 @@ export interface YearReviewCategory { category: string; total: number; prev_tota
 export interface YearReviewFigures {
   year: number; start: string; end: string; partial: boolean
   accounts_key?: string; preset_name?: string | null
-  net_worth: { start: number | null; end: number | null; change: number | null; investment_result?: number; other_change?: number
+  net_worth: { start: number | null; end: number | null; change: number | null; investment_result?: number; other_change?: number; saved?: number; moved_in?: number; rest?: number
                start_parts?: Record<string, number>; end_parts?: Record<string, number>; series: YearReviewSeriesPoint[] }
   cash_flow: { income: number; interest: number; expense: number; tax: number; net: number; savings_rate: number | null
                monthly: { month: string; income: number; expense: number; net: number }[] }

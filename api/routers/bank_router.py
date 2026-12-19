@@ -557,13 +557,18 @@ def broker_reconcile(data: dict):
         cash = None
         if cash_acc:
             on = d_to or str(_d.today())
+            bcash = data.get("broker_cash") or {}
+            if broker == "ib" and bcash and on not in bcash:
+                # IB's cash is as of the statement's last day, which is often after the last record or the date filter's end
+                # (a statement to yesterday, trades two days ago): check on that day, so IB's figure is used, not asked for
+                later = sorted(k for k in bcash if k >= on)
+                on = later[0] if later else max(bcash)
             cur.execute("SELECT Accounts_Name FROM Accounts WHERE Accounts_Id = %s", (cash_acc,))
             name = (cur.fetchone() or [""])[0]
             cur.execute("""SELECT COALESCE(SUM(Total_Amount), 0) FROM Transactions
                            WHERE Accounts_Id = %s AND Date <= %s AND NOT COALESCE(Is_Draft, FALSE)""", (cash_acc, on))
             cash = {"account_id": cash_acc, "account_name": name, "date": on,
                     "oikos": round(float(cur.fetchone()[0]), 8), "broker": None, "broker_source": None}
-            bcash = data.get("broker_cash") or {}
             if broker == "ib":
                 if bcash.get(on) is not None:
                     cash["broker"] = float(bcash[on]); cash["broker_source"] = "Interactive Brokers statement"

@@ -207,6 +207,28 @@ def _plan(year: int) -> dict:
             "total": sum(got.values())}
 
 
+def _moved_in(start: str, end: str, ids: list[int] | None) -> float:
+    """Transfers between the set's accounts and accounts outside it (+ = money that came into the set), in EUR.
+    Zero for the full portfolio, where every transfer stays inside."""
+    if not ids:
+        return 0.0
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            WITH fx AS (SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate FROM Historical_FX ORDER BY Currencies_Id_1, Date DESC)
+            SELECT COALESCE(SUM(t.Total_Amount * CASE WHEN cur.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE(fx.FX_Rate, 1) END), 0)
+            FROM Transactions t
+            JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
+            JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id
+            LEFT JOIN fx ON fx.Currencies_Id_1 = a.Currencies_Id
+            WHERE t.Date BETWEEN %s AND %s AND t.Accounts_Id = ANY(%s)
+              AND t.Accounts_Id_Target IS NOT NULL AND NOT (t.Accounts_Id_Target = ANY(%s))""", (start, end, ids, ids))
+        return round(_f(cur.fetchone()[0]), 2)
+    finally:
+        conn.close()
+
+
 def compute_figures(year: int, account_ids=None, preset_name: str | None = None) -> dict:
     """Everything the Year in Review tab and the AI need for *year*, plus the same headline figures for the year before.
     account_ids (an Account Preset) limits every part to those accounts; the Plan, which belongs to no account, is then left out."""
@@ -218,6 +240,11 @@ def compute_figures(year: int, account_ids=None, preset_name: str | None = None)
     if nw["change"] is not None:
         nw["investment_result"] = inv["result"]
         nw["other_change"] = round(nw["change"] - inv["result"], 2)
+        # "Everything else", taken apart: what the cash accounts saved, money moved into or out of the set, and the rest
+        # (pension and asset values, currency moves on cash, uncategorised transactions, investment-account cash outside a security)
+        nw["saved"] = cf["net"]
+        nw["moved_in"] = _moved_in(start, end, ids)
+        nw["rest"] = round(nw["other_change"] - nw["saved"] - nw["moved_in"], 2)
     prev_end = f"{year - 1}{end[4:]}" if partial else f"{year - 1}-12-31"
     if prev_end[5:] == "02-29":
         prev_end = f"{year - 1}-02-28"
@@ -283,8 +310,14 @@ def data_block(fig: dict) -> str:
                   f"  of which everything else (money saved or spent, asset values, debts): {_signed(nw.get('other_change'))}"]
         ep = nw.get("end_parts") or {}
         lines.append("NET WORTH AT END BY PART: " + ", ".join(f"{k.title()} {_eur(v)}" for k, v in ep.items() if abs(_f(v)) >= 1))
-    lines += [f"INCOME: {_eur(cf['income'])}", f"INTEREST RECEIVED: {_eur(cf['interest'])}", f"SPENDING: {_eur(cf['expense'])}",
-              f"TAX PAID: {_eur(cf['tax'])}", f"SAVED (income + interest − spending − tax): {_signed(cf['net'])}"]
+    money_in, money_out = cf["income"] + cf["interest"], cf["expense"] + cf["tax"]
+    lines += [f"INCOME: {_eur(cf['income'])}", f"INTEREST RECEIVED: {_eur(cf['interest'])}", f"SPENDING (tax not included): {_eur(cf['expense'])}",
+              f"TAX PAID: {_eur(cf['tax'])}", f"SPENDING AND TAX TOGETHER: {_eur(money_out)}",
+              f"SAVED (income + interest − spending − tax): {_signed(cf['net'])}",
+              # spelled out, so the model does not have to compare numbers itself (a small model gets it wrong)
+              "SPENDING ALONE WAS " + ("LESS" if cf["expense"] < money_in else "MORE") + " THAN INCOME AND INTEREST",
+              ("INCOME AND INTEREST COVERED SPENDING AND TAX" if money_in >= money_out
+               else "SPENDING AND TAX TOGETHER WERE MORE THAN INCOME AND INTEREST")]
     if cf["savings_rate"] is not None:
         lines.append(f"SAVINGS RATE: {cf['savings_rate']:.1f}% of income")
     lines += [f"INVESTMENT RESULT (price moves, currency and income from investments): {_signed(inv['result'])}",
@@ -335,6 +368,8 @@ SYSTEM_PROMPT = textwrap.dedent("""\
       estimate or invent a number, a percentage or a comparison that is not in the DATA block.
     - If the year is still running, say once that the figures are to date.
     - If an ACCOUNTS line is given, say once, in the first paragraph, which set of accounts the review covers.
+    - Tax is not spending. Say that spending was more than income only if the DATA says so.
+    - Say nothing about years that are not in the DATA block (no "first time in years").
     - Never give investment advice to buy or sell a particular security.
     - Never copy a DATA line as it is ("NET WORTH AT END: ..."); write sentences.
     - Keep it under 400 words.

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tansta
 import Plot from '@/components/Plot'
 import { Button, Select, Spinner, Tooltip } from '@/components/ui'
 import { useTheme } from '@/lib/theme'
+import { usePersist } from '@/lib/hooks'
 import { fmtEur, fmtPct, fmtDate, plotLayout, plotAxis } from '@/lib/utils'
 import { getYearReview, generateYearReview, type YearReview, type YearReviewFigures } from '@/lib/api'
 
@@ -138,14 +139,14 @@ function Figures({ f, isDark }: { f: YearReviewFigures; isDark: boolean }) {
 
       {/* Net worth through the year */}
       {nw.series.length > 1 && (
-        <Section title="Net worth through the year" tip="Month-end net worth, starting from the last day of the year before.">
+        <Section title="Net worth through the year" tip="Net worth at each month end, starting from the last day of the year before (Dec of the year before).">
           <Plot
             data={[
-              { x: nw.series.map(s => s.period), y: nw.series.map(s => s.net_worth), type: 'scatter', mode: 'lines+markers', name: 'Net worth',
+              { x: nw.series.map(s => monthLabel(s.period)), y: nw.series.map(s => s.net_worth), type: 'scatter', mode: 'lines+markers', name: 'Net worth',
                 line: { color: '#2563eb', width: 2.5 }, hovertemplate: '%{x}<br>€%{y:,.0f}<extra></extra>' },
-              { x: nw.series.map(s => s.period), y: nw.series.map(s => s.investments), type: 'scatter', mode: 'lines', name: 'Investments',
+              { x: nw.series.map(s => monthLabel(s.period)), y: nw.series.map(s => s.investments), type: 'scatter', mode: 'lines', name: 'Investments',
                 line: { color: '#16a34a', width: 1.5, dash: 'dot' }, hovertemplate: '%{x}<br>€%{y:,.0f}<extra>Investments</extra>' },
-              { x: nw.series.map(s => s.period), y: nw.series.map(s => s.cash), type: 'scatter', mode: 'lines', name: 'Cash',
+              { x: nw.series.map(s => monthLabel(s.period)), y: nw.series.map(s => s.cash), type: 'scatter', mode: 'lines', name: 'Cash',
                 line: { color: '#0891b2', width: 1.5, dash: 'dot' }, hovertemplate: '%{x}<br>€%{y:,.0f}<extra>Cash</extra>' },
             ]}
             layout={{ height: 300, margin: { t: 10, r: 10, b: 40, l: 70 }, xaxis: ax(), yaxis: ax({ tickprefix: '€', tickformat: ',.0f' }),
@@ -158,8 +159,17 @@ function Figures({ f, isDark }: { f: YearReviewFigures; isDark: boolean }) {
                 <tr><td className="py-1 text-slate-500">Net worth at the start of {f.year}</td><td className="py-1 text-right tabular-nums">{fmtEur(nw.start)}</td></tr>
                 <tr><td className="py-1 text-slate-500"><Tooltip text="As the KPI above: the year's investment P&L.">+ Investment result</Tooltip></td>
                   <td className={`py-1 text-right tabular-nums ${tone(nw.investment_result)}`}>{signed(nw.investment_result)}</td></tr>
+                {nw.saved != null ? <>
+                  <tr><td className="py-1 text-slate-500"><Tooltip text="As the Saved KPI: income and interest less spending and tax, in your cash accounts.">+ Saved</Tooltip></td>
+                    <td className={`py-1 text-right tabular-nums ${tone(nw.saved)}`}>{signed(nw.saved)}</td></tr>
+                  {!!nw.moved_in && Math.abs(nw.moved_in) >= 0.5 && (
+                    <tr><td className="py-1 text-slate-500"><Tooltip text="Transfers between the preset's accounts and accounts outside it: + came in, − went out. Within the preset (cash to a brokerage, say) a transfer changes nothing.">+ Moved in from / out to other accounts</Tooltip></td>
+                      <td className={`py-1 text-right tabular-nums ${tone(nw.moved_in)}`}>{signed(nw.moved_in)}</td></tr>)}
+                  <tr><td className="py-1 text-slate-500"><Tooltip text="What the lines above do not cover: pension and asset values, currency moves on foreign-currency cash, uncategorised transactions, and cash in investment accounts that is not part of a security's result (fees, cash interest).">+ Other changes (pension, assets, currency…)</Tooltip></td>
+                    <td className={`py-1 text-right tabular-nums ${tone(nw.rest)}`}>{signed(nw.rest)}</td></tr>
+                </> : (
                 <tr><td className="py-1 text-slate-500"><Tooltip text="Everything that is not the investment result: money saved or spent, changes in asset values, pension and debts.">+ Everything else (saving, spending, assets, debts)</Tooltip></td>
-                  <td className={`py-1 text-right tabular-nums ${tone(nw.other_change)}`}>{signed(nw.other_change)}</td></tr>
+                  <td className={`py-1 text-right tabular-nums ${tone(nw.other_change)}`}>{signed(nw.other_change)}</td></tr>)}
                 <tr className="border-t border-slate-200 font-semibold"><td className="py-1">= Net worth{f.partial ? ` on ${fmtDate(f.end)}` : ` at the end of ${f.year}`}</td>
                   <td className="py-1 text-right tabular-nums">{fmtEur(nw.end)}</td></tr>
               </tbody>
@@ -305,7 +315,10 @@ function Figures({ f, isDark }: { f: YearReviewFigures; isDark: boolean }) {
 export default function YearInReview({ accountIds, presetName }: { accountIds?: number[]; presetName?: string }) {
   const { isDark } = useTheme()
   const qc = useQueryClient()
-  const [year, setYear] = useState<number | undefined>(undefined)
+  // The year last looked at comes back next time (also after a reload)
+  const [savedYear, setSavedYear] = usePersist<number | null>('year_review_year', null)
+  const [year, setYearState] = useState<number | undefined>(savedYear ?? undefined)
+  const setYear = (y: number | undefined) => { setYearState(y); if (y !== undefined) setSavedYear(y) }
   const [fresh, setFresh] = useState(false)
   const idsKey = accountIds?.length ? [...accountIds].sort((a, b) => a - b).join(',') : 'all'
   const scopeLabel = accountIds?.length ? (presetName || 'chosen accounts') : undefined
@@ -316,7 +329,9 @@ export default function YearInReview({ accountIds, presetName }: { accountIds?: 
     placeholderData: keepPreviousData,
     refetchInterval: q => (q.state.data as YearReview | undefined)?.running_since ? POLL_MS : false,
   })
-  useEffect(() => { if (data && year === undefined) setYear(data.year) }, [data, year])
+  useEffect(() => { if (data && year === undefined) setYearState(data.year) }, [data, year])
+  // A remembered year Oikos no longer offers (data removed, say): back to the default year
+  useEffect(() => { if (error && year !== undefined && savedYear === year) { setSavedYear(null); setYearState(undefined) } }, [error])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (fresh && !isFetching) setFresh(false) }, [fresh, isFetching])
 
   const run = useMutation({

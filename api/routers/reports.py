@@ -371,8 +371,8 @@ def get_income_expense(
     SELECT month,
            SUM(CASE WHEN cat_type = 'Income' THEN amount ELSE 0 END) AS income,
            SUM(CASE WHEN cat_type = 'Interest' THEN amount ELSE 0 END) AS interest,
-           SUM(CASE WHEN cat_type = 'Expense' THEN ABS(amount) ELSE 0 END) AS expense,
-           SUM(CASE WHEN cat_type = 'Tax' THEN ABS(amount) ELSE 0 END) AS tax
+           SUM(CASE WHEN cat_type = 'Expense' THEN -amount ELSE 0 END) AS expense,   -- a refund (+) lowers it
+           SUM(CASE WHEN cat_type = 'Tax' THEN -amount ELSE 0 END) AS tax
     FROM tx_with_cat
     GROUP BY month
     ORDER BY month ASC
@@ -404,7 +404,9 @@ def get_top_categories(
     )
     SELECT
         SPLIT_PART(COALESCE(cat.Full_Path,'Uncategorized'),' : ',1) AS category,
-        SUM(ABS(COALESCE(s.Amount, t.Total_Amount))) AS total
+        SUM(CASE WHEN cat.Categories_Type IN ('Expense','Tax') THEN -COALESCE(s.Amount, t.Total_Amount)
+                 WHEN cat.Categories_Type IN ('Income','Interest') THEN COALESCE(s.Amount, t.Total_Amount)
+                 ELSE ABS(COALESCE(s.Amount, t.Total_Amount)) END) AS total
     FROM Transactions t
     LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
     LEFT JOIN CategoryHierarchy cat ON s.Categories_Id = cat.Categories_Id
@@ -602,7 +604,7 @@ def get_savings_rate(months: int = Query(12)):
         SELECT
             date_trunc('month', t.Date)::date AS month,
             SUM(CASE WHEN cat.Categories_Type='Income' THEN COALESCE(s.Amount,t.Total_Amount) ELSE 0 END) AS income,
-            SUM(CASE WHEN cat.Categories_Type='Expense' THEN ABS(COALESCE(s.Amount,t.Total_Amount)) ELSE 0 END) AS expense
+            SUM(CASE WHEN cat.Categories_Type='Expense' THEN -COALESCE(s.Amount,t.Total_Amount) ELSE 0 END) AS expense
         FROM Transactions t
         LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
         LEFT JOIN CategoryHierarchy cat ON s.Categories_Id=cat.Categories_Id
@@ -1471,7 +1473,9 @@ def get_income_expense_detail(
         COALESCE(cat.top_name, 'Uncategorized') AS top_category,
         COALESCE(cat.Full_Path, 'Uncategorized') AS category,
         COALESCE(cat.Categories_Type, 'Uncategorized') AS cat_type,
-        SUM(ABS(COALESCE(s.Amount, t.Total_Amount))) AS total
+        SUM(CASE WHEN cat.Categories_Type IN ('Expense','Tax') THEN -COALESCE(s.Amount, t.Total_Amount)
+                 WHEN cat.Categories_Type IN ('Income','Interest') THEN COALESCE(s.Amount, t.Total_Amount)
+                 ELSE ABS(COALESCE(s.Amount, t.Total_Amount)) END) AS total
     FROM Transactions t
     LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
     LEFT JOIN CategoryHierarchy cat ON s.Categories_Id = cat.Categories_Id
@@ -4508,7 +4512,9 @@ def get_category_breakdown(
         SELECT
             COALESCE(cat.Full_Path, 'Uncategorized') AS category,
             cat.Categories_Type AS type,
-            SUM(ABS(COALESCE(s.Amount, t.Total_Amount))) AS total
+            SUM(CASE WHEN cat.Categories_Type IN ('Expense','Tax') THEN -COALESCE(s.Amount, t.Total_Amount)
+                 WHEN cat.Categories_Type IN ('Income','Interest') THEN COALESCE(s.Amount, t.Total_Amount)
+                 ELSE ABS(COALESCE(s.Amount, t.Total_Amount)) END) AS total
         FROM Transactions t
         LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
         LEFT JOIN CategoryHierarchy cat ON s.Categories_Id = cat.Categories_Id
