@@ -56,7 +56,8 @@ services:
     command: uvicorn api.main:app --host 0.0.0.0 --port 8080 --workers 3
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/health"]
+      # Python, not curl: the image has no curl (Dockerfile). urlopen raises on an error status or no answer, which fails the check.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health', timeout=8)"]
       interval: 30s
       timeout: 10s
       retries: 3

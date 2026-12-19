@@ -48,7 +48,7 @@ One image, **`atsob/oikos`**, runs two containers:
 
 It also needs **PostgreSQL 16+ with the pgvector extension** (the schema is created and migrated automatically on first start — point it at an
 empty database) and, for HTTPS, a small **nginx** container in front. The Compose file in the repository wires all of it, and can run
-Postgres and Ollama in containers too (`--profile full`). The image contains the PostgreSQL 18 client tools used for the daily `pg_dump` backup. A second server can follow the database live as a Postgres streaming-replication standby; Oikos shows its status under Tools → Database → Replication and alerts when it stops; a standby fed from the daily dumps works too (both, with failover and failback: INSTALL.md, "A standby server").
+Postgres and Ollama in containers too (`--profile full`). The image contains `pg_dump` and `pg_restore` (PostgreSQL 18) for the daily backup and for restores, and is kept lean: no curl, no Perl, no pip. A second server can follow the database live as a Postgres streaming-replication standby; Oikos shows its status under Tools → Database → Replication and alerts when it stops; a standby fed from the daily dumps works too (both, with failover and failback: INSTALL.md, "A standby server").
 
 ## Quick start
 
