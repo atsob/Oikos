@@ -14,6 +14,10 @@ aggregator holding your bank login. Every account and security keeps its own
 currency, and reports convert through historical FX rates into the reporting
 currency you choose.
 
+[![Oikos in 60 seconds: watch the tour on YouTube](docs/marketing/youtube/oikos-tour-thumbnail.png)](https://youtu.be/S_TY7MmHlQo)
+
+▶ **[Watch the 60-second tour](https://youtu.be/S_TY7MmHlQo)** · [all Oikos videos](https://www.youtube.com/playlist?list=PLNlarPuzczqc)
+
 **[Try the live demo](https://demo.allabout360c.com)**: one click, no sign-up. It shows a made-up household, rebuilt
 every night, and is read-only. Product page: **[allabout360c.com/oikos](https://allabout360c.com/oikos/)**.
 
