@@ -295,6 +295,9 @@ for name, acc, pay, amt, day, tgt in [("Salary", CHK, "Acme Ltd", 3550, 25, None
     cur.execute("""INSERT INTO Recurring_Templates (Name, Accounts_Id, Payees_Id, Description, Total_Amount, Periodicity, Next_Due_Date,
                    Auto_Confirm, Active, Accounts_Id_Target) VALUES (%s, %s, %s, %s, %s, 'Monthly', %s, false, true, %s)""",
                 (name, acc, payee(pay) if pay else None, name, amt, nxt(day), tgt))
+from database.queries import ensure_budgets_table  # noqa: E402  (Annual_Budgets is created on first use)
+
+ensure_budgets_table()
 # A monthly budget for every spending category, all of last year and this year (Budget & Spending compares year to date).
 for cat, amt in [("Rent", 950), ("Groceries", 420), ("Restaurants", 150), ("Fuel", 130), ("Electricity", 95), ("Internet", 43),
                  ("Water", 15), ("Gym", 45), ("Streaming", 25), ("Pharmacy", 15), ("Clothing", 70), ("Holidays", 110),
@@ -302,6 +305,8 @@ for cat, amt in [("Rent", 950), ("Groceries", 420), ("Restaurants", 150), ("Fuel
     for y in (TODAY.year - 1, TODAY.year):
         for mo in range(1, 13):
             cur.execute("INSERT INTO Budgets (Year, Month, Categories_Id, Budget_Amount) VALUES (%s, %s, %s, %s)", (y, mo, C[cat], amt))
+        # Budget & Spending compares against the yearly budget (Annual_Budgets); no owner = the household's
+        cur.execute("INSERT INTO Annual_Budgets (Year, Categories_Id, Budget_Amount) VALUES (%s, %s, %s)", (y, C[cat], amt * 12))
 cur.execute("INSERT INTO Goals (Goal_Name, Target_Amount, Target_Date, Current_Amount, Notes, Is_Active) VALUES (%s, %s, %s, %s, %s, true)",
             ("Emergency fund: six months of spending", 15000, dt.date(TODAY.year + 1, 6, 30), 0, "Kept in Rainy-Day Savings"))
 cur.execute("INSERT INTO Goals (Goal_Name, Target_Amount, Target_Date, Current_Amount, Notes, Is_Active) VALUES (%s, %s, %s, %s, %s, true)",
