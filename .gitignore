@@ -34,3 +34,6 @@ logs/
 
 # The public demo's Cloudflare tunnel token (docker/demo/compose.yaml) — never in the repository
 tunnel.env
+
+# Data backups taken before a data fix (e.g. margin_cash_legs_before_2026-10-30.json): real household data, never in the repository
+*_before_*.json
