@@ -21,7 +21,7 @@ pdfplumber
 requests
 PyJWT[crypto]>=2.8          # Enable Banking: RS256-signed API tokens
 urllib3
-tradingview-datafeed
+tradingview-datafeed==2.1.1   # every release was yanked from PyPI (Dec 2026, no reason given); pip installs a yanked release only when pinned exactly
 schedule>=1.2.0
 scipy>=1.11.0
 exchange_calendars>=4.13.0
