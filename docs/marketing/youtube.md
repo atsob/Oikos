@@ -38,6 +38,7 @@ Oikos brings your bank accounts, cards, investments and pensions into one place,
 
 ▶ Try the demo (made-up household, one click, no sign-up): https://demo.allabout360c.com
 ▶ Code and install guide: https://github.com/atsob/Oikos
+▶ About Oikos: https://allabout360c.com/oikos/
 ▶ Install on Linux with Docker:
 curl -fsSL https://raw.githubusercontent.com/atsob/Oikos/main/install.sh -o install.sh && bash install.sh
 
@@ -72,6 +73,7 @@ All options: bash install.sh --help
 
 ▶ Code and full install guide: https://github.com/atsob/Oikos
 ▶ Try it first, no install: https://demo.allabout360c.com
+▶ About Oikos: https://allabout360c.com/oikos/
 
 Recorded on a fresh test machine (long download waits shortened). The narration is a synthetic voice.
 
@@ -88,6 +90,7 @@ Same links block at the end of each description:
 ```
 ▶ Try the demo: https://demo.allabout360c.com
 ▶ Code: https://github.com/atsob/Oikos
+▶ About Oikos: https://allabout360c.com/oikos/
 Made-up demo data; synthetic voice.
 ```
 

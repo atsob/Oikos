@@ -1,4 +1,4 @@
-# Oikos
+# Oikos by A360 — self-hosted personal finance
 
 *A development of [ALL ABOUT 360 CONSULTING](https://github.com/atsob).*
 
@@ -15,7 +15,7 @@ currency, and reports convert through historical FX rates into the reporting
 currency you choose.
 
 **[Try the live demo](https://demo.allabout360c.com)**: one click, no sign-up. It shows a made-up household, rebuilt
-every night, and is read-only.
+every night, and is read-only. Product page: **[allabout360c.com/oikos](https://allabout360c.com/oikos/)**.
 
 For the full walkthrough (PostgreSQL setup, the TLS certificate step, every
 `.env` variable, backups, troubleshooting), see [INSTALL.md](./INSTALL.md).

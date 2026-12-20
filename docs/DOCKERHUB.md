@@ -10,7 +10,7 @@ Self-hosted personal finance: accounts, investments, credit cards, forecasts and
 
 ---
 
-# Oikos
+# Oikos by A360 — self-hosted personal finance
 
 **A self-hosted personal finance manager** — bank and cash accounts, credit cards, loans, real assets, pensions and multi-currency
 investments (stocks, ETFs, bonds, crypto) in one place, converted to a single reporting currency, with cash-flow forecasting, tax
@@ -20,6 +20,7 @@ reporting and portfolio analysis. FastAPI + React/TypeScript on PostgreSQL. Sing
 **<https://github.com/atsob/Oikos>**
 
 **Try the live demo: <https://demo.allabout360c.com>**. One click, no sign-up, a made-up household, read-only.
+Product page: <https://allabout360c.com/oikos/>
 
 ## What you get
 
