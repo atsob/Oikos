@@ -8,6 +8,7 @@
 #   1. check  — build each platform's image locally and run the forbidden-files check and both secret scans on it; nothing is pushed
 #   2. push   — only if every check passed: rebuild from the build cache and push each platform's image by digest (untagged)
 #   3. merge  — join the two digests into one multi-platform image tagged with the version and latest
+#   4. release — publish a GitHub Release for the tag, its notes taken from CHANGELOG.md (scripts/release_notes.sh)
 # A failure at any step publishes no tag.
 #
 # One-time setup in GitHub -> Settings -> Secrets and variables -> Actions:
@@ -221,3 +222,30 @@ jobs:
 
       - name: Show the published platforms
         run: docker buildx imagetools inspect "$IMAGE:${{ github.ref_name }}" | grep 'Platform:' | grep -v unknown
+
+  # Publishes a GitHub Release for the tag once its image is on Docker Hub, with that day's CHANGELOG.md section as the notes
+  # (scripts/release_notes.sh). A Release, not just the tag, is what directories such as awesome-selfhosted look for.
+  release:
+    name: GitHub Release
+    needs: merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+
+      - name: Write the release notes
+        run: bash scripts/release_notes.sh "${{ github.ref_name }}" > "$RUNNER_TEMP/notes.md"
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Oikos $TAG" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          else
+            gh release create "$TAG" --verify-tag --title "Oikos $TAG" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          fi
