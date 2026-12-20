@@ -9,6 +9,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **A public demo.** `docker/demo/` runs a separate Oikos with a made-up household, so people can try Oikos before installing it. The login page offers **Try the demo**, which signs the visitor in as a read-only user, and a banner says the data is made up. Password sign-in, password changes, two-factor settings, Tools, Importers and the AI Assistant are off, and the demo's app and database have no route to the internet or to any other Oikos. The data is rebuilt every night with today's dates. Demo mode is on only when `OIKOS_DEMO` is set; your own Oikos is unchanged. Setup: INSTALL.md, "Optional: a public demo".
 
 ### Improved
+- **The public demo's data reads right.** Its bills, groceries and holidays sit in their proper categories, the opening balances are no longer listed as uncategorized, every spending category has a budget for this year and last, and Portfolio X-Ray shows the two ETFs' sectors, countries and style box (their published breakdown is copied from your Oikos with the prices, nothing else).
 - **`docker-compose.yml` works on more Linux systems.** The containers take their time zone from `DB_TIMEZONE` instead of mounting the host's `/etc/localtime` and `/etc/timezone`, which some systems lack. The bundled Postgres and Ollama can also be started one at a time, with `--profile db` or `--profile ai`; `--profile full` still starts both.
 
 ### Fixed

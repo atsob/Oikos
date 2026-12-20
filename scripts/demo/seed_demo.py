@@ -45,9 +45,16 @@ def currency(code):
     return one("SELECT Currencies_Id FROM Currencies WHERE Currencies_ShortName = %s", (code,))
 
 
-def category(name, kind="Expense"):
-    cid = one("SELECT Categories_Id FROM Categories WHERE Categories_Name = %s ORDER BY Categories_Id LIMIT 1", (name,))
-    return cid or one("INSERT INTO Categories (Categories_Name, Categories_Type) VALUES (%s, %s) RETURNING Categories_Id", (name, kind))
+def category(path, kind="Expense"):
+    """A category by its full path ("Bills : Water & Sewer"), created where missing. By path, not by bare name: the reference
+    data has the same name in several places (Water exists only under Vacation : Lodging)."""
+    parent = None
+    for name in [x.strip() for x in path.split(":")]:
+        cid = one("""SELECT Categories_Id FROM Categories WHERE Categories_Name = %s AND Categories_Id_Parent IS NOT DISTINCT FROM %s
+                     ORDER BY Categories_Id LIMIT 1""", (name, parent))
+        parent = cid or one("""INSERT INTO Categories (Categories_Name, Categories_Type, Categories_Id_Parent) VALUES (%s, %s, %s)
+                               RETURNING Categories_Id""", (name, kind, parent))
+    return parent
 
 
 _payees = {}
@@ -84,6 +91,30 @@ sec = {t: one("SELECT Securities_Id FROM Securities WHERE Ticker = %s ORDER BY S
 missing = [t for t, i in sec.items() if not i]
 if missing:
     sys.exit(f"Securities missing from the reference data: {missing}")
+# The funds' published breakdown (asset mix, sectors, countries, Morningstar style), for Portfolio X-Ray: funds.json next to
+# prices.csv, exported by reset.sh. Optional: without it the X-Ray shows the funds as "uncovered".
+FUND_COLS = ["asset_cash_pct", "asset_stock_pct", "asset_bond_pct", "asset_preferred_pct", "asset_convertible_pct", "asset_other_pct",
+             "sector_weightings", "category_name", "fund_family", "legal_type", "expense_ratio_pct", "category_avg_expense_ratio_pct",
+             "total_net_assets", "bond_ratings", "equity_pe", "equity_pb", "equity_ps", "equity_pcf", "equity_median_market_cap",
+             "morningstar_style_box", "morningstar_category", "morningstar_broad_category", "morningstar_portfolio_date"]
+funds_file = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "funds.json")
+if os.path.exists(funds_file):
+    import json
+    from psycopg2.extras import Json
+    for f in json.load(open(funds_file)) or []:
+        sid = sec.get(f.get("ticker"))
+        if not sid:
+            continue
+        vals = [Json(f.get(c)) if c in ("sector_weightings", "bond_ratings") and f.get(c) is not None else f.get(c) for c in FUND_COLS]
+        cur.execute(f"""INSERT INTO Fund_Composition (Securities_Id, {", ".join(FUND_COLS)}, Last_Updated)
+                        VALUES (%s, {", ".join(["%s"] * len(FUND_COLS))}, now())
+                        ON CONFLICT (Securities_Id) DO UPDATE SET {", ".join(f"{c} = EXCLUDED.{c}" for c in FUND_COLS)}""", [sid] + vals)
+        cur.execute("DELETE FROM Fund_Country_Exposure WHERE Securities_Id = %s", (sid,))
+        for e in f.get("countries") or []:
+            cur.execute("""INSERT INTO Fund_Country_Exposure (Securities_Id, Kind, Country, Weight_Pct, Source, As_Of, Origin)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                        (sid, e["kind"], e["country"], e["weight_pct"], e.get("source"), e.get("as_of"), e.get("origin")))
+
 with open(sys.argv[1], newline="") as fh:
     for ticker, day, value in csv.reader(fh):
         if ticker == "FX:USD":
@@ -127,11 +158,17 @@ BRK = account("Brokerage", "Brokerage", BROKER, Accounts_Id_Linked=BCASH)
 PEN = account("Workplace Pension", "Pension", PENSION)
 CAR = account("Family Car", "Vehicle", None)
 
-C = {n: category(n, k) for n, k in [
-    ("Wages & Salary", "Income"), ("Bonus", "Income"), ("Interest Income", "Interest"), ("Rent", "Expense"), ("Electricity", "Expense"),
-    ("Internet", "Expense"), ("Water", "Expense"), ("Groceries", "Expense"), ("Restaurants", "Expense"), ("Fuel", "Expense"),
-    ("Pharmacy", "Expense"), ("Clothing", "Expense"), ("Holidays", "Expense"), ("Gym", "Expense"), ("Streaming", "Expense"),
-    ("Pension", "Expense"), ("Depreciation", "Expense")]}
+# Short name used below → the category's path and type.
+C = {n: category(path, k) for n, path, k in [
+    ("Wages & Salary", "Wages & Salary", "Income"), ("Bonus", "Wages & Salary : Bonus", "Income"),
+    ("Interest Income", "Interest Income", "Interest"), ("Rent", "Household : Rent", "Expense"),
+    ("Electricity", "Bills : Electricity", "Expense"), ("Internet", "Bills : Telephone & Internet", "Expense"),
+    ("Water", "Bills : Water & Sewer", "Expense"), ("Groceries", "Groceries", "Expense"), ("Restaurants", "Food : Dining Out", "Expense"),
+    ("Fuel", "Automobile : Gasoline", "Expense"), ("Pharmacy", "Healthcare : Prescriptions", "Expense"), ("Clothing", "Clothing", "Expense"),
+    ("Holidays", "Vacation : Travel", "Expense"), ("Gym", "Leisure : Gym", "Expense"), ("Streaming", "Leisure : Streaming", "Expense"),
+    ("Pension", "Insurance : Pension", "Expense"), ("Depreciation", "Automobile : Depreciation", "Expense"),
+    # Type Transfer: kept out of income and spending, and the opening balances are no longer "uncategorized" on the Dashboard.
+    ("Opening Balance", "Opening Balance", "Transfer")]}
 
 # ── everyday money ────────────────────────────────────────────────────────────────────────────────────────────────────────
 rows = []            # (account, date, payee, description, amount, category, transfer target)
@@ -142,9 +179,9 @@ def tx(acc, d, pay, amt, cat=None, desc="", target=None):
         rows.append((acc, d, payee(pay) if pay else None, desc, round(amt, 2), C.get(cat) if cat else None, target))
 
 
-tx(CHK, START, "Opening Balance", 4200, None, "Opening balance")
-tx(SAV, START, "Opening Balance", 6000, None, "Opening balance")
-tx(CAR, START, "Opening Balance", 21000, None, "Purchase value")
+tx(CHK, START, "Opening Balance", 4200, "Opening Balance", "Opening balance")
+tx(SAV, START, "Opening Balance", 6000, "Opening Balance", "Opening balance")
+tx(CAR, START, "Opening Balance", 21000, "Opening Balance", "Purchase value")
 card_month = {}
 pension = [(START, "CashIn", 18000, "Transferred-in pension")]
 for m in month_iter():
@@ -258,10 +295,13 @@ for name, acc, pay, amt, day, tgt in [("Salary", CHK, "Acme Ltd", 3550, 25, None
     cur.execute("""INSERT INTO Recurring_Templates (Name, Accounts_Id, Payees_Id, Description, Total_Amount, Periodicity, Next_Due_Date,
                    Auto_Confirm, Active, Accounts_Id_Target) VALUES (%s, %s, %s, %s, %s, 'Monthly', %s, false, true, %s)""",
                 (name, acc, payee(pay) if pay else None, name, amt, nxt(day), tgt))
-for cat, amt in [("Groceries", 420), ("Restaurants", 150), ("Fuel", 130), ("Clothing", 80), ("Streaming", 25)]:
-    for k in range(3):
-        mm = (TODAY.replace(day=1) - dt.timedelta(days=28 * k)).replace(day=1)
-        cur.execute("INSERT INTO Budgets (Year, Month, Categories_Id, Budget_Amount) VALUES (%s, %s, %s, %s)", (mm.year, mm.month, C[cat], amt))
+# A monthly budget for every spending category, all of last year and this year (Budget & Spending compares year to date).
+for cat, amt in [("Rent", 950), ("Groceries", 420), ("Restaurants", 150), ("Fuel", 130), ("Electricity", 95), ("Internet", 43),
+                 ("Water", 15), ("Gym", 45), ("Streaming", 25), ("Pharmacy", 15), ("Clothing", 70), ("Holidays", 110),
+                 ("Pension", 200), ("Depreciation", 175)]:
+    for y in (TODAY.year - 1, TODAY.year):
+        for mo in range(1, 13):
+            cur.execute("INSERT INTO Budgets (Year, Month, Categories_Id, Budget_Amount) VALUES (%s, %s, %s, %s)", (y, mo, C[cat], amt))
 cur.execute("INSERT INTO Goals (Goal_Name, Target_Amount, Target_Date, Current_Amount, Notes, Is_Active) VALUES (%s, %s, %s, %s, %s, true)",
             ("Emergency fund: six months of spending", 15000, dt.date(TODAY.year + 1, 6, 30), 0, "Kept in Rainy-Day Savings"))
 cur.execute("INSERT INTO Goals (Goal_Name, Target_Amount, Target_Date, Current_Amount, Notes, Is_Active) VALUES (%s, %s, %s, %s, %s, true)",
