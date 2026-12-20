@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-20
+
+### Added
+- **A public demo.** `docker/demo/` runs a separate Oikos with a made-up household, so people can try Oikos before installing it. The login page offers **Try the demo**, which signs the visitor in as a read-only user, and a banner says the data is made up. Password sign-in, password changes, two-factor settings, Tools, Importers and the AI Assistant are off, and the demo's app and database have no route to the internet or to any other Oikos. The data is rebuilt every night with today's dates. Demo mode is on only when `OIKOS_DEMO` is set; your own Oikos is unchanged. Setup: INSTALL.md, "Optional: a public demo".
+
 ## 2026-12-19
 
 ### Added

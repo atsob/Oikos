@@ -8,7 +8,7 @@ export type Role = 'admin' | 'limited' | 'readonly'
 export function useRole() {
   const { data, isLoading } = useQuery({ queryKey: ['auth-me'], queryFn: getMe, staleTime: 5 * 60_000 })
   const role: Role = data?.role ?? 'admin'
-  return { role, isAdmin: role === 'admin', canWrite: role !== 'readonly', readOnly: role === 'readonly', accounts: data?.accounts ?? null, username: data?.username, isLoading }
+  return { role, isAdmin: role === 'admin', canWrite: role !== 'readonly', readOnly: role === 'readonly', accounts: data?.accounts ?? null, username: data?.username, demo: !!data?.demo, isLoading }
 }
 
 export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', limited: 'Limited', readonly: 'Read-only' }

@@ -60,7 +60,7 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [phoneTitle, setPhoneTitle] = useState('')
-  const { isAdmin } = useRole()
+  const { isAdmin, demo } = useRole()
   const [refused, setRefused] = useState<string | null>(null)
   // A limited or read-only user gets the whole app over their own accounts, except the admin's tools (api/access.py).
   const menu = isAdmin ? nav : nav.map(g => g.filter(n => !ADMIN_ONLY.includes(n.to))).filter(g => g.length > 0)
@@ -175,9 +175,11 @@ export default function Layout() {
         </nav>
         <div className={cn('px-4 py-3 border-t border-slate-700 space-y-2', collapsed && 'md:hidden')}>
           <div className="flex items-center gap-3">
-            <button onClick={() => setAccountOpen(true)} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white">
-              <UserCircle size={13} /> Account
-            </button>
+            {!demo && (
+              <button onClick={() => setAccountOpen(true)} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white">
+                <UserCircle size={13} /> Account
+              </button>
+            )}
             <button onClick={handleLogout} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white">
               <LogOut size={13} /> Log out
             </button>
@@ -223,6 +225,12 @@ export default function Layout() {
 
       {/* Main content */}
       <main className="flex-1 min-w-0 overflow-y-auto overscroll-contain bg-slate-50 pt-[calc(3.5rem+env(safe-area-inset-top))] md:pt-0 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+        {demo && (
+          <div className="sticky top-0 z-20 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-50 border-b border-amber-200 text-amber-900 text-xs px-4 py-1.5 text-center">
+            <span><b>Demo</b> with made-up data. Look around: changes, Tools, Importers and the AI Assistant are off here.</span>
+            <a className="underline hover:text-amber-700" href="https://github.com/atsob/Oikos" target="_blank" rel="noreferrer">Get Oikos for your own server</a>
+          </div>
+        )}
         {refused && (
           <div role="alert" className="sticky top-0 z-30 flex items-start justify-between gap-3 bg-red-50 border-b border-red-200 text-red-700 text-sm px-4 py-2">
             <span>{refused}</span>
@@ -234,7 +242,7 @@ export default function Layout() {
         </PhoneTitleContext.Provider>
       </main>
 
-      {accountOpen && <AccountModal onClose={() => setAccountOpen(false)} />}
+      {accountOpen && !demo && <AccountModal onClose={() => setAccountOpen(false)} />}
     </div>
   )
 }

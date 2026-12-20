@@ -380,6 +380,7 @@ marked; everything else has a working default or is an optional integration.
 | `SALTEDGE_APP_ID` / `SALTEDGE_SECRET` | | Not used any more: open banking now goes through Importers → Bank → Enable Banking, set up in the app (application ID and private key) |
 | `BACKUP_DIR` | | Host path for scheduled DB backups, bind-mounted into the container (default `./database_backups`, auto-created) |
 | `LOG_DIR` | | Host path for the log files (`app.log`, `scheduler.log`) shown in Tools → Logs, bind-mounted at `/app/logs` in both the app and scheduler containers (default `./logs`, auto-created) |
+| `OIKOS_DEMO` / `OIKOS_DEMO_USER` | | Public demo only (`docker/demo/`): `1` turns on the one-click read-only sign-in and turns password sign-in off; the demo user (default `demo`) must be a read-only user. Never set it on your own Oikos |
 | `IMAGE_NAME` | | Image tag `docker compose pull`/`up` uses (default `atsob/oikos:latest`); override if you're pulling your own pre-built image instead of building locally |
 
 ## Updating
@@ -731,6 +732,31 @@ and now runs Oikos.
 If A was rebuilt from scratch instead, it has no old data to move aside:
 install Docker and the same Postgres image on it (no database or role to
 create — everything comes with B's copy), then continue from step 2 above.
+
+## Optional: a public demo
+
+`docker/demo/` runs a separate Oikos with a made-up household, for showing Oikos to people who have not installed it. Visitors
+press **Try the demo** on the login page and look around as a read-only user. Nothing can be changed, and Tools, Importers, the
+AI Assistant, password sign-in, password changes and two-factor settings are all off. The data is rebuilt every night with
+today's dates.
+
+The demo is kept apart from your own Oikos:
+
+- **Its own database and network.** The app and its database sit on an internal Docker network with no route to the internet,
+  your LAN or your own Oikos. Only a small nginx proxy (`demo-edge`) can be reached, and it forwards to the demo app alone.
+- **No keys.** No bank, broker, Telegram or AI keys are given to it.
+- **Public prices only.** Each night `reset.sh` copies the closing prices of the demo's four securities (VWCE.DE, EUNL.DE,
+  AAPL, MSFT) and the USD/EUR rate from your database. Nothing else crosses over.
+
+To run it:
+
+1. Copy `docker/demo/` to its own folder on the server, for example `/opt/stacks/oikos-demo`.
+2. Run `./reset.sh` there, with your Postgres container's name if it is not `postgres-db-1`. The first run makes `.env` with a
+   random database password, starts the stack and fills it.
+3. Run `reset.sh` every night, for example from a systemd timer or cron at 04:30.
+4. Look at it on the server itself at `http://127.0.0.1:18090`.
+5. Publish it with a Cloudflare tunnel whose public hostname points at `http://demo-edge:80`. Run `cloudflared` on the demo's
+   `edge` network, never with the app's own address.
 
 ## Troubleshooting
 

@@ -19,6 +19,26 @@ from database.queries import (
 
 router = APIRouter()
 
+
+@router.get("/demo")
+def demo_info():
+    """Whether this is the public demo — the login page then offers "Try the demo" instead of the password form."""
+    from api.demo import DEMO_MODE
+    return {"demo": DEMO_MODE}
+
+
+@router.post("/demo")
+def demo_sign_in(response: Response):
+    """One-click sign-in to the public demo, as the read-only demo user. Off (404) unless OIKOS_DEMO is set."""
+    from api.demo import DEMO_MODE, DEMO_USER
+    if not DEMO_MODE:
+        raise HTTPException(404, "Not found")
+    user = get_user_by_username(DEMO_USER)
+    # Never anything but a read-only user: the role is what keeps a stranger to looking.
+    if not user or (user.get("role") or "admin") != "readonly":
+        raise HTTPException(503, "The demo is being prepared. Try again in a few minutes.")
+    return _open_session(response, user, mfa_done=False)
+
 # Login lockout: with Oikos reachable from the internet, password guessing has to be slowed to a crawl. Failures are kept in the database
 # (Login_Failures), not in memory, so the limit holds across the uvicorn workers and restarts.
 LOCKOUT_MINUTES = 15
@@ -38,6 +58,7 @@ def client_ip(request: Request) -> str:
 
 @router.post("/login")
 def login(body: dict, request: Request, response: Response):
+    _demo_lock("/api/auth/login")
     username = str(body.get("username") or "")
     password = str(body.get("password") or "")
     ip = client_ip(request)
@@ -68,6 +89,12 @@ def login(body: dict, request: Request, response: Response):
         return _pending(response, user, "setup")
     clear_login_failures(username)
     return _open_session(response, user, mfa_done=False)
+
+
+def _demo_lock(path: str) -> None:
+    from api.demo import locked
+    if locked(path):
+        raise HTTPException(403, "Not available in the demo")
 
 
 def _required(user: dict) -> bool:
@@ -150,6 +177,7 @@ def _trust(request: Request, response: Response, users_id: int) -> None:
 @router.post("/login/code")
 def login_code(body: dict, request: Request, response: Response):
     """Second step: the authenticator's 6-digit code, or a recovery code."""
+    _demo_lock("/api/auth/login/code")
     u, pending = _pending_user(request, "code")
     ip = client_ip(request)
     _guard(u["username"], ip)
@@ -193,12 +221,14 @@ def _confirm_setup(u: dict, code: str) -> list[str] | None:
 @router.post("/login/setup")
 def login_setup(request: Request):
     """An admin signing in without two-factor: a new authenticator secret, its QR code and the text to type in by hand."""
+    _demo_lock("/api/auth/login/setup")
     u, _ = _pending_user(request, "setup")
     return _start_setup(u)
 
 
 @router.post("/login/setup/confirm")
 def login_setup_confirm(body: dict, request: Request, response: Response):
+    _demo_lock("/api/auth/login/setup/confirm")
     u, pending = _pending_user(request, "setup")
     ip = client_ip(request)
     _guard(u["username"], ip)
@@ -227,7 +257,8 @@ def logout(request: Request, response: Response):
 @router.get("/me")
 def me(user: dict = Depends(require_auth)):
     # `accounts` lists the accounts a limited / read-only user may use (None for an admin, who may use all of them).
-    return {"username": user["username"], "role": user.get("role", "admin"), "accounts": user.get("accounts")}
+    from api.demo import DEMO_MODE
+    return {"username": user["username"], "role": user.get("role", "admin"), "accounts": user.get("accounts"), "demo": DEMO_MODE}
 
 
 def require_admin(user: dict = Depends(require_auth)) -> dict:
@@ -242,6 +273,7 @@ def require_admin(user: dict = Depends(require_auth)) -> dict:
 
 @router.post("/change-password")
 def change_password(body: dict, user: dict = Depends(require_auth)):
+    _demo_lock("/api/auth/change-password")
     current = str(body.get("current_password") or "")
     new = str(body.get("new_password") or "")
     if len(new) < 8:

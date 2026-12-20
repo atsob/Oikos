@@ -45,6 +45,11 @@ async def require_auth(request: Request) -> dict:
     session = get_session(hash_token(token))
     if not session:
         raise HTTPException(401, "Session expired or invalid")
+    from api.demo import DEMO_MODE, locked
+    if DEMO_MODE and session.get("role", "admin") != "readonly":
+        raise HTTPException(403, "Only the read-only demo user can use the demo")
+    if locked(request.url.path):
+        raise HTTPException(403, "Not available in the demo")
     if session.get("role", "admin") == "admin" and not session.get("mfa_enabled"):
         # Two-factor is required for admins: an admin session from before it was set up ends, and the next sign-in sets it up.
         from api import mfa

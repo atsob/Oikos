@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Card, CardBody, Input, Button } from '@/components/ui'
-import { login, loginCode, loginSetup, loginSetupConfirm, getMe, type LoginResult } from '@/lib/api'
+import { login, loginCode, loginSetup, loginSetupConfirm, getMe, getDemo, demoSignIn, type LoginResult } from '@/lib/api'
 import { initPreferences, resetPreferences } from '@/lib/preferences'
 import { MfaSetupPanel, RecoveryCodes, errMsg } from '@/components/MfaSetup'
 
@@ -27,6 +27,17 @@ export default function Login() {
   // Already logged in (e.g. navigated here directly with a live session) — skip the form.
   const { data: me } = useQuery({ queryKey: ['auth-me'], queryFn: getMe, retry: false })
   useEffect(() => { if (me && step !== 'codes') navigate('/', { replace: true }) }, [me, navigate, step])
+
+  // The public demo: no password form, one button signs the visitor in as the read-only demo user.
+  // Local state, not the query cache: a 401 elsewhere on this page clears that cache (lib/api.ts), and the button would vanish with it.
+  const [isDemo, setIsDemo] = useState(false)
+  useEffect(() => { getDemo().then(d => setIsDemo(!!d.demo)).catch(() => {}) }, [])
+  const handleDemo = async () => {
+    setSubmitting(true); setError(null)
+    try { await demoSignIn(); await enter() }
+    catch (err: unknown) { setError(errMsg(err, 'The demo is not available right now.')) }
+    finally { setSubmitting(false) }
+  }
 
   const enter = async () => {
     resetPreferences()                 // what the last person here had set is not theirs
@@ -90,7 +101,24 @@ export default function Login() {
             </div>
           </div>
 
-          {step === 'password' && (
+          {isDemo && (
+            <div className="space-y-3 text-center">
+              <p className="text-sm text-slate-700">This is the public demo of Oikos, the self-hosted personal finance app.</p>
+              <p className="text-xs text-slate-500">
+                Every figure is made up and rebuilt each night. You can look at everything a read-only user sees; changes, Tools, Importers
+                and the AI Assistant are off here.
+              </p>
+              {error && <p className="text-xs text-red-600 bg-red-50 rounded px-3 py-2">{error}</p>}
+              <Button className="w-full justify-center" onClick={handleDemo} disabled={submitting}>
+                {submitting ? 'Opening…' : 'Try the demo'}
+              </Button>
+              <a className="block text-xs text-blue-600 underline" href="https://github.com/atsob/Oikos" target="_blank" rel="noreferrer">
+                Get Oikos for your own server
+              </a>
+            </div>
+          )}
+
+          {!isDemo && step === 'password' && (
             <form onSubmit={handlePassword} className="space-y-3">
               {notice && <p className="text-xs text-amber-700 bg-amber-50 rounded px-3 py-2">{notice}</p>}
               <div>

@@ -67,8 +67,12 @@ export const resetUserMfa = (usersId: number): Promise<{ ok: boolean }> => api.p
 export const logout = (): Promise<{ ok: boolean }> =>
   api.post('/auth/logout').then(r => r.data)
 
-export const getMe = (): Promise<{ username: string; role: 'admin' | 'limited' | 'readonly'; accounts: number[] | null }> =>
+export const getMe = (): Promise<{ username: string; role: 'admin' | 'limited' | 'readonly'; accounts: number[] | null; demo?: boolean }> =>
   api.get('/auth/me').then(r => r.data)
+
+// The public demo (OIKOS_DEMO on the server): one click signs a visitor in as the read-only demo user.
+export const getDemo = (): Promise<{ demo: boolean }> => api.get('/auth/demo').then(r => r.data)
+export const demoSignIn = (): Promise<LoginResult> => api.post('/auth/demo').then(r => r.data)
 
 export const changePassword = (currentPassword: string, newPassword: string): Promise<{ ok: boolean }> =>
   api.post('/auth/change-password', { current_password: currentPassword, new_password: newPassword }).then(r => r.data)
