@@ -318,8 +318,7 @@ to run on the same host as Oikos itself either.
 Claude Desktop/Code, not wherever Oikos itself is deployed — MCP's stdio
 transport spawns it as a *local* child process of that app. So `OIKOS_API_URL`
 needs to be an address reachable *from that machine* — your Oikos host's LAN
-IP or Tailscale IP if you're on a separate device (the common case, and what
-the default below assumes), or `http://127.0.0.1:8080` (the app port
+IP, name or Tailscale IP if you're on a separate device (the common case), or `http://127.0.0.1:8080` (the app port
 directly, skipping the nginx/TLS layer and its self-signed cert entirely)
 only in the less common case where you're running Claude Desktop/Code
 directly on the Oikos host itself.
@@ -352,8 +351,8 @@ directly on the Oikos host itself.
      }
    }
    ```
-   `OIKOS_API_URL` defaults to this deployment's own address if you leave it
-   out. Without the username/password vars, `mcp_server.py` falls back to the
+   Set `OIKOS_API_URL`: without it the script tries `https://localhost:8443`,
+   which only works on the Oikos host itself. Without the username/password vars, `mcp_server.py` falls back to the
    `ADMIN_*` account in a checkout's `.env`, which two-factor sign-in now
    refuses: set them. Since Step 5's
    TLS certificate is self-signed, certificate verification is off by default

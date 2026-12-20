@@ -3,11 +3,11 @@
 This script itself always runs locally — wherever Claude Desktop/Code is
 (e.g. a Windows workstation), since MCP's stdio transport means the client
 spawns it as a local child process. It does NOT need to run on the same
-machine as Oikos: it just makes HTTPS calls to OIKOS_API_URL, defaulted below
-to this deployment's LAN address (the Raspberry Pi's docker-compose stack,
-behind its TLS-terminating proxy on :8443). Override OIKOS_API_URL to switch
-targets — e.g. the same host's Tailscale IP instead of its LAN one, or a
-plain http://localhost:8000 dev backend if you're working on Oikos itself.
+machine as Oikos: it just makes HTTPS calls to OIKOS_API_URL: set it to your Oikos server's address as this
+machine reaches it (LAN name or IP, or a Tailscale address), port 8443 behind
+Oikos's TLS proxy, e.g. https://oikos.example.lan:8443. Without it, the script
+tries https://localhost:8443, which only works on the Oikos host itself; a
+plain http://localhost:8000 dev backend works too if you're working on Oikos.
 
 This file is fully standalone — only "mcp[cli]" and "requests" as
 dependencies, no other Oikos module required — so it's fine to copy just this
@@ -48,7 +48,7 @@ in the curated list below, since oikos_get() accepts any Oikos GET path.
 keys and secrets, refresh tokens) is blocked outright on top of that, since
 nothing useful for "reading financial data" lives there anyway.
 
-TLS: the Pi's :8443 endpoint is expected to use a self-signed/home-lab
+TLS: Oikos's :8443 endpoint is expected to use a self-signed/home-lab
 certificate, so certificate verification is OFF by default (OIKOS_VERIFY_SSL
 unset). Set OIKOS_VERIFY_SSL=true once you have a certificate this machine
 actually trusts (a real CA-issued one, or Tailscale's own), or set it to a
@@ -84,7 +84,7 @@ try:
 except ImportError:
     ENV_CONFIG = {}
 
-BASE_URL = os.getenv("OIKOS_API_URL", "https://192.168.4.20:8443")
+BASE_URL = os.getenv("OIKOS_API_URL", "https://localhost:8443")   # set OIKOS_API_URL to your server
 USERNAME = os.getenv("OIKOS_MCP_USERNAME") or ENV_CONFIG.get("admin_username", "")
 PASSWORD = os.getenv("OIKOS_MCP_PASSWORD") or ENV_CONFIG.get("admin_password", "")
 
@@ -184,7 +184,7 @@ def _ensure_login() -> None:
     resp.raise_for_status()
     # api/routers/auth.py sets this cookie with Secure, which requests' own
     # cookiejar will only ever resend automatically over an HTTPS connection —
-    # true for this deployment's real :8443 endpoint, but not if OIKOS_API_URL
+    # true for Oikos's :8443 endpoint, but not if OIKOS_API_URL
     # is pointed at a plain http://localhost dev backend instead. Pulling the
     # token out and passing it explicitly on every request below (rather than
     # relying on the jar's own scheme-aware matching) means this works
