@@ -23,40 +23,63 @@ local) over a generated music bed, with captions so they also work muted):
 
 ## 1. Reddit, r/selfhosted (self-hosters)
 
-**Title options**
-1. I built a self-hosted finance app for my household, and it now installs with one command
-2. Oikos: self-hosted personal finance with investments, multi-currency and bank imports (AGPL, Docker)
-3. After [N] years of spreadsheets I wrote my own finance app. It's open source now
+Before posting, read the sidebar rules on the day: r/selfhosted has had rules about new-project posts (a set day of the
+week or a megathread, flair) and about disclosing AI-written code, and they change. Post from your own account, stay
+around for the first couple of hours to answer, and don't cross-post the same text elsewhere on the same day.
+
+**Title** (pick one)
+1. Oikos: self-hosted personal finance that tracks a multi-currency portfolio properly (AGPL, Docker, one-command install)
+2. I couldn't find a self-hosted finance app that handles investments in several currencies, so I built one
+3. Oikos — bank accounts, cards and multi-currency investments on your own server, with a live demo
+
+**Flair:** the one for new projects / releases, whatever the sidebar says.
+
+**Attach:** `docs/marketing/video/oikos-tour.mp4` (66 s, made-up data) or the screenshots in `docs/screenshots/`.
 
 **Post**
 
-Hi all. For [N years] I kept our household's money in spreadsheets: [your accounts, e.g. bank accounts, a card,
-a brokerage account in two currencies, pensions]. Every finance app I tried wanted my bank login on their servers, a monthly
-subscription, or both. So I started writing my own, to run on [the small server in my cupboard].
+Hi r/selfhosted. I built Oikos because I couldn't find a self-hosted finance tool that tracks a real multi-currency
+investment portfolio. Firefly III and Actual Budget are both great for cash accounts, but I also needed holdings in
+several currencies with cost basis, dividends and tax treatment, and reports through historical FX rates. Quicken
+doesn't really do multi-currency either. [One line of your own: e.g. what you ran before, how long you've used Oikos
+at home.]
 
-That project is Oikos, and it's now open source (AGPL-3.0).
+**What it does**
+- Bank and cash accounts, credit cards, loans, pensions, property and investments (stocks, ETFs, bonds, crypto) in
+  one place; every account keeps its own currency, and reports convert through historical FX rates
+- Imports: CSV/Excel statements, QIF, open banking via Enable Banking (most European banks), and brokers — Interactive
+  Brokers, Saxo, Revolut, Coinbase and more — with reconciliation and duplicate checks
+- Investments: FIFO/LIFO/average cost, realised and unrealised P&L, dividends, TWR/MWR, benchmarks, ETF look-through
+  (sectors, countries, style box)
+- Cash-flow forecast, budgets, a retirement planner with Monte Carlo, tax reports, a credit-card cost check
+- Optional AI assistant on a local model through Ollama (or Claude, if you'd rather)
 
-What it does:
-- Bank and cash accounts, credit cards, loans, pensions, property and investments in one place
-- Every account keeps its own currency; reports convert with historical FX rates
-- Imports from CSV/Excel statements, QIF, open banking (Enable Banking, most European banks) and brokers
-  (Interactive Brokers, Saxo, Revolut, Coinbase, and more), with reconciliation and duplicate checks
-- Investments: cost basis (FIFO/LIFO/average), realized and unrealized P&L, dividends, TWR/MWR, benchmarks
-- Cash-flow forecast, budgets, retirement planner with Monte Carlo, tax reports
-- An optional AI assistant that runs on a local model through Ollama (or Claude if you prefer)
-
-The self-hosting part:
-- One command on any Linux box with Docker. It asks a few questions, makes its own HTTPS certificate, and starts
-  Postgres, the app and a scheduler for backups and price updates
+**The self-hosting part**
+- One command on a Linux box with Docker: it asks a few questions, makes its own HTTPS certificate and starts
+  Postgres, the app and a scheduler (backups, price updates). `bash install.sh --upgrade` updates it later
 - Your data stays in your own Postgres. No telemetry, no account with me
 - Users with roles (admin, limited, read-only), two-factor sign-in, nightly backups
+- amd64 and arm64 images (`atsob/oikos` on Docker Hub)
+- One household per install; Linux-first, since the compose file uses host networking
 
-You can click around a made-up household first, no sign-up: https://demo.allabout360c.com
+**Try it before installing**
+- Live demo with a made-up household, read-only, no sign-up: https://demo.allabout360c.com
+- 60-second video tour: https://youtu.be/S_TY7MmHlQo
+- Code, install guide and release notes: https://github.com/atsob/Oikos (AGPL-3.0)
 
-Code and the install command: https://github.com/atsob/Oikos
+**On AI:** [Check this matches how you'd describe it.] I used AI coding assistants for part of the code. The
+design, the finance logic and the testing are mine, and every change goes through the same release checks
+(type-check, build, secret scans on the image) before it ships.
 
-It's built for one household per install, and it's Linux-first (host networking). I'd love to hear what's
-missing for your setup, and what breaks. [Anything personal: why "Oikos", what you use it for most.]
+I'd love to hear what's missing for your setup, which banks or brokers you'd want imported, and what breaks.
+
+**Answers worth having ready**
+- *Why not Firefly III / Actual / Ghostfolio?* Firefly and Actual are cash-first; Ghostfolio is portfolio-first.
+  Oikos does both in one ledger, in several currencies, with the tax side.
+- *Does my bank login go to a third party?* Only if you turn on open banking, which goes through Enable Banking
+  (a licensed PSD2 provider) with your own application keys. CSV/QIF/broker-file imports never leave your server.
+- *Can I run it without host networking / on Unraid / on a NAS?* [Your answer.]
+- *Why AGPL?* So improvements to hosted copies come back; a commercial licence exists for other uses.
 
 ---
 
