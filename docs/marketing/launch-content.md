@@ -23,15 +23,35 @@ local) over a generated music bed, with captions so they also work muted):
 
 ## 1. Reddit, r/selfhosted (self-hosters)
 
-History: the August 2026 posts here and in r/eupersonalfinance were both removed by the moderators, with almost no
-views. So this is not a repost, but the same thing can happen again. Before posting:
-1. Read the removal notices (Reddit notifications / modmail) for the reason given, and the sidebar rules on the day:
-   r/selfhosted has had rules about new-project posts (a set day of the week or a megathread, flair) and about
-   disclosing AI-written code, and they change.
-2. Build some history first: the account had 1 karma, and many subreddits filter new or low-karma accounts and
-   self-promotion-only profiles. A couple of weeks of genuine comments in r/selfhosted helps.
-3. If unsure, message the r/selfhosted moderators first with the draft and ask whether and when it can go up.
-Then post, stay around for the first couple of hours to answer, and don't cross-post the same text the same day.
+History: the August 2026 r/selfhosted post was removed by a moderator, who pointed to **rule 6: new projects go in the
+current "New Project Megathread"**, not in a post of their own (the r/eupersonalfinance post was removed too). So:
+1. **Use the megathread.** Search r/selfhosted for "New Project Megathread -", sorted by new, and add the comment below
+   to the current one. Read rule 6 in the sidebar on the day for anything it asks of a megathread entry (format,
+   AI disclosure, how often), and whether a project can later get a post of its own.
+2. Keep the account active: it had 1 karma. Genuine comments elsewhere in r/selfhosted help any later post.
+3. Stay around for the first hours to answer replies.
+
+### 1a. New Project Megathread comment (use this first)
+
+**Oikos — self-hosted personal finance with real multi-currency investment tracking** (AGPL-3.0, Docker)
+
+I couldn't find a self-hosted finance app that tracks a real multi-currency portfolio, so I built one for my household.
+Bank and cash accounts, cards, loans, pensions and investments (stocks, ETFs, bonds, crypto) in one ledger; every
+account keeps its own currency, and reports convert through historical FX rates.
+
+- Imports: CSV/Excel, QIF, open banking via Enable Banking (most EU banks), Interactive Brokers, Saxo, Revolut,
+  Coinbase and more, with reconciliation and duplicate checks
+- Investments: FIFO/LIFO/average cost, dividends, TWR/MWR, ETF look-through; cash-flow forecast, budgets,
+  retirement planner (Monte Carlo), tax reports; optional local AI via Ollama
+- One-command install on Linux + Docker (own Postgres, HTTPS, backups), amd64/arm64, no telemetry, user roles + 2FA
+
+Demo (made-up household, no sign-up): https://demo.allabout360c.com · 60-s tour: https://youtu.be/S_TY7MmHlQo ·
+Code: https://github.com/atsob/Oikos
+
+[AI note, if rule 6 asks for one — check the wording: AI coding assistants wrote part of the code; design, finance
+logic and testing are mine.] Feedback welcome, especially which banks or brokers you'd want imported.
+
+### 1b. A post of its own (only if rule 6 allows it later)
 
 **Title** (pick one)
 1. Oikos: self-hosted personal finance that tracks a multi-currency portfolio properly (AGPL, Docker, one-command install)
