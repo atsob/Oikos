@@ -84,8 +84,9 @@ fi
 
 # ── 2. the release's files ────────────────────────────────────────────────────────────────────────────────────────────────
 if [ -z "$VERSION" ] && [ -z "${OIKOS_SOURCE:-}" ]; then
-  VERSION="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
-  [ -n "$VERSION" ] || VERSION="$(curl -fsSL "https://api.github.com/repos/$REPO/tags?per_page=1" 2>/dev/null | sed -n 's/.*"name": *"\(v[^"]*\)".*/\1/p' | head -1)"
+  # Releases are version tags (v2026-12-20.1): the newest by version order, not by name (.10 after .9).
+  VERSION="$(curl -fsSL "https://api.github.com/repos/$REPO/tags?per_page=100" 2>/dev/null \
+             | sed -n 's/.*"name": *"\(v[0-9][^"]*\)".*/\1/p' | sort -V | tail -1 || true)"
   [ -n "$VERSION" ] || { warn "Could not find the latest release; using the main branch."; VERSION=main; }
 fi
 REF="${VERSION:-main}"
@@ -115,7 +116,7 @@ set_env() {                   # set_env KEY value → .env (replaces the line, o
 GENERATED_PW=""
 if [ "$UPGRADE" = 0 ]; then
   ( umask 077; cp "$DIR/.env.example" "$DIR/.env" )
-  tz="${OIKOS_TIMEZONE:-$( (timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || readlink /etc/localtime 2>/dev/null | sed 's#.*/zoneinfo/##') | head -1)}"
+  tz="${OIKOS_TIMEZONE:-$( (timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || readlink /etc/localtime 2>/dev/null | sed 's#.*/zoneinfo/##') | head -1 || true)}"
   tz="$(ask "Time zone" "${tz:-Europe/Athens}")"
   admin="${OIKOS_ADMIN_USER:-$(ask "First admin username" admin)}"
   pw="${OIKOS_ADMIN_PASSWORD:-}"
@@ -148,7 +149,7 @@ chmod 600 "$DIR/.env"
 if [ ! -s "$DIR/ssl/cert.pem" ]; then
   say "Making a local certificate authority and a certificate for this machine"
   host="$(hostname -s 2>/dev/null || hostname)"
-  ips="$( (hostname -I 2>/dev/null || ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1) | tr ' ' '\n' | grep -E '^[0-9]+\.' | grep -v '^127\.' | sort -u)"
+  ips="$( (hostname -I 2>/dev/null || ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1) | tr ' ' '\n' | grep -E '^[0-9]+\.' | grep -v '^127\.' | sort -u || true)"
   san="DNS:localhost,DNS:$host,DNS:$host.local,IP:127.0.0.1"
   for i in $ips; do san="$san,IP:$i"; done
   IFS=',' read -r -a extra <<< "${OIKOS_HOSTS:-}"
@@ -195,7 +196,7 @@ if [ "$UPGRADE" = 0 ] && [[ "$profiles" == *ai* ]]; then
 fi
 
 # ── 6. done ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
-addr="$( (hostname -I 2>/dev/null || ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1) | tr ' ' '\n' | grep -E '^[0-9]+\.' | grep -v '^127\.' | head -1)"
+addr="$( (hostname -I 2>/dev/null || ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1) | tr ' ' '\n' | grep -E '^[0-9]+\.' | grep -v '^127\.' | head -1 || true)"
 addr="${addr:-localhost}"
 echo
 say "Oikos is running: https://$addr:8443"

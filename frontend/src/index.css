@@ -409,7 +409,8 @@ button, [role="button"], a { -webkit-tap-highlight-color: transparent; }
 }
 
 /* Static Data, Market Data and the security / currency pages for a limited or read-only user (components/Layout.tsx puts the class on <body>, so a dialog is covered
-   too): whatever adds, edits, deletes, merges, saves, copies or downloads is hidden. What they can still do is read — and open a row to see its details. */
-body.oikos-readonly-data :is(button, a):has(> svg:is(.lucide-pencil, .lucide-pen, .lucide-square-pen, .lucide-trash-2, .lucide-trash, .lucide-plus, .lucide-save, .lucide-copy,
+   too): whatever adds, edits, deletes, merges, saves, copies or downloads is hidden. What they can still do is read — and open a row to see its details.
+   The sidebar menu (.oikos-menu) is left alone: Recurring's menu item has the same circular-arrows icon as a Refresh button. */
+body.oikos-readonly-data :is(button, a):not(.oikos-menu *):has(> svg:is(.lucide-pencil, .lucide-pen, .lucide-square-pen, .lucide-trash-2, .lucide-trash, .lucide-plus, .lucide-save, .lucide-copy,
   .lucide-arrow-right-left, .lucide-wand-2, .lucide-wand-sparkles, .lucide-upload, .lucide-download, .lucide-refresh-cw, .lucide-percent, .lucide-circle-plus)) { display: none !important; }
 body.oikos-readonly-data [data-write] { display: none !important; }

@@ -11,6 +11,10 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ### Improved
 - **`docker-compose.yml` works on more Linux systems.** The containers take their time zone from `DB_TIMEZONE` instead of mounting the host's `/etc/localtime` and `/etc/timezone`, which some systems lack. The bundled Postgres and Ollama can also be started one at a time, with `--profile db` or `--profile ai`; `--profile full` still starts both.
 
+### Fixed
+- **Recurring stays in the menu.** For a Limited or Read-only user, the Recurring menu item disappeared while Market Data or Static Data was open.
+- **The one-command install no longer stops after the first question.** It now finds the latest version from the version tags, and falls back to defaults when it cannot detect the time zone or the machine's addresses.
+
 ## 2026-12-19
 
 ### Added

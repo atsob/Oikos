@@ -147,7 +147,7 @@ export default function Layout() {
             <PanelLeftOpen size={17} />
           </button>
         )}
-        <nav className="flex-1 px-2 py-3 space-y-0.5">
+        <nav className="oikos-menu flex-1 px-2 py-3 space-y-0.5">
           {menu.map((group, gi) => (
             <div key={gi} className={cn('space-y-0.5', gi > 0 && 'mt-2 pt-2 border-t border-slate-700/70')}>
               {group.map(({ to, label, icon: Icon, ...rest }) => (
