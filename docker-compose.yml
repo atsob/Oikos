@@ -30,6 +30,7 @@ services:
       - DB_HOST=${DB_HOST:-127.0.0.1}
       - DB_PORT=${DB_PORT:-5432}
       - DB_TIMEZONE=${DB_TIMEZONE:-Europe/Athens}
+      - TZ=${DB_TIMEZONE:-Europe/Athens}           # the container's clock zone, from the image's own zone data (no /etc/localtime or /etc/timezone mounts: not every host has them)
       - APP_DATA_DIR=/app
       - OLLAMA_IP=${OLLAMA_IP:-127.0.0.1}
       - OLLAMA_PORT=${OLLAMA_PORT:-11434}
@@ -46,8 +47,6 @@ services:
       - ADMIN_USERNAME=${ADMIN_USERNAME:-}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
     volumes:
-      - /etc/localtime:/etc/localtime:ro
-      - /etc/timezone:/etc/timezone:ro
       - ${BACKUP_DIR:-./database_backups}:/app/database_backups
       - ${LOG_DIR:-./logs}:/app/logs
       # The key that encrypts the two-factor secrets (api/mfa.py): a folder of its own, outside the database and its backups.
@@ -93,6 +92,7 @@ services:
       - DB_HOST=${DB_HOST:-127.0.0.1}
       - DB_PORT=${DB_PORT:-5432}
       - DB_TIMEZONE=${DB_TIMEZONE:-Europe/Athens}
+      - TZ=${DB_TIMEZONE:-Europe/Athens}           # the container's clock zone, from the image's own zone data (no /etc/localtime or /etc/timezone mounts: not every host has them)
       - APP_DATA_DIR=/app
       - OLLAMA_IP=${OLLAMA_IP:-127.0.0.1}
       - OLLAMA_PORT=${OLLAMA_PORT:-11434}
@@ -106,8 +106,6 @@ services:
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
     volumes:
-      - /etc/localtime:/etc/localtime:ro
-      - /etc/timezone:/etc/timezone:ro
       - ${BACKUP_DIR:-./database_backups}:/app/database_backups
       - ${LOG_DIR:-./logs}:/app/logs
     command: python scheduler.py
@@ -120,7 +118,7 @@ services:
   postgres:
     image: pgvector/pgvector:pg16
     container_name: oikos_postgres
-    profiles: ["full"]
+    profiles: ["full", "db"]          # "db": Postgres alone (install.sh), "full": Postgres and Ollama
     network_mode: host
     environment:
       - POSTGRES_USER=${DB_USER:-admin}
@@ -148,7 +146,7 @@ services:
   ollama:
     image: ollama/ollama
     container_name: oikos_ollama
-    profiles: ["full"]
+    profiles: ["full", "ai"]          # "ai": Ollama alone
     network_mode: host
     volumes:
       - ollama_data:/root/.ollama

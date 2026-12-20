@@ -1,7 +1,14 @@
 # Installing Oikos
 
 This is the detailed install/config reference. If you just want the fastest
-path to a running instance, see the [README](./README.md#quick-start) instead —
+path to a running instance, run the installer on a Linux machine with Docker:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/atsob/Oikos/main/install.sh -o install.sh && bash install.sh
+```
+
+It does steps 1-alt to 5 below for you: the bundled Postgres, `.env` with a random database password, the
+certificate, and the first start. See the [README](./README.md#quick-start) for what it asks —
 come back here for anything it glosses over: PostgreSQL setup, the TLS
 certificate `docker-compose.yml` expects, the full `.env` reference, backups,
 and troubleshooting.
@@ -168,6 +175,8 @@ Two things the containerized path still needs done manually:
 
 Every `docker compose` command from here on (`up`, `down`, `logs`, etc.) needs
 `--profile full` too, or Compose won't know to include these two services.
+To run only one of them, use `--profile db` (Postgres alone, what `install.sh` sets) or `--profile ai`
+(Ollama alone).
 
 **Managing this through a GUI tool instead of the CLI** (OpenMediaVault,
 Portainer, etc.)? Those generally have no way to pass `--profile` on whatever

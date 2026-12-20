@@ -150,6 +150,22 @@ real household's finances.)*
 
 ## Quick start
 
+On a Linux machine with Docker, one command installs everything: Postgres, Oikos, its scheduler and the HTTPS proxy.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/atsob/Oikos/main/install.sh -o install.sh && bash install.sh
+```
+
+It asks for a time zone, your first admin username and password, and whether to run a local AI model too. Then it
+makes the HTTPS certificate, starts Oikos and prints the address to open. It installs into `/opt/oikos` (as root) or
+`~/oikos`, and `bash install.sh --upgrade` updates it later. `bash install.sh --help` lists the options, including
+`--yes` for an install without questions. Read the script before running it if you like: it's short, and changes
+nothing outside its own folder.
+
+### By hand
+
+If you'd rather set it up yourself, or already run Postgres:
+
 ```bash
 git clone https://github.com/atsob/Oikos.git
 cd Oikos
