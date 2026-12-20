@@ -23,9 +23,15 @@ local) over a generated music bed, with captions so they also work muted):
 
 ## 1. Reddit, r/selfhosted (self-hosters)
 
-Before posting, read the sidebar rules on the day: r/selfhosted has had rules about new-project posts (a set day of the
-week or a megathread, flair) and about disclosing AI-written code, and they change. Post from your own account, stay
-around for the first couple of hours to answer, and don't cross-post the same text elsewhere on the same day.
+History: the August 2026 posts here and in r/eupersonalfinance were both removed by the moderators, with almost no
+views. So this is not a repost, but the same thing can happen again. Before posting:
+1. Read the removal notices (Reddit notifications / modmail) for the reason given, and the sidebar rules on the day:
+   r/selfhosted has had rules about new-project posts (a set day of the week or a megathread, flair) and about
+   disclosing AI-written code, and they change.
+2. Build some history first: the account had 1 karma, and many subreddits filter new or low-karma accounts and
+   self-promotion-only profiles. A couple of weeks of genuine comments in r/selfhosted helps.
+3. If unsure, message the r/selfhosted moderators first with the draft and ask whether and when it can go up.
+Then post, stay around for the first couple of hours to answer, and don't cross-post the same text the same day.
 
 **Title** (pick one)
 1. Oikos: self-hosted personal finance that tracks a multi-currency portfolio properly (AGPL, Docker, one-command install)
