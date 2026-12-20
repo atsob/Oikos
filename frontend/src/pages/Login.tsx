@@ -115,6 +115,11 @@ export default function Login() {
               <a className="block text-xs text-blue-600 underline" href="https://github.com/atsob/Oikos" target="_blank" rel="noreferrer">
                 Get Oikos for your own server
               </a>
+              <p className="text-xs text-slate-500">
+                <a className="text-blue-600 underline" href="https://youtu.be/S_TY7MmHlQo" target="_blank" rel="noreferrer">▶ 60-second tour</a>
+                {' · '}
+                <a className="text-blue-600 underline" href="https://allabout360c.com/oikos/" target="_blank" rel="noreferrer">About Oikos</a>
+              </p>
             </div>
           )}
 

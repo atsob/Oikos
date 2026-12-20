@@ -146,6 +146,15 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <a href="mailto:info@allabout360c.com" className="underline hover:no-underline">info@allabout360c.com</a>
           {' '}or <a href="https://allabout360c.com" target="_blank" rel="noopener noreferrer" className="underline hover:no-underline">allabout360c.com</a>.
         </Note>
+
+        <H3>Learn more about Oikos</H3>
+        <Ul>
+          <li>Product page: <a href="https://allabout360c.com/oikos/" target="_blank" rel="noopener noreferrer" className="underline hover:no-underline">allabout360c.com/oikos</a></li>
+          <li>Video tour, 60 seconds: <a href="https://youtu.be/S_TY7MmHlQo" target="_blank" rel="noopener noreferrer" className="underline hover:no-underline">watch on YouTube</a></li>
+          <li>All Oikos videos (install and feature clips): <a href="https://www.youtube.com/playlist?list=PLNlarPuzczqc" target="_blank" rel="noopener noreferrer" className="underline hover:no-underline">YouTube playlist</a></li>
+          <li>Live demo with a made-up household: <a href="https://demo.allabout360c.com" target="_blank" rel="noopener noreferrer" className="underline hover:no-underline">demo.allabout360c.com</a></li>
+          <li>Source code, install guide and release notes: <a href="https://github.com/atsob/Oikos" target="_blank" rel="noopener noreferrer" className="underline hover:no-underline">GitHub</a></li>
+        </Ul>
       </>
     ),
   },

@@ -204,10 +204,12 @@ export default function Layout() {
           <a href="https://allabout360c.com" target="_blank" rel="noopener noreferrer" className="text-xs text-slate-400 hover:text-white block">
             allabout360c.com
           </a>
+          <a href="https://allabout360c.com/oikos/" target="_blank" rel="noopener noreferrer" className="text-xs text-slate-400 hover:text-white block">
+            About Oikos
+          </a>
           <a href="mailto:info@allabout360c.com" className="text-xs text-slate-400 hover:text-white block">
             info@allabout360c.com
           </a>
-          <p className="text-xs text-slate-500">v2.0 · React + FastAPI</p>
           <p className="text-xs text-slate-600" title={__GIT_DATE__ ? `${__APP_VERSION__ ? `Release ${__APP_VERSION__} — ` : ''}built from commit ${__GIT_HASH__} on ${__GIT_DATE__}` : undefined}>
             {__APP_VERSION__ || `${__GIT_HASH__}${__GIT_DATE__ ? ` · ${__GIT_DATE__}` : ''}`}
           </p>
@@ -229,6 +231,8 @@ export default function Layout() {
           <div className="sticky top-0 z-20 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-50 border-b border-amber-200 text-amber-900 text-xs px-4 py-1.5 text-center">
             <span><b>Demo</b> with made-up data. Look around: changes, Tools, Importers and the AI Assistant are off here.</span>
             <a className="underline hover:text-amber-700" href="https://github.com/atsob/Oikos" target="_blank" rel="noreferrer">Get Oikos for your own server</a>
+            <a className="underline hover:text-amber-700" href="https://youtu.be/S_TY7MmHlQo" target="_blank" rel="noreferrer">▶ 60-second tour</a>
+            <a className="underline hover:text-amber-700" href="https://allabout360c.com/oikos/" target="_blank" rel="noreferrer">About Oikos</a>
           </div>
         )}
         {refused && (
