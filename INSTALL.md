@@ -755,8 +755,10 @@ To run it:
    random database password, starts the stack and fills it.
 3. Run `reset.sh` every night, for example from a systemd timer or cron at 04:30.
 4. Look at it on the server itself at `http://127.0.0.1:18090`.
-5. Publish it with a Cloudflare tunnel whose public hostname points at `http://demo-edge:80`. Run `cloudflared` on the demo's
-   `edge` network, never with the app's own address.
+5. To publish it, create a Cloudflare tunnel (Docker) and give it a public hostname with the service `http://demo-edge:80`. Save
+   its token next to the stack as `tunnel.env`, one line `TUNNEL_TOKEN=…`, mode 600, then run `./reset.sh` again. With that file
+   present, the stack also starts `cloudflared`, on the `edge` network only, so it reaches the proxy and never the app or the
+   database.
 
 ## Troubleshooting
 

@@ -26,9 +26,11 @@ mv seed/prices.csv.new seed/prices.csv
 chmod 644 seed/prices.csv
 
 # 2. A fresh database: this project's own volume only (compose project "oikos-demo").
-docker compose down -v --remove-orphans
-[ -n "${IMAGE_NAME:-}" ] || docker compose pull -q demo-app demo-edge || true   # IMAGE_NAME set: a local test image, nothing to pull
-docker compose up -d
+# With tunnel.env (the Cloudflare tunnel's token, written by the owner) the demo is public: the tunnel is part of the stack.
+PROFILE=(); [ -f tunnel.env ] && PROFILE=(--profile public)
+docker compose "${PROFILE[@]}" down -v --remove-orphans
+[ -n "${IMAGE_NAME:-}" ] || docker compose "${PROFILE[@]}" pull -q || true   # IMAGE_NAME set: a local test image, nothing to pull
+docker compose "${PROFILE[@]}" up -d
 
 # 3. Wait for the app (it creates the schema and the reference data on first start), then the household.
 for i in $(seq 1 60); do

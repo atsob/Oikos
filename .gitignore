@@ -31,3 +31,6 @@ __pycache__/
 ssl/
 data/database_backups/
 logs/
+
+# The public demo's Cloudflare tunnel token (docker/demo/compose.yaml) — never in the repository
+tunnel.env

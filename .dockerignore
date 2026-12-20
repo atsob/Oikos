@@ -37,3 +37,4 @@ logs/
 **/*.pem
 **/*.crt
 **/*.p12
+**/tunnel.env

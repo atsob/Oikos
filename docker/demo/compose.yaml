@@ -68,6 +68,21 @@ services:
     depends_on: [demo-app]
     restart: unless-stopped
 
+  # The public way in (profile "public", started by reset.sh when tunnel.env exists): a Cloudflare tunnel whose public hostname
+  # points at http://demo-edge:80. Only on the edge network: it reaches the proxy, never the app or the database directly.
+  demo-tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: oikos-demo-tunnel
+    profiles: [public]
+    command: tunnel --no-autoupdate run
+    env_file: [tunnel.env]          # TUNNEL_TOKEN=…, mode 600, written by the owner
+    networks: [edge]
+    depends_on: [demo-edge]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
 networks:
   demo:
     internal: true
