@@ -2,6 +2,16 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-21
+
+### Added
+- **Oikos on a NAS.** A compose file for OpenMediaVault's compose plugin, Portainer, Dockge and Synology or QNAP Container Manager (`docker/nas/compose.yaml`), and three Unraid templates (`docker/unraid/`): Oikos, its scheduler and its own PostgreSQL, on a private network with only the web port open, and nothing to set up beyond a few values pasted in. Guide: `docs/install-nas.md`.
+- **HTTPS without the proxy.** `python serve_https.py` starts Oikos over HTTPS on port 8443 by itself, with a self-signed certificate made on the first start for the names in `OIKOS_HOSTS`, or your own `cert.pem` and `key.pem` in the secrets folder under `tls/`. The NAS compose file and the Unraid templates use it, since sign-in needs HTTPS. The main install is unchanged.
+- **A GitHub Release for each version**, with that day's notes, on the repository's Releases page.
+
+### Fixed
+- **Two-factor set-up: the QR code is shown whole.** The code was drawn larger than its box, which cut off its edges, so phones could not always scan it and it had to be saved and opened separately. It now scales to fit.
+
 ## 2026-12-20
 
 ### Added

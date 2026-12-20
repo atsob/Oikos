@@ -38,7 +38,7 @@ export function MfaSetupPanel({ start, confirm, trustOption, busyLabel = 'Checki
         <li>Type the 6-digit code it shows.</li>
       </ol>
       <div className="flex justify-center">
-        <div className="bg-white p-1 rounded border border-slate-200 w-44 h-44 [&>svg]:w-full [&>svg]:h-full" dangerouslySetInnerHTML={{ __html: setup.qr_svg }} />
+        <div className="bg-white p-1 rounded border border-slate-200 w-56 h-56 max-w-full [&>svg]:block [&>svg]:w-full [&>svg]:h-full" dangerouslySetInnerHTML={{ __html: setup.qr_svg }} />
       </div>
       <div className="text-center">
         {showKey

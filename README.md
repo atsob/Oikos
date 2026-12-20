@@ -166,6 +166,9 @@ makes the HTTPS certificate, starts Oikos and prints the address to open. It ins
 `--yes` for an install without questions. Read the script before running it if you like: it's short, and changes
 nothing outside its own folder.
 
+**On a NAS?** OpenMediaVault, Unraid, Portainer, Synology and QNAP users can paste a ready compose file or add the
+Unraid templates instead, with HTTPS built in: see [docs/install-nas.md](docs/install-nas.md).
+
 ### By hand
 
 If you'd rather set it up yourself, or already run Postgres:

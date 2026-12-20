@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Oikos</Name>
+  <Repository>atsob/oikos:latest</Repository>
+  <Registry>https://hub.docker.com/r/atsob/oikos</Registry>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/atsob/Oikos/issues</Support>
+  <Project>https://allabout360c.com/oikos/</Project>
+  <Overview>Oikos by A360: self-hosted personal finance for one household. Bank and cash accounts, credit cards, loans, pensions and multi-currency investments (stocks, ETFs, bonds, crypto) in one place, with bank and broker imports, reconciliation, cash-flow forecasting, budgets, portfolio analysis and tax reports. Needs Oikos-DB (install it first) and Oikos-Scheduler. Opens on https://[server]:8443 with a self-signed certificate made on the first start. Live demo: https://demo.allabout360c.com - Guide: https://github.com/atsob/Oikos/blob/main/docs/install-nas.md</Overview>
+  <Category>Productivity: Tools:</Category>
+  <WebUI>https://[IP]:[PORT:8443]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/atsob/Oikos/main/docker/unraid/oikos.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/atsob/Oikos/main/frontend/public/icon-512.png</Icon>
+  <PostArgs>python serve_https.py</PostArgs>
+  <Requires>Oikos-DB (PostgreSQL with pgvector) and Oikos-Scheduler, from the same template repository.</Requires>
+  <Config Name="Web UI port (HTTPS)" Target="8443" Default="8443" Mode="tcp" Description="Open Oikos at https://[server]:this port." Type="Port" Display="always" Required="true" Mask="false">8443</Config>
+  <Config Name="First admin user" Target="ADMIN_USERNAME" Default="admin" Description="The first sign-in, created once when the database is empty." Type="Variable" Display="always" Required="false" Mask="false">admin</Config>
+  <Config Name="First admin password" Target="ADMIN_PASSWORD" Default="" Description="Used once to create the first admin. Remove it after signing in; admins set up two-factor sign-in at their first sign-in." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Certificate names" Target="OIKOS_HOSTS" Default="" Description="Optional: the server's names or addresses for the self-signed HTTPS certificate, comma-separated, e.g. tower.local,192.168.1.20. Or put your own cert.pem and key.pem in the Secrets folder under tls/." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Database host" Target="DB_HOST" Default="" Description="The Unraid server's IP address (where Oikos-DB publishes its port), e.g. 192.168.1.20." Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="Database port" Target="DB_PORT" Default="5433" Description="The port Oikos-DB publishes (5433 by default)." Type="Variable" Display="always" Required="true" Mask="false">5433</Config>
+  <Config Name="Database password" Target="DB_PASSWORD" Default="" Description="The password set in Oikos-DB." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Time zone" Target="DB_TIMEZONE" Default="Europe/Athens" Description="Your time zone, e.g. Europe/Berlin. Dates, schedules and reports follow it." Type="Variable" Display="always" Required="true" Mask="false">Europe/Athens</Config>
+  <Config Name="Container time zone" Target="TZ" Default="Europe/Athens" Description="Same as the time zone above." Type="Variable" Display="advanced" Required="true" Mask="false">Europe/Athens</Config>
+  <Config Name="Database user" Target="DB_USER" Default="oikos" Description="As set in Oikos-DB." Type="Variable" Display="advanced" Required="true" Mask="false">oikos</Config>
+  <Config Name="Database name" Target="DB_NAME" Default="Oikos" Description="As set in Oikos-DB." Type="Variable" Display="advanced" Required="true" Mask="false">Oikos</Config>
+  <Config Name="App data dir" Target="APP_DATA_DIR" Default="/app" Description="Leave as is." Type="Variable" Display="advanced-hide" Required="true" Mask="false">/app</Config>
+  <Config Name="EODHD API key" Target="EODHD_API_KEY" Default="" Description="Optional: market data from eodhd.com." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="FRED API key" Target="FRED_API_KEY" Default="" Description="Optional: interest-rate series from FRED." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Telegram bot token" Target="TELEGRAM_BOT_TOKEN" Default="" Description="Optional: alerts to Telegram (Help, Insights and Alerts)." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Telegram chat ID" Target="TELEGRAM_CHAT_ID" Default="" Description="Optional: the chat for the alerts." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="AI provider" Target="AI_PROVIDER" Default="ollama" Description="Optional AI assistant: ollama (a local model) or anthropic (Claude, needs an API key)." Type="Variable" Display="advanced" Required="false" Mask="false">ollama</Config>
+  <Config Name="Ollama address" Target="OLLAMA_IP" Default="" Description="Optional: the IP of an Ollama server, for the local AI assistant." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Anthropic API key" Target="ANTHROPIC_API_KEY" Default="" Description="Optional: for AI provider anthropic." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Backups" Target="/app/database_backups" Default="/mnt/user/appdata/oikos/backups" Mode="rw" Description="Oikos's scheduled database backups. Same folder in Oikos and Oikos-Scheduler." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/oikos/backups</Config>
+  <Config Name="Logs" Target="/app/logs" Default="/mnt/user/appdata/oikos/logs" Mode="rw" Description="Log files, shown under Tools, Logs. Same folder in Oikos and Oikos-Scheduler." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/oikos/logs</Config>
+  <Config Name="Secrets" Target="/app/secrets" Default="/mnt/user/appdata/oikos/secrets" Mode="rw" Description="The key for two-factor sign-in and the HTTPS certificate. Keep a copy somewhere safe: without the key, two-factor sign-in has to be reset for every user." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/oikos/secrets</Config>
+</Container>

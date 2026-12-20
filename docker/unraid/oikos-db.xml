@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Oikos-DB</Name>
+  <Repository>pgvector/pgvector:pg16</Repository>
+  <Registry>https://hub.docker.com/r/pgvector/pgvector</Registry>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/atsob/Oikos/issues</Support>
+  <Project>https://github.com/atsob/Oikos</Project>
+  <Overview>The database for Oikos (PostgreSQL 16 with pgvector). Install this first, then Oikos and Oikos-Scheduler. Set a long random database password here and use the same one in both of them. Guide: https://github.com/atsob/Oikos/blob/main/docs/install-nas.md</Overview>
+  <Category>Productivity: Tools:</Category>
+  <TemplateURL>https://raw.githubusercontent.com/atsob/Oikos/main/docker/unraid/oikos-db.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/atsob/Oikos/main/frontend/public/icon-512.png</Icon>
+  <Config Name="Database port" Target="5432" Default="5433" Mode="tcp" Description="Port on the server for Oikos's database. 5433 avoids clashing with another PostgreSQL on 5432. Oikos and Oikos-Scheduler use this port as DB_PORT." Type="Port" Display="always" Required="true" Mask="false">5433</Config>
+  <Config Name="Database password" Target="POSTGRES_PASSWORD" Default="" Description="A long random password for Oikos's database. Use the same value as DB_PASSWORD in Oikos and Oikos-Scheduler." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Database user" Target="POSTGRES_USER" Default="oikos" Description="Same value as DB_USER in Oikos and Oikos-Scheduler." Type="Variable" Display="advanced" Required="true" Mask="false">oikos</Config>
+  <Config Name="Database name" Target="POSTGRES_DB" Default="Oikos" Description="Same value as DB_NAME in Oikos and Oikos-Scheduler." Type="Variable" Display="advanced" Required="true" Mask="false">Oikos</Config>
+  <Config Name="Data" Target="/var/lib/postgresql/data" Default="/mnt/user/appdata/oikos/postgres" Mode="rw" Description="Where the database lives. Oikos also writes its own backups (see the Oikos container)." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/oikos/postgres</Config>
+</Container>

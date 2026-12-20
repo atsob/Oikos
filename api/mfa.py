@@ -89,11 +89,14 @@ def provisioning_uri(secret: str, username: str) -> str:
 
 
 def qr_svg(uri: str) -> str:
-    """The set-up QR code as an SVG (drawn here, so the secret goes nowhere but the user's own browser)."""
+    """The set-up QR code as an SVG (drawn here, so the secret goes nowhere but the user's own browser).
+    omitsize: a viewBox instead of a fixed width and height, so the page can scale it to its box; with a fixed size the
+    box cut off the code's edges and phones could not read it."""
     import io
     import segno
     buf = io.BytesIO()
-    segno.make(uri, error="m").save(buf, kind="svg", scale=5, border=2, dark="#0f172a", light="#ffffff", xmldecl=False)
+    segno.make(uri, error="m").save(buf, kind="svg", scale=5, border=2, dark="#0f172a", light="#ffffff", xmldecl=False,
+                                     omitsize=True)
     return buf.getvalue().decode()
 
 

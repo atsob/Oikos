@@ -1,0 +1,96 @@
+# Oikos for NAS and GUI compose tools: OpenMediaVault (compose plugin), Portainer, Dockge, Synology/QNAP Container
+# Manager — anything that takes one compose file. Unlike the main docker-compose.yml it needs no host networking,
+# no files beside it and no `--profile`: the app, its scheduler and its own Postgres talk over a private network, and
+# only the web port is published. Guide: docs/install-nas.md.
+#
+# Before the first start, set the values marked CHANGE (or put them in the stack's .env / environment section):
+#   OIKOS_DB_PASSWORD     a long random password for Oikos's own database (it never leaves this stack)
+#   OIKOS_ADMIN_PASSWORD  the first admin's password, used once to create the account; remove it after the first sign-in
+#   OIKOS_TIMEZONE        your time zone, e.g. Europe/Berlin
+#   OIKOS_DATA            where Oikos keeps its database, backups, logs and two-factor key on the NAS.
+#                         On OpenMediaVault leave CHANGE_TO_COMPOSE_DATA_PATH: the compose plugin replaces it with the
+#                         path of the shared folder chosen under Services -> Compose -> Settings -> Data.
+#   OIKOS_PORT            the port to open Oikos on: https://<nas>:8443 by default. Oikos serves HTTPS itself (its sign-in
+#                         needs it), with a self-signed certificate made on the first start — browsers warn once — or
+#                         your own: put cert.pem and key.pem in <OIKOS_DATA>/secrets/tls/ and restart. Behind a reverse
+#                         proxy (Nginx Proxy Manager, SWAG, Caddy, Traefik ...), point it at https://<nas>:8443.
+#   OIKOS_HOSTS           optional: the NAS's names or addresses for the self-signed certificate, e.g. nas.local,192.168.1.20
+#
+# Optional extras (market data keys, Telegram alerts, the AI assistant) are the same variables as in .env.example.
+
+services:
+  oikos-db:
+    image: pgvector/pgvector:pg16
+    container_name: oikos-db
+    environment:
+      POSTGRES_USER: oikos
+      POSTGRES_PASSWORD: ${OIKOS_DB_PASSWORD:-CHANGE-this-database-password}
+      POSTGRES_DB: Oikos
+    volumes:
+      - ${OIKOS_DATA:-CHANGE_TO_COMPOSE_DATA_PATH/oikos}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oikos -d Oikos"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  oikos:
+    image: atsob/oikos:latest
+    container_name: oikos
+    depends_on:
+      oikos-db:
+        condition: service_healthy
+    ports:
+      - "${OIKOS_PORT:-8443}:8443"
+    environment: &oikos-env
+      DB_HOST: oikos-db
+      DB_PORT: "5432"
+      DB_NAME: Oikos
+      DB_USER: oikos
+      DB_PASSWORD: ${OIKOS_DB_PASSWORD:-CHANGE-this-database-password}
+      DB_TIMEZONE: ${OIKOS_TIMEZONE:-Europe/Athens}
+      TZ: ${OIKOS_TIMEZONE:-Europe/Athens}
+      APP_DATA_DIR: /app
+      PERSIST_DIR: /app/storage_rag
+      OIKOS_HOSTS: ${OIKOS_HOSTS:-}
+      # The first sign-in, created once when the database is empty. Remove the password after signing in.
+      ADMIN_USERNAME: ${OIKOS_ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${OIKOS_ADMIN_PASSWORD:-}
+      # Optional — see .env.example for what each one does
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
+      OLLAMA_IP: ${OLLAMA_IP:-}
+      OLLAMA_PORT: ${OLLAMA_PORT:-11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      EODHD_API_KEY: ${EODHD_API_KEY:-}
+      FRED_API_KEY: ${FRED_API_KEY:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    volumes:
+      - ${OIKOS_DATA:-CHANGE_TO_COMPOSE_DATA_PATH/oikos}/backups:/app/database_backups
+      - ${OIKOS_DATA:-CHANGE_TO_COMPOSE_DATA_PATH/oikos}/logs:/app/logs
+      # The key that encrypts the two-factor secrets. Keep a copy somewhere safe: without it, two-factor sign-in has to
+      # be reset for every user.
+      - ${OIKOS_DATA:-CHANGE_TO_COMPOSE_DATA_PATH/oikos}/secrets:/app/secrets
+    command: python serve_https.py          # HTTPS on 8443 (serve_https.py)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl, urllib.request; urllib.request.urlopen('https://localhost:8443/api/health', timeout=8, context=ssl._create_unverified_context())"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Prices, FX rates, backups, recurring entries and alerts on a timetable. Same image, no web port.
+  oikos-scheduler:
+    image: atsob/oikos:latest
+    container_name: oikos-scheduler
+    depends_on:
+      oikos:
+        condition: service_healthy
+    environment: *oikos-env
+    volumes:
+      - ${OIKOS_DATA:-CHANGE_TO_COMPOSE_DATA_PATH/oikos}/backups:/app/database_backups
+      - ${OIKOS_DATA:-CHANGE_TO_COMPOSE_DATA_PATH/oikos}/logs:/app/logs
+    command: python scheduler.py
+    restart: unless-stopped
