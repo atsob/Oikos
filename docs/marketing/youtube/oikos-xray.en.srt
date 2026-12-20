@@ -1,0 +1,8 @@
+1
+00:00:00,800 --> 00:00:05,160
+Portfolio X-Ray looks inside your funds, to show what you really own.
+
+2
+00:00:05,720 --> 00:00:10,460
+By sector, by country, and by Morningstar style, for funds and shares together.
+

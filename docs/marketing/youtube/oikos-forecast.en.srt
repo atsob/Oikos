@@ -1,0 +1,8 @@
+1
+00:00:00,800 --> 00:00:07,880
+The cash flow forecast brings together scheduled payments, recurring templates, and the patterns Oikos finds in your history.
+
+2
+00:00:08,400 --> 00:00:12,560
+Stretch the horizon to six months, or a year, and see the balance ahead.
+

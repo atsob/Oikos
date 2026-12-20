@@ -1,0 +1,8 @@
+1
+00:00:00,800 --> 00:00:05,770
+The retirement planner simulates a thousand markets, to show the chance that your money lasts.
+
+2
+00:00:06,320 --> 00:00:11,800
+What if you retired at 62, instead of 67? Change one number, and see.
+

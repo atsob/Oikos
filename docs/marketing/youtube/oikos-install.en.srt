@@ -1,0 +1,20 @@
+1
+00:00:00,700 --> 00:00:05,040
+Installing Oikos takes one command, on any Linux machine with Docker.
+
+2
+00:00:05,800 --> 00:00:11,000
+It asks a few questions: where to install, your time zone, and your first admin account.
+
+3
+00:00:11,400 --> 00:00:17,750
+Then it makes its own HTTPS certificate, downloads Oikos and its database, and starts everything.
+
+4
+00:00:17,900 --> 00:00:21,050
+Soon it is running, and it prints the address to open.
+
+5
+00:00:25,600 --> 00:00:30,650
+Sign in with the account you just made, and set up two-factor sign-in. That is all.
+

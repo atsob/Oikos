@@ -38,3 +38,6 @@ logs/
 **/*.crt
 **/*.p12
 **/tunnel.env
+
+# Launch videos, thumbnails and drafts: for GitHub and YouTube, not for the image
+docs/marketing/

@@ -1,0 +1,36 @@
+1
+00:00:00,600 --> 00:00:04,580
+This is Oikos. Your household's money, on your own server.
+
+2
+00:00:07,720 --> 00:00:11,790
+It's free and open source. Let's look around a made-up household.
+
+3
+00:00:13,230 --> 00:00:19,610
+The dashboard shows net worth, cash, investments and pensions at a glance, and what changed this month.
+
+4
+00:00:21,680 --> 00:00:27,240
+Every account has its own ledger, with transfers, splits, and reconciliation against the bank.
+
+5
+00:00:28,680 --> 00:00:33,480
+Shares and funds in any currency, with the cost basis and gains worked out for you.
+
+6
+00:00:35,680 --> 00:00:38,650
+Reports show where the money goes, month by month.
+
+7
+00:00:41,170 --> 00:00:46,390
+The cash flow forecast looks ahead: the bills, the salary, and the balance to come.
+
+8
+00:00:50,230 --> 00:00:56,220
+And the retirement planner runs a thousand simulated markets, to show how likely your plan is to last.
+
+9
+00:00:57,080 --> 00:01:04,910
+Try the demo now, at demo.allabout360c.com. Or install Oikos on your own server, with one command.
+

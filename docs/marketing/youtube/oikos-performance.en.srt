@@ -1,0 +1,8 @@
+1
+00:00:00,800 --> 00:00:04,180
+Investment performance, over any period you choose.
+
+2
+00:00:04,680 --> 00:00:10,080
+This year, the last twelve months, or three years, with the winners and losers behind it.
+
