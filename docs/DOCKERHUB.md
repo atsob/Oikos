@@ -19,6 +19,8 @@ reporting and portfolio analysis. FastAPI + React/TypeScript on PostgreSQL. Sing
 *A development of [ALL ABOUT 360 CONSULTING](https://github.com/atsob).* Source, issues and the full install guide:
 **<https://github.com/atsob/Oikos>**
 
+**Try the live demo: <https://demo.allabout360c.com>**. One click, no sign-up, a made-up household, read-only.
+
 ## What you get
 
 - **Cash and investments together** — a transaction register with splits, transfers, recurring templates (an entry already imported is

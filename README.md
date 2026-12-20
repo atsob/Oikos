@@ -14,6 +14,9 @@ aggregator holding your bank login. Every account and security keeps its own
 currency, and reports convert through historical FX rates into the reporting
 currency you choose.
 
+**[Try the live demo](https://demo.allabout360c.com)**: one click, no sign-up. It shows a made-up household, rebuilt
+every night, and is read-only.
+
 For the full walkthrough (PostgreSQL setup, the TLS certificate step, every
 `.env` variable, backups, troubleshooting), see [INSTALL.md](./INSTALL.md).
 This page is the fast path.
