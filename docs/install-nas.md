@@ -43,7 +43,8 @@ be reset for every user. Oikos's database backups go to the backups folder; copy
    ```
    Optional: `OIKOS_PORT` (default 8443), and the extras from [`.env.example`](../.env.example) such as
    `EODHD_API_KEY` or `TELEGRAM_BOT_TOKEN`.
-4. **Save**, then select the file and press **Up**. The first start takes a minute while the database is created.
+4. **Save**, then select the file and press **Pull**, then **Up**. Pull first: Up does not fetch a newer image when the
+   NAS already has an older `atsob/oikos:latest`. The first start takes a minute while the database is created.
 5. Open `https://<nas>:8443`. After signing in, remove `OIKOS_ADMIN_PASSWORD` from Environment and press **Up** again.
 
 **Updating:** select the file and press **Pull**, then **Up**. Settings and data stay.

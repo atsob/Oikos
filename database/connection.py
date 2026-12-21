@@ -381,6 +381,11 @@ def _seed_reference_data(conn) -> None:
     )
 
 
+# Key of the advisory lock that serialises _run_startup_migrations across processes: any fixed number, unique within
+# Oikos (nothing else in Oikos takes advisory locks).
+_STARTUP_LOCK_KEY = 0x0150_1C05
+
+
 def _run_startup_migrations():
     """Run idempotent DDL migrations on startup (once per process)."""
     _STMTS = [
@@ -1157,6 +1162,14 @@ def _run_startup_migrations():
     ]
     try:
         conn = psycopg2.connect(**DB_CONFIG)
+        # One process at a time: every web worker and the scheduler run this on start. On a brand-new database they
+        # all tried to create the schema at once and tripped over each other ("duplicate key ... pg_extension_name_index",
+        # "tuple concurrently updated"). A session-level advisory lock, released when this connection closes, makes the
+        # others wait until the first has finished; they then find the schema there and only run the idempotent steps.
+        lock_cur = conn.cursor()
+        lock_cur.execute("SELECT pg_advisory_lock(%s)", (_STARTUP_LOCK_KEY,))
+        lock_cur.close()
+        conn.commit()
         try:
             just_bootstrapped = _bootstrap_schema_if_empty(conn)
         except Exception as bootstrap_exc:

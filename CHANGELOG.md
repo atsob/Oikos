@@ -10,6 +10,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **A GitHub Release for each version**, with that day's notes, on the repository's Releases page.
 
 ### Fixed
+- **A first start on an empty database is clean.** The web workers and the scheduler each set up the database when they start, and on a brand-new one they did it at the same moment, so the log showed "Schema bootstrap failed" and "tuple concurrently updated" warnings although one of them succeeded. They now take turns.
 - **Two-factor set-up: the QR code is shown whole.** The code was drawn larger than its box, which cut off its edges, so phones could not always scan it and it had to be saved and opened separately. It now scales to fit.
 
 ## 2026-12-20
