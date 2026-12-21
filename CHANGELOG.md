@@ -5,6 +5,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-22
 
 ### Improved
+- **Losses count from: type the whole year.** On Investment Tax (Tax Report and Crypto), the year a carried loss counts from is applied once it is complete (four digits), cleared, or on Enter, instead of recalculating the report on every digit.
 - **Cash Register buttons match Investments.** New Transaction, Clear, Reconcile, Bank Sync and Recalculate Balances now sit at the top right, in the same order as on Investments; the search across all accounts moved to the right end of the filter row.
 - **Clear and Reconcile close when done.** The window closes as soon as the transactions are marked, and the list shows the new status; it stays open only to show an error.
 - **Bond Schedule boxes line up.** The four figures at the top sit on the same line, and the new box is called **Scheduled, next 12 months**.

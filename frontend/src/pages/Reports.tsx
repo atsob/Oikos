@@ -4900,6 +4900,25 @@ function SavingsAccountsTab() {
   )
 }
 
+// A year typed into a filter: applied (and the report recalculated) only once it is a whole year — four digits — or
+// cleared, or on Enter / leaving the field; not on every keystroke. 0 = not set.
+function YearInput({ value, onChange, className, placeholder }: { value: number; onChange: (y: number) => void; className?: string; placeholder?: string }) {
+  const [text, setText] = useState(value ? String(value) : '')
+  const [prev, setPrev] = useState(value)
+  if (prev !== value) { setPrev(value); setText(value ? String(value) : '') }
+  const commit = (t: string) => {
+    const y = t.trim() === '' ? 0 : Number(t)
+    if (y === 0 || (Number.isInteger(y) && y >= 1900 && y <= 2200)) { if (y !== value) onChange(y) }
+    else setText(value ? String(value) : '')
+  }
+  return (
+    <Input type="number" className={className} value={text} placeholder={placeholder} min={1900} max={2200}
+      onChange={e => { const t = e.target.value; setText(t); if (t === '' || /^\d{4}$/.test(t)) commit(t) }}
+      onBlur={() => commit(text)}
+      onKeyDown={e => { if (e.key === 'Enter') commit(text) }} />
+  )
+}
+
 function BondScheduleTab({ accountIds }: { accountIds?: number[] }) {
   const { isDark } = useTheme()
   const liveRefetchMs = useLiveRefetchInterval()
@@ -9951,7 +9970,7 @@ function CryptoTaxReport({ year, method, forceExpandAll = false, accountIds }: {
           <Input type="number" className="w-28 mt-0.5" value={exemption} step={100} onChange={e => setExemption(Math.max(Number(e.target.value) || 0, 0))} />
         </label>
         <label className="text-xs text-slate-500"><Tooltip text="Only losses of this year and later are carried forward (0 = every year). Crypto gains were not taxed in every year, so losses from before the tax started may not count.">Losses count from</Tooltip>
-          <Input type="number" className="w-24 mt-0.5" value={lossesFrom || ''} placeholder="all" onChange={e => setLossesFrom(Number(e.target.value) || 0)} />
+          <YearInput className="w-24 mt-0.5" value={lossesFrom} placeholder="all" onChange={setLossesFrom} />
         </label>
         {first.accounts.length > 1 && (
           <div className="text-xs text-slate-500">
@@ -10296,7 +10315,7 @@ function TaxReturnSummary({ year, method, accountIds, scope, expandAll }: { year
         </p>
         {data.country.has_profile && data.country.code === 'GR' && (
           <label className="text-xs text-slate-500"><Tooltip text="A loss on securities can be offset against the gains of the next five years (Greece: declared on 871-872, carried on 873-874). Oikos computes the losses of the last five years from your trades, but they only count if you declared them: enter the first year whose loss was declared. Empty = shown for information and not netted in the estimate.">Securities losses count from</Tooltip>
-            <Input type="number" className="w-24 mt-0.5" value={sLossesFrom || ''} placeholder="not set" onChange={e => setSLossesFrom(Number(e.target.value) || 0)} />
+            <YearInput className="w-24 mt-0.5" value={sLossesFrom} placeholder="not set" onChange={setSLossesFrom} />
           </label>
         )}
         <Button size="sm" variant="secondary" className="ml-auto" onClick={exportCsv} title="Every transaction behind every figure, with its code, account and tax withheld — one row each, for a spreadsheet or your accountant">Export CSV (all transactions)</Button>
