@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
 import { Button, Select, Spinner, Tooltip } from '@/components/ui'
@@ -319,20 +319,32 @@ export default function YearInReview({ accountIds, presetName }: { accountIds?: 
   const [savedYear, setSavedYear] = usePersist<number | null>('year_review_year', null)
   const [year, setYearState] = useState<number | undefined>(savedYear ?? undefined)
   const setYear = (y: number | undefined) => { setYearState(y); if (y !== undefined) setSavedYear(y) }
-  const [fresh, setFresh] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const idsKey = accountIds?.length ? [...accountIds].sort((a, b) => a - b).join(',') : 'all'
   const scopeLabel = accountIds?.length ? (presetName || 'chosen accounts') : undefined
+  const queryKey = ['year-review', year ?? 'default', idsKey]
 
-  const { data, isLoading, isFetching, error } = useQuery({
-    queryKey: ['year-review', year ?? 'default', idsKey, fresh],
-    queryFn: () => getYearReview(year, fresh, accountIds, presetName),
+  const { data, isLoading, isFetching, isPlaceholderData, error } = useQuery({
+    queryKey,
+    queryFn: async () => {
+      try {
+        return await getYearReview(year, false, accountIds, presetName)
+      } catch (e) {
+        // A remembered year Oikos no longer offers (data removed, say): back to the default year
+        if (year !== undefined && savedYear === year) { setSavedYear(null); setYearState(undefined) }
+        throw e
+      }
+    },
     placeholderData: keepPreviousData,
     refetchInterval: q => (q.state.data as YearReview | undefined)?.running_since ? POLL_MS : false,
   })
-  useEffect(() => { if (data && year === undefined) setYearState(data.year) }, [data, year])
-  // A remembered year Oikos no longer offers (data removed, say): back to the default year
-  useEffect(() => { if (error && year !== undefined && savedYear === year) { setSavedYear(null); setYearState(undefined) } }, [error])  // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (fresh && !isFetching) setFresh(false) }, [fresh, isFetching])
+  // Refresh figures: the same year worked out again now (not the copy from the last few minutes), put in place of the cached one —
+  // so the figures on screen stay until the new ones are in.
+  const refresh = async () => {
+    setRefreshing(true)
+    try { qc.setQueryData(queryKey, await getYearReview(year, true, accountIds, presetName)) }
+    finally { setRefreshing(false) }
+  }
 
   const run = useMutation({
     mutationFn: (y: number) => generateYearReview(y, accountIds, presetName),
@@ -340,28 +352,36 @@ export default function YearInReview({ accountIds, presetName }: { accountIds?: 
   })
 
   if (isLoading) return <div className="flex items-center gap-2 text-sm text-slate-500 py-6"><Spinner /> Working out the year's figures…</div>
+  // Another year or Account Preset chosen: the previous one's figures are only a placeholder until the new ones arrive, so they are
+  // not shown (they read as the new year's).
+  const switching = isPlaceholderData
+  const shownYear = year ?? data?.year     // no year chosen yet: the default one the server picked
   if (error || !data) return <p className="text-sm text-red-600">The Year in Review could not be loaded{error instanceof Error ? `: ${error.message}` : ''}.</p>
 
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-3 flex-wrap">
-        <Select className="w-32 text-sm" value={String(data.year)} onChange={e => setYear(Number(e.target.value))}>
+        <Select className="w-32 text-sm" value={String(shownYear)} onChange={e => setYear(Number(e.target.value))}>
           {data.years.map(y => <option key={y} value={y}>{y}{data.with_summary.includes(y) ? ' 🤖' : ''}</option>)}
         </Select>
         <span className="text-xs text-slate-500">
           {scopeLabel ? <>Accounts of <b>{scopeLabel}</b> only.</> : 'Every account.'}
-          {data.figures.partial && <> {data.year} is still running — figures to {fmtDate(data.figures.end)}.</>}
+          {!switching && data.figures.partial && <> {data.year} is still running — figures to {fmtDate(data.figures.end)}.</>}
         </span>
-        {isFetching && <Spinner />}
+        {(refreshing || (isFetching && !switching)) && <Spinner />}
         <Tooltip text="Work the figures out again now, rather than use the copy from the last few minutes.">
-          <button className="no-print ml-auto text-xs text-blue-600 hover:underline" onClick={() => setFresh(true)} disabled={isFetching}>↻ Refresh figures</button>
+          <button className="no-print ml-auto text-xs text-blue-600 hover:underline" onClick={() => { void refresh() }} disabled={isFetching || refreshing}>↻ Refresh figures</button>
         </Tooltip>
       </div>
 
-      <AiSummary data={data} onRun={() => run.mutate(data.year)} starting={run.isPending} scopeLabel={scopeLabel} />
-      {run.isError && <p className="text-sm text-red-600">Could not start the AI: {run.error instanceof Error ? run.error.message : 'error'}</p>}
+      {switching
+        ? <div className="flex items-center gap-2 text-sm text-slate-500 py-6"><Spinner /> Working out the figures of {shownYear}…</div>
+        : <>
+          <AiSummary data={data} onRun={() => run.mutate(data.year)} starting={run.isPending} scopeLabel={scopeLabel} />
+          {run.isError && <p className="text-sm text-red-600">Could not start the AI: {run.error instanceof Error ? run.error.message : 'error'}</p>}
 
-      <Figures f={data.figures} isDark={isDark} />
+          <Figures f={data.figures} isDark={isDark} />
+        </>}
     </div>
   )
 }
