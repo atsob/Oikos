@@ -9,6 +9,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **HTTPS without the proxy.** `python serve_https.py` starts Oikos over HTTPS on port 8443 by itself, with a self-signed certificate made on the first start for the names in `OIKOS_HOSTS`, or your own `cert.pem` and `key.pem` in the secrets folder under `tls/`. The NAS compose file and the Unraid templates use it, since sign-in needs HTTPS. The main install is unchanged.
 - **A GitHub Release for each version**, with that day's notes, on the repository's Releases page.
 
+### Improved
+- **One "narrow range" alert instead of near support and near resistance at once.** When a security's support and resistance are closer together than the "near" distance (common for a bond ETF), the Dashboard showed both alerts for it. It now shows one, naming both levels and how far apart they are: a close beyond either is the signal, and that comes as its own break alert.
+
 ### Fixed
 - **Import & Reconcile no longer moves last month's instalment.** A statement row with no match was offered the one Oikos transaction of the same amount within 45 days as "typed with the wrong date", and Update moved it to the bank's date. For a card instalment that was the previous month's instalment, so it left its month and the card's bill forecast came out short. Transactions already reconciled, and ones whose instalment number differs (44/48 against 45/48), are no longer taken: the row shows as new.
 - **A first start on an empty database is clean.** The web workers and the scheduler each set up the database when they start, and on a brand-new one they did it at the same moment, so the log showed "Schema bootstrap failed" and "tuple concurrently updated" warnings although one of them succeeded. They now take turns.

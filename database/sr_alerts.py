@@ -24,6 +24,10 @@ Events, on daily closes:
     support, a rise through a resistance) and it is not yet a confirmed break. A level
     the price has just dropped under is still the support it was, not a resistance to
     sell into, so it is not called "near resistance".
+  * narrow range — near support and near resistance at once: the two levels are closer
+    together than the "near" band (common for a bond ETF), so the price is boxed in
+    rather than about to bounce off either side. One alert names both levels; a close
+    beyond either is the signal (a break alert follows).
 
 Wording follows the scope: a holding gets risk / profit context from its unrealized
 P&L (a broken support while at a loss is an error; near resistance while 30% or more
@@ -144,6 +148,12 @@ def events(points: list[dict]) -> list[dict]:
                 if "resistance" not in broke: out.append({"event": "resistance_near", **res[0]})
             elif "support" not in broke:
                 out.append(tested(res[0], True))
+        # Near both sides at once: one "narrow range" event instead of two (see the module docstring).
+        ns = next((e for e in out if e["event"] == "support_near"), None)
+        nr = next((e for e in out if e["event"] == "resistance_near"), None)
+        if ns and nr:
+            out = [e for e in out if e is not ns and e is not nr]
+            out.append({**ns, "event": "range_near", "upper": nr})
         for e in out:      # after a break, the next level the chart shows beyond the price (S1 / R1 there)
             if e["event"] == "support_break" and sup:
                 e["next_level"] = sup[0]
@@ -152,7 +162,21 @@ def events(points: list[dict]) -> list[dict]:
     for e in out:
         e["close"] = c0
         e["distance_pct"] = (e["price"] / c0 - 1) * 100
+        if e.get("upper"):
+            e["upper"] = {**e["upper"], "distance_pct": (e["upper"]["price"] / c0 - 1) * 100}
     return out
+
+
+def _range_text(name: str, e: dict) -> str:
+    """A price boxed between a support and a resistance closer together than the "near" band: both levels, and what to watch."""
+    up = e["upper"]
+    width = (up["price"] / e["price"] - 1) * 100
+
+    def lvl(l: dict, side: str) -> str:      # "**4.8766** (5 touches, 0.4% below)"
+        t, d = _level_text(l), f"{abs(l['distance_pct']):.1f}% {side}"
+        return f"{t[:-1]}, {d})" if t.endswith(")") else f"{t} ({d})"
+    return (f"{name} at {_fmt(e['close'])}, between support {lvl(e, 'below')} and resistance {lvl(up, 'above')}, {width:.1f}% apart. "
+            f"A close beyond either is the signal.")
 
 
 def _level_text(e: dict) -> str:
@@ -235,6 +259,8 @@ def _holding_alert(name: str, e: dict, pnl: float | None, cost: float | None, ac
         level = "error" if pnl is not None and pnl < 0 else "warning"
         return level, (f"🔻 **Support broken** — {name} closed below support {lvl} on two days running{_when(e)}; now {close}, "
                        f"{_beyond(e)}% below it.{_after_break(e)}{_fading(e)}{clause} Worth reviewing the position — your stop or thesis.")
+    if ev == "range_near":
+        return "info", f"↔️ **In a narrow range** — {_range_text(name, e)}{clause}"
     if ev == "support_near":
         level = "warning" if pnl is not None and pnl < 0 else "info"
         return level, (f"🟢 **Near support** — {name} at {close}, {abs(e['distance_pct']):.1f}% above support {lvl}.{clause}")
@@ -256,6 +282,8 @@ def _watch_alert(name: str, e: dict) -> tuple[str, str]:
     ev, lvl, close = e["event"], _level_text(e), _fmt(e["close"])
     if ev in ("support_test", "resistance_test"):
         return "info", f"👀 **Testing {'support' if ev == 'support_test' else 'resistance'}** (Watchlist) — {_test_text(name, e)}"
+    if ev == "range_near":
+        return "info", f"↔️ **In a narrow range** (Watchlist) — {_range_text(name, e)}"
     if ev == "support_near":
         return "info", f"👀 **Near support** (Watchlist) — {name} at {close}, {abs(e['distance_pct']):.1f}% above support {lvl}: a possible entry."
     if ev == "resistance_break":
@@ -274,6 +302,8 @@ def _currency_alert(code: str, e: dict, exposure_eur: float) -> tuple[str, str]:
         return "warning", f"🔻 **{code} broke support** vs EUR — closed below {lvl} on two days running{_when(e)}; now {close}.{_after_break(e)}{_fading(e)}{exp}"
     if ev == "resistance_break":
         return "info", f"🚀 **{code} broke resistance** vs EUR — closed above {lvl} on two days running{_when(e)}; now {close}.{_after_break(e)}{_fading(e)}{exp}"
+    if ev == "range_near":
+        return "info", f"↔️ **{code} in a narrow range** vs EUR — {_range_text(code, e)}{exp}"
     if ev == "support_near":
         return "info", f"🟢 **{code} near support** vs EUR — at {close}, {abs(e['distance_pct']):.1f}% above {lvl}.{exp}"
     return "info", f"🔴 **{code} near resistance** vs EUR — at {close}, {abs(e['distance_pct']):.1f}% below {lvl}.{exp}"
@@ -367,7 +397,8 @@ def get_sr_alerts(today: date | None = None) -> list[dict]:
         ident = ids.get("securities_id") or ids.get("currencies_id")
         results.append({
             "level": level, "message": message, "type": f"sr_{e['event']}", "group": "sr", "scope": scope,
-            "key": f"sr:{scope}:{ident}:{e['event']}:{e['price']:.6g}", **ids,
+            # a range names both its levels: it is a new alert (not silenced by a dismissal) once either level moves
+            "key": f"sr:{scope}:{ident}:{e['event']}:{e['price']:.6g}" + (f":{e['upper']['price']:.6g}" if e.get("upper") else ""), **ids,
         })
 
     for r in held.itertuples():
