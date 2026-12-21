@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { otherInstalment } from '../lib/instalments'
 import logoIb from '../assets/brokers/ib.png'
 import logoRevolut from '../assets/brokers/revolut.png'
 import logoSaxo from '../assets/brokers/saxo.png'
@@ -508,9 +509,13 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
       // The same amount further away, typed with another date: Update moves it to the bank's date. Only when it is the
       // one such transaction, and not for small change (a €1 fee recurs every month).
       // A round amount (12.00) needs a shared word too: many unrelated payments have it.
+      // Never an instalment of another month: the same amount a month apart is the plan's next instalment, not a
+      // mistyped date. So a transaction already reconciled (a statement confirmed its date) is not taken, nor one whose
+      // instalment number differs from the row's (44/48 against 45/48).
       for (const row of matched) if (row.status === 'new' && Math.abs(Number(row.amount)) >= 1) {
         const cands = app.filter(a => !used.has(a.id) && cents(a.amount) === cents(row.amount)
           && String(a.date) <= lastD && daysApart(String(a.date), String(row.date)) <= WRONG_DATE_DAYS
+          && !a.reconciled && !otherInstalment(row.description, a.description)
           && (cents(a.amount) % 100 !== 0 || sharesWord(row, a)))
         if (cands.length === 1) { used.add(cands[0].id); setMatch(row, cands[0], 'wrong_date', 'Update') }
       }
