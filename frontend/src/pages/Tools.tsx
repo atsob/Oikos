@@ -2327,7 +2327,7 @@ function AppSettingsPanel() {
             <h3 className="text-sm font-semibold text-slate-700 mb-3">Dashboard Alerts</h3>
             <p className="text-xs font-medium text-slate-500">Show these alert groups on the Dashboard:</p>
             <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 max-w-md">
-              {([['sr', 'Support / Resistance'], ['price', 'Price Alerts'], ['signals', 'Signals'], ['action', 'Action'], ['events', 'Upcoming Events'],
+              {([['price', 'Price Alerts'], ['events', 'Upcoming Events'], ['sr', 'Support / Resistance'], ['signals', 'Signals'], ['action', 'Action'],
                 ['corporate', 'Corporate Actions & Data'], ['portfolio', 'Portfolio'], ['system', 'System']] as const).map(([g, label]) => (
                 <label key={g} className="flex items-center gap-2 text-sm cursor-pointer">
                   <input type="checkbox" className="rounded"
@@ -2352,7 +2352,7 @@ function AppSettingsPanel() {
             </label>
             <p className="mt-3 text-xs font-medium text-slate-500">Also send new Dashboard alerts from these groups (each alert once):</p>
             <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 max-w-md">
-              {([['sr', 'Support / Resistance'], ['price', 'Price Alerts'], ['signals', 'Signals'], ['action', 'Action'], ['events', 'Upcoming Events'],
+              {([['price', 'Price Alerts'], ['events', 'Upcoming Events'], ['sr', 'Support / Resistance'], ['signals', 'Signals'], ['action', 'Action'],
                 ['corporate', 'Corporate Actions & Data'], ['portfolio', 'Portfolio'], ['system', 'System']] as const).map(([g, label]) => (
                 <label key={g} className="flex items-center gap-2 text-sm cursor-pointer">
                   <input type="checkbox" className="rounded" disabled={!form.telegramAlerts}

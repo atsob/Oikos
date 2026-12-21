@@ -283,9 +283,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         </Note>
         <Note>
           Triggered alerts are shown in <b>groups</b>, each with its own header, count, collapse state and{' '}
-          <b>Dismiss</b> / <b>Dismiss all N</b> button that leaves the other groups alone: <b>Support / Resistance</b>,{' '}
-          <b>Price Alerts</b>, <b>Signals</b> (Signal Change, Golden/Death Cross, Trailing Stop, Financial Health
-          Change), <b>Action</b> (a held security's Action verdict moving between Reduce / Sell, Hold and Add), <b>Upcoming Events</b> (bond maturities/coupons, dividend and loan payments), <b>Corporate Actions
+          <b>Dismiss</b> / <b>Dismiss all N</b> button that leaves the other groups alone, in this order: <b>Price Alerts</b>,{' '}
+          <b>Upcoming Events</b> (bond maturities/coupons, dividend and loan payments), <b>Support / Resistance</b>, <b>Signals</b> (Signal Change, Golden/Death Cross, Trailing Stop, Financial Health
+          Change), <b>Action</b> (a held security's Action verdict moving between Reduce / Sell, Hold and Add), <b>Corporate Actions
           &amp; Data</b> (stock splits, split mismatches), <b>Portfolio</b> (allocation drift) and <b>System</b> (database
           replication to a standby that stopped or fell behind). Within a group the most
           serious alerts come first. Every alert has a <b>Dismiss</b> button, and what it does depends on the kind:

@@ -5,11 +5,11 @@ import { getAlerts, dismissAlert, dismissAlertGroup } from '@/lib/api'
 // Alert groups, in display order — the same groups as database/alert_groups.py. Each has
 // its own header, count, collapse state and "Dismiss group".
 export const ALERT_GROUPS: { id: string; label: string; hint: string }[] = [
-  { id: 'sr', label: 'Support / Resistance', hint: 'Holdings, Watchlist and the currencies you are exposed to approaching or breaking a support or resistance level (1-year daily closes).' },
   { id: 'price', label: 'Price Alerts', hint: 'Your own above/below thresholds on a security price or a currency rate (Market Data → Alerts, or the Alerts tab of a security or currency). Dismissing one silences it until the price crosses back and triggers again.' },
+  { id: 'events', label: 'Upcoming Events', hint: 'Bond maturities and coupons, dividend payments, loan payments, and card statements the paying account cannot cover, due soon. Dismissing one silences that event only.' },
+  { id: 'sr', label: 'Support / Resistance', hint: 'Holdings, Watchlist and the currencies you are exposed to approaching or breaking a support or resistance level (1-year daily closes).' },
   { id: 'signals', label: 'Signals', hint: 'Signal changes, golden/death cross, trailing stop and Altman Z-Score zone changes.' },
   { id: 'action', label: 'Action', hint: 'A held security whose Action verdict (Securities Analysis → Portfolio Action Signals) moves between Reduce / Sell, Hold and Add — smoothed, so it does not flap day to day.' },
-  { id: 'events', label: 'Upcoming Events', hint: 'Bond maturities and coupons, dividend payments, loan payments, and card statements the paying account cannot cover, due soon. Dismissing one silences that event only.' },
   { id: 'corporate', label: 'Corporate Actions & Data', hint: 'Stock splits and split-amount mismatches.' },
   { id: 'portfolio', label: 'Portfolio', hint: 'Allocation drift beyond your thresholds.' },
   { id: 'system', label: 'System', hint: 'Database replication to a standby that stopped or fell behind (Tools → Database → Replication), and in January the notice that the Year in Review of last year is ready. Dismissing one silences it until it happens again.' },

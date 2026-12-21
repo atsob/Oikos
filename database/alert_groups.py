@@ -30,11 +30,11 @@ from database.connection import get_connection
 log = logging.getLogger(__name__)
 
 GROUPS = [
-    ("sr", "Support / Resistance"),
     ("price", "Price Alerts"),
+    ("events", "Upcoming Events"),
+    ("sr", "Support / Resistance"),
     ("signals", "Signals"),
     ("action", "Action"),
-    ("events", "Upcoming Events"),
     ("corporate", "Corporate Actions & Data"),
     ("portfolio", "Portfolio"),
     ("system", "System"),
