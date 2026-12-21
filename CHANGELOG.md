@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-22
+
+### Improved
+- **Bond Schedule: Scheduled Income for the next 12 months.** Annual Coupon Income is a year of income at current rates, which for T-bills maturing within the year assumes you roll them over. A new box next to it shows what the bonds you hold actually pay in the next 12 months: the coupons due and the T-bill discounts at maturity, with no rollover.
+
 ## 2026-12-21
 
 ### Added
@@ -11,7 +16,6 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Notes on payees.** Static Data → Payees has a **Notes** column, and the payee window a **Notes** field, for a reminder about a payee (for example, one to review after an import). The Payees search also looks in the notes.
 
 ### Improved
-- **Bond Schedule: Scheduled Income for the next 12 months.** Annual Coupon Income is a year of income at current rates, which for T-bills maturing within the year assumes you roll them over. A new box next to it shows what the bonds you hold actually pay in the next 12 months: the coupons due and the T-bill discounts at maturity, with no rollover.
 - **Price Alerts and Upcoming Events come first.** On the Dashboard and the Alerts page, triggered alerts now start with your own price alerts and the upcoming events (dividends, coupons, loan payments, card bills), then Support / Resistance and the other groups. Telegram alerts and the alert settings in Tools follow the same order.
 - **Clearer names: Recalculate Balances and Bank Sync.** "Sync Balances" is now **Recalculate Balances**: it works balances out again from Oikos's own records and fetches nothing. On the Cash Register, "Import" is now **Bank Sync**: it brings in the account's transactions from the bank or a statement file and reconciles them. On Investments it is **Broker Sync**, for trades and cash from the broker or a statement file. Import buttons and the Importers menu item now show a downward arrow (data coming in). Help follows.
 - **One "narrow range" alert instead of near support and near resistance at once.** When a security's support and resistance are closer together than the "near" distance (common for a bond ETF), the Dashboard showed both alerts for it. It now shows one, naming both levels and how far apart they are: a close beyond either is the signal, and that comes as its own break alert.
