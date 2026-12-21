@@ -28,6 +28,9 @@ Events, on daily closes:
     together than the "near" band (common for a bond ETF), so the price is boxed in
     rather than about to bounce off either side. One alert names both levels; a close
     beyond either is the signal (a break alert follows).
+  * a test with the next level close ahead on the same side (a resistance just risen
+    through, the next resistance within the "near" band above) is one alert: the test
+    names that next level, with no separate "near" alert for it.
 
 Wording follows the scope: a holding gets risk / profit context from its unrealized
 P&L (a broken support while at a loss is an error; near resistance while 30% or more
@@ -154,6 +157,14 @@ def events(points: list[dict]) -> list[dict]:
         if ns and nr:
             out = [e for e in out if e is not ns and e is not nr]
             out.append({**ns, "event": "range_near", "upper": nr})
+        # A level being tested with the next level on the same side close ahead (a resistance just risen through and the next
+        # resistance above): one story, so the test names that next level and there is no separate "near" alert for it.
+        for test, near_ev in (("resistance_test", "resistance_near"), ("support_test", "support_near")):
+            t = next((e for e in out if e["event"] == test), None)
+            n = next((e for e in out if e["event"] == near_ev), None)
+            if t and n:
+                t["ahead"] = {k: v for k, v in n.items() if k != "event"}
+                out = [e for e in out if e is not n]
         for e in out:      # after a break, the next level the chart shows beyond the price (S1 / R1 there)
             if e["event"] == "support_break" and sup:
                 e["next_level"] = sup[0]
@@ -162,8 +173,9 @@ def events(points: list[dict]) -> list[dict]:
     for e in out:
         e["close"] = c0
         e["distance_pct"] = (e["price"] / c0 - 1) * 100
-        if e.get("upper"):
-            e["upper"] = {**e["upper"], "distance_pct": (e["upper"]["price"] / c0 - 1) * 100}
+        for k in ("upper", "ahead"):
+            if e.get(k):
+                e[k] = {**e[k], "distance_pct": (e[k]["price"] / c0 - 1) * 100}
     return out
 
 
@@ -224,11 +236,14 @@ def _test_text(name: str, e: dict) -> str:
     """A level the price has just crossed but not yet broken (see the module docstring): which way it came, how far past it is now."""
     day = e.get("day_pct")
     move = f" ({'+' if day >= 0 else '−'}{abs(day):.1f}% on the day)" if day is not None and abs(day) >= 0.05 else ""
+    a = e.get("ahead")      # the next level on the same side, close by (see events())
     if e["event"] == "support_test":
+        nxt = f" The next support, {_level_text(a)}, is {abs(a['distance_pct']):.1f}% below." if a else ""
         return (f"{name} fell through support {_level_text(e)} and is now {_fmt(e['close'])}{move}, {abs(e['distance_pct']):.1f}% below it. "
-                f"Two closes in a row clearly below it would confirm the break; a close back above it and the support held.")
+                f"Two closes in a row clearly below it would confirm the break; a close back above it and the support held.{nxt}")
+    nxt = f" The next resistance, {_level_text(a)}, is {abs(a['distance_pct']):.1f}% above." if a else ""
     return (f"{name} rose through resistance {_level_text(e)} and is now {_fmt(e['close'])}{move}, {abs(e['distance_pct']):.1f}% above it. "
-            f"Two closes in a row clearly above it would confirm the breakout; a close back below it and the resistance held.")
+            f"Two closes in a row clearly above it would confirm the breakout; a close back below it and the resistance held.{nxt}")
 
 
 def _pnl_clause(pnl: float | None, cost: float | None) -> str:

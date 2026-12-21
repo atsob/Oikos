@@ -11,6 +11,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ### Improved
 - **One "narrow range" alert instead of near support and near resistance at once.** When a security's support and resistance are closer together than the "near" distance (common for a bond ETF), the Dashboard showed both alerts for it. It now shows one, naming both levels and how far apart they are: a close beyond either is the signal, and that comes as its own break alert.
+- **A "testing" alert names the next level ahead.** When a price has just risen through a resistance and the next resistance is close above (or fallen through a support with the next support close below), the Dashboard showed "Testing resistance" and "Near resistance" side by side. The testing alert now says where the next level is, and there is no separate alert for it.
 
 ### Fixed
 - **Import & Reconcile no longer moves last month's instalment.** A statement row with no match was offered the one Oikos transaction of the same amount within 45 days as "typed with the wrong date", and Update moved it to the bank's date. For a card instalment that was the previous month's instalment, so it left its month and the card's bill forecast came out short. Transactions already reconciled, and ones whose instalment number differs (44/48 against 45/48), are no longer taken: the row shows as new.
