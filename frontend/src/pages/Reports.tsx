@@ -4914,6 +4914,9 @@ function BondScheduleTab({ accountIds }: { accountIds?: number[] }) {
   const totalFace = rows.reduce((s, r) => s + Number(r.total_face_eur ?? 0), 0)
   const totalCoupon = rows.reduce((s, r) => s + Number(r.annual_coupon_eur ?? 0), 0)
   const maturingIn12m = rows.filter(r => r.days_to_maturity != null && Number(r.days_to_maturity) <= 365).length
+  // What the bonds held now actually pay in the next 12 months (coupons, and T-bill discounts at maturity) — no rollover assumed.
+  const in12m = daysAgoLocal(-365)
+  const scheduled12m = (income?.projected ?? []).filter(p => p.kind === 'coupon' && p.date <= in12m).reduce((s, p) => s + p.amount_eur, 0)
 
   const chartData = rows.filter(r => r.maturity_date).map(r => ({
     x: String(r.maturity_date),
@@ -4923,9 +4926,10 @@ function BondScheduleTab({ accountIds }: { accountIds?: number[] }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Sum of face (par) values across all held bonds, converted to EUR. This is the amount you will receive back at maturity for each bond.">Total Face Value (EUR)</Tooltip></p><p className="text-xl font-bold">{fmtEur(totalFace)}</p></div>
-        <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Expected income over a year from all held bonds: the coupons at their stated rates, and for T-bills and zero-coupon bonds the yield on their face value.">Annual Coupon Income (EUR)</Tooltip></p><p className="text-xl font-bold text-green-700">{fmtEur(totalCoupon)}</p></div>
+        <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Income over a full year at current rates: the coupons at their stated rates, and for T-bills and zero-coupon bonds the yield on their face value. For a bill that matures within the year this assumes you roll it over at the same yield; Scheduled Income shows what the bonds you hold actually pay.">Annual Coupon Income (EUR)</Tooltip></p><p className="text-xl font-bold text-green-700">{fmtEur(totalCoupon)}</p></div>
+        <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="What the bonds you hold now pay in the next 12 months: their coupons due in that time, and for T-bills and zero-coupon bonds that mature in it the discount they pay (face value less what they cost). No rollover is assumed, so it is less than Annual Coupon Income when bills mature within the year.">Scheduled Income, next 12 months (EUR)</Tooltip></p><p className="text-xl font-bold text-green-700">{fmtEur(scheduled12m)}</p></div>
         <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Number of bond positions maturing within the next 12 months — these will return face value and stop paying coupons.">Maturing in 12 months</Tooltip></p><p className="text-xl font-bold text-amber-600">{maturingIn12m}</p></div>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
