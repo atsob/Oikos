@@ -76,7 +76,7 @@ export function Button({ variant = 'primary', size = 'md', className, children, 
   )
 }
 
-// ── Sync balances dropdown ──────────────────────────────────────────────────────
+// ── Recalculate Balances dropdown (works balances out from Oikos's own transactions; nothing is fetched) ──────────────────────────────────────────────────────
 // Data-fetching stays with the caller (via onSync) so this component has no dependency
 // on the API layer — each page passes only the sync targets relevant to its own accounts.
 export interface SyncOption { label: string; target: string; emphasize?: boolean }
@@ -105,8 +105,8 @@ export function SyncBalancesButton({ options, onSync }: {
     setSyncing(target); setMsg(null)
     try {
       await onSync(target)
-      setMsg(`${label.replace(/^\S+\s/, '')} synced`)
-    } catch { setMsg('Sync failed') }
+      setMsg(`${label.replace(/^\S+\s/, '')} recalculated`)
+    } catch { setMsg('Recalculation failed') }
     finally { setSyncing(null) }
   }
 
@@ -116,7 +116,7 @@ export function SyncBalancesButton({ options, onSync }: {
       <div className="relative" ref={wrapRef}>
         <Button variant="secondary" size="sm" disabled={!!syncing} onClick={() => setOpen(o => !o)}>
           <RefreshCcw size={13} className={syncing ? 'animate-spin' : ''} />
-          {syncing ? 'Syncing…' : 'Sync Balances'}
+          {syncing ? 'Recalculating…' : 'Recalculate Balances'}
           <ChevronDown size={12} />
         </Button>
         {open && (

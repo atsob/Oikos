@@ -12,7 +12,7 @@ import { resetPreferences } from '@/lib/preferences'
 import AccountModal from '@/components/AccountModal'
 import {
   LayoutDashboard, BookOpen, Bell, CalendarCheck, RefreshCw, BarChart2,
-  Database, TrendingUp, Upload, Wrench, BrainCircuit, PieChart, Newspaper,
+  Database, TrendingUp, Download, Wrench, BrainCircuit, PieChart, Newspaper,
   Sun, Moon, Monitor, PanelLeftClose, PanelLeftOpen, HelpCircle, History, Menu, X, LogOut, UserCircle,
 } from 'lucide-react'
 
@@ -42,7 +42,7 @@ const nav = [
   ],
   [
     { to: '/static-data', label: 'Static Data', icon: Database },
-    { to: '/importers', label: 'Importers', icon: Upload },
+    { to: '/importers', label: 'Importers', icon: Download },
     { to: '/tools', label: 'Tools', icon: Wrench },
   ],
   [

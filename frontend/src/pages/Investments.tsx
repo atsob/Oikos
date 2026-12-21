@@ -17,7 +17,7 @@ import { PageHeader, Input, Button, Spinner, Card, ColHeader, useSortTablePersis
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { fmtEur, fmtCur, fmtDate, fmtNum, fmtQty, todayLocal, toLocalISODate, transferLabel, transferTooltip } from '@/lib/utils'
 import { TransferCell } from '@/components/TransferCell'
-import { Plus, Save, RefreshCw, ArrowLeftRight, ArrowLeft, Search, X, Upload } from 'lucide-react'
+import { Plus, Save, RefreshCw, ArrowLeftRight, ArrowLeft, Search, X, Download } from 'lucide-react'
 import { InvTransferModal } from '@/components/InvTransferModal'
 import { InvTransactionModal, emptyInvForm, ACTIONS, createInvestment, updateInvestment, deleteInvestment } from '@/components/InvTransactionModal'
 import type { InvFormData } from '@/components/InvTransactionModal'
@@ -763,9 +763,9 @@ export default function Investments() {
             </Button>
             </>}
             {isAdmin && <Button size="sm" variant="secondary" className="hidden sm:inline-flex" disabled={!accountId}
-              title={accountId ? 'Open the importer for this account' : 'Select an account first'}
+              title={accountId ? 'Bring in this account\'s trades and cash from the broker, or from a statement file' : 'Select an account first'}
               onClick={() => navigate(`/importers?account=${accountId}&kind=investment`)}>
-              <Upload size={14} /> Import
+              <Download size={14} /> Broker Sync
             </Button>}
             {isAdmin && <div className="hidden sm:block">
               <SyncBalancesButton
@@ -780,10 +780,10 @@ export default function Investments() {
             {isAdmin && <div className="sm:hidden">
               <MoreMenu items={[
                 { label: 'Transfer between accounts…', onClick: () => setTransferOpen(true) },
-                { label: 'Import…', onClick: () => navigate(`/importers?account=${accountId}&kind=investment`), disabled: !accountId },
-                { label: 'Sync investments', onClick: () => { void syncInv('investment') } },
-                { label: 'Sync pension', onClick: () => { void syncInv('pension') } },
-                { label: 'Sync holdings', onClick: () => { void syncInv('holdings') } },
+                { label: 'Broker Sync…', onClick: () => navigate(`/importers?account=${accountId}&kind=investment`), disabled: !accountId },
+                { label: 'Recalculate investments', onClick: () => { void syncInv('investment') } },
+                { label: 'Recalculate pension', onClick: () => { void syncInv('pension') } },
+                { label: 'Recalculate holdings', onClick: () => { void syncInv('holdings') } },
               ]} />
             </div>}
             {!isAdmin && !readOnly && <div className="sm:hidden">

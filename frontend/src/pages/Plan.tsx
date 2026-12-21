@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Pencil, Plus, SkipForward, Trash2, Undo2, Upload, X } from 'lucide-react'
+import { Bell, Pencil, Plus, SkipForward, Trash2, Undo2, Download, X } from 'lucide-react'
 import { PageHeader, Button, Input, Select, Spinner } from '@/components/ui'
 import {
   deletePlan, renamePlan, deletePlanItem, getPlanItems, importPlan, remindPlanNow, savePlanItem, setPlanStatus, type PlanItem,
@@ -187,7 +187,7 @@ export default function Plan() {
     <div>
       <PageHeader title="Plan" subtitle="Dated steps, reminded on Telegram every morning"
         actions={<>
-          {!readOnly && <Button size="sm" variant="secondary" onClick={() => setImporting(true)}><Upload size={13} /> Import</Button>}
+          {!readOnly && <Button size="sm" variant="secondary" onClick={() => setImporting(true)}><Download size={13} /> Import</Button>}
           {isAdmin && (
             <Button size="sm" variant="secondary" disabled={remind.isPending} onClick={() => { setMsg(null); remind.mutate() }}
               title="Send today's reminder to Telegram now (steps due today or overdue, and tomorrow's)"><Bell size={13} /> Remind me now</Button>

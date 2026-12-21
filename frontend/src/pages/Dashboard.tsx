@@ -1312,7 +1312,7 @@ export default function Dashboard() {
                 { label: '📈 Investments', target: 'investment' },
                 { label: '🏛️ Pension', target: 'pension' },
                 { label: '📊 Holdings', target: 'holdings' },
-                { label: '🚀 Run Full Sync', target: 'all', emphasize: true },
+                { label: '🚀 Recalculate All', target: 'all', emphasize: true },
               ]}
               onSync={handleSync}
             />

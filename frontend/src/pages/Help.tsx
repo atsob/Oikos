@@ -361,11 +361,13 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           is a contested, non-consensus theory with no rigorous way to predict phase changes, so treat it as a
           talking point, not a signal.
         </Note>
-        <H3>Sync Balances</H3>
+        <H3>Recalculate Balances</H3>
         <P>
-          The button in the top-right refreshes account balances from their linked data sources — run a full
-          sync or just one category (Bank &amp; Cash, Investments, Pension, Holdings). The same button also
-          appears, scoped to just the relevant categories, on the Cash Register and Investments pages.
+          The button in the top-right works account balances out again from Oikos's own records — the transactions
+          for Bank &amp; Cash, the Investments history for Investments and Pension, the holdings from their trades.
+          Nothing is fetched from a bank or broker: use it when a balance looks out of step after editing. Pick one
+          category or <b>Recalculate All</b>. The same button also appears, scoped to just the relevant categories, on
+          the Cash Register and Investments pages (and in Tools → Recalculate Account Balances).
         </P>
       </>
     ),
@@ -391,11 +393,12 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           </li>
         </Ul>
         <P>
-          <b>Sync Balances</b> (top-right) refreshes Bank &amp; Cash balances only — the account types this
-          page manages.
+          <b>Recalculate Balances</b> (top-right) works Bank &amp; Cash balances out again from their transactions —
+          the account types this page manages. It does not contact the bank; <b>Bank Sync</b> does that.
         </P>
         <P>
-          <b>Import</b> (top-right, admin only; under ⋯ on a phone) opens the importer for the selected account: the one
+          <b>Bank Sync</b> (top-right, admin only; under ⋯ on a phone) brings in the account's transactions from the bank
+          (Enable Banking) or from a statement file, and matches them in Import &amp; Reconcile. It opens the importer for the selected account: the one
           whose saved settings use it (Revolut Personal or Savings, or a broker for a broker's cash account), otherwise
           Importers → Bank → Import &amp; Reconcile with the account already chosen. <b>Back to Cash Register</b> at the top of Importers returns to the register.
         </P>
@@ -504,7 +507,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <li><b>Cash</b> — the cash-side movements linked to investment accounts (deposits, withdrawals, fees).</li>
         </Ul>
         <P>
-          <b>Import</b> (top-right, admin only; under ⋯ on a phone) opens the importer that uses the selected account —
+          <b>Broker Sync</b> (top-right, admin only; under ⋯ on a phone) brings in the account's trades and cash from the
+          broker, or from a statement file. It opens the importer that uses the selected account —
           Interactive Brokers, Revolut Trading, Saxo (from its account mapping), Coinbase, Crypto.com, Capital.com, FXPro or
           Revolut Savings — or the Brokerage section when none uses it yet. <b>Back to Investments</b> at the top of Importers returns to it.
         </P>
@@ -519,8 +523,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>Booked amount.</b> When the broker states the cash it actually booked for a trade, Oikos uses that amount as the trade's cash entry instead of deriving it: the Saxo import does this for every trade (its "Booked amount"), so commissions, currency conversion and the profit or loss of a CFD close come out as the broker has them and the cash matches the broker's own figure to the cent. Editing a trade by hand (quantity, price, amounts, date or action) drops its booked amount, and its cash entry follows the trade again.
         </Note>
         <P>
-          <b>Sync Balances</b> (top-right) refreshes Investments, Pension, and Holdings — the account types this
-          page manages (not Bank &amp; Cash).
+          <b>Recalculate Balances</b> (top-right) works Investments, Pension, and Holdings out again from their own
+          history — the account types this page manages (not Bank &amp; Cash). Nothing is fetched from the broker.
         </P>
         <Note>
           In Transactions, select multiple rows with the checkbox column to batch-apply <b>Move to Account…</b>{' '}
@@ -2685,7 +2689,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           destination side won't show "Transfer to/from" the way a real transfer does — it just reads as a plain
           deposit. That's the deliberate trade-off for keeping the investment account's balance correct. If a
           Pension/Brokerage/Other Investment/Margin account's balance ever looks wrong after any editing, Investments →{' '}
-          <b>Sync Balances</b> recomputes it straight from its own Investments history.
+          <b>Recalculate Balances</b> recomputes it straight from its own Investments history.
         </Note>
       </>
     ),

@@ -10,6 +10,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **A GitHub Release for each version**, with that day's notes, on the repository's Releases page.
 
 ### Improved
+- **Clearer names: Recalculate Balances and Bank Sync.** "Sync Balances" is now **Recalculate Balances**: it works balances out again from Oikos's own records and fetches nothing. On the Cash Register, "Import" is now **Bank Sync**: it brings in the account's transactions from the bank or a statement file and reconciles them. On Investments it is **Broker Sync**, for trades and cash from the broker or a statement file. Import buttons and the Importers menu item now show a downward arrow (data coming in). Help follows.
 - **One "narrow range" alert instead of near support and near resistance at once.** When a security's support and resistance are closer together than the "near" distance (common for a bond ETF), the Dashboard showed both alerts for it. It now shows one, naming both levels and how far apart they are: a close beyond either is the signal, and that comes as its own break alert.
 - **A "testing" alert names the next level ahead.** When a price has just risen through a resistance and the next resistance is close above (or fallen through a support with the next support close below), the Dashboard showed "Testing resistance" and "Near resistance" side by side. The testing alert now says where the next level is, and there is no separate alert for it.
 
