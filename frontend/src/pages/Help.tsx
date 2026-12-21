@@ -1173,7 +1173,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         </P>
         <Note>
           <b>Bond Schedule</b> charts the <b>income by quarter</b> — interest received from the bonds you hold, from bonds you have sold or
-          that have matured, and the coupons still to come, worked out from each bond's coupon rate, frequency and maturity — and the{' '}
+          that have matured, and the coupons still to come, worked out from each bond's coupon rate, frequency and maturity. A T-bill or
+          zero-coupon bond (Coupon Frequency "At Maturity") pays its income as the discount — what it is repaid less what it cost — so that
+          is counted in the quarter it matures, and its Next Coupon is that amount — and the{' '}
           <b>face value outstanding</b>, stepping down as each bond is repaid. Click a bond in the table to see its transactions with the
           coupons and redemption still expected.
         </Note>

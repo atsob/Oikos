@@ -7252,7 +7252,8 @@ def get_bond_schedule(account_ids: Optional[str] = Query(None)):
     bond_holdings AS (
         SELECT h.Securities_Id AS securities_id, s.Securities_Name, h.Quantity,
                s.Maturity_Date, s.Coupon_Rate, s.Face_Value, s.Coupon_Frequency,
-               s.Currencies_Id, c.Currencies_ShortName AS currency
+               s.Currencies_Id, c.Currencies_ShortName AS currency,
+               COALESCE(h.Fifo_Avg_Price, h.Simple_Avg_Price) AS unit_cost
         FROM Holdings h
         JOIN Securities s ON h.Securities_Id = s.Securities_Id
         JOIN Currencies c ON s.Currencies_Id = c.Currencies_Id
@@ -7267,13 +7268,17 @@ def get_bond_schedule(account_ids: Optional[str] = Query(None)):
         ROUND((bh.Quantity * COALESCE(bh.Face_Value,0) * COALESCE(fx.FX_Rate,1))::numeric, 2) AS total_face_eur,
         bh.Coupon_Rate,
         bh.Coupon_Frequency,
-        ROUND((bh.Quantity * COALESCE(bh.Face_Value,0) * COALESCE(bh.Coupon_Rate,0) / 100 *
-            CASE bh.Coupon_Frequency
-                WHEN 'At Maturity' THEN 0 WHEN 'Semi-Annual' THEN 0.5
-                WHEN 'Quarterly'   THEN 0.25 WHEN 'Monthly'  THEN 1.0/12
-                ELSE 1.0 END * COALESCE(fx.FX_Rate,1))::numeric, 2) AS next_coupon_eur,
-        ROUND((bh.Quantity * COALESCE(bh.Face_Value,0) * COALESCE(bh.Coupon_Rate,0) / 100 *
-            CASE bh.Coupon_Frequency WHEN 'At Maturity' THEN 0 ELSE 1.0 END
+        -- A zero-coupon bond or T-bill ('At Maturity') pays its income as the discount: face value at
+        -- maturity less what it cost. That is its next payment; its annual income is the yield on face.
+        ROUND((CASE WHEN bh.Coupon_Frequency = 'At Maturity' THEN
+                   CASE WHEN bh.unit_cost IS NOT NULL AND bh.unit_cost < bh.Face_Value AND bh.Maturity_Date > CURRENT_DATE
+                        THEN bh.Quantity * (bh.Face_Value - bh.unit_cost)
+                        ELSE 0 END
+               ELSE bh.Quantity * COALESCE(bh.Face_Value,0) * COALESCE(bh.Coupon_Rate,0) / 100 *
+                   CASE bh.Coupon_Frequency WHEN 'Semi-Annual' THEN 0.5
+                       WHEN 'Quarterly' THEN 0.25 WHEN 'Monthly' THEN 1.0/12 ELSE 1.0 END
+               END * COALESCE(fx.FX_Rate,1))::numeric, 2) AS next_coupon_eur,
+        ROUND((bh.Quantity * COALESCE(bh.Face_Value,0) * COALESCE(bh.Coupon_Rate,0) / 100
             * COALESCE(fx.FX_Rate,1))::numeric, 2) AS annual_coupon_eur,
         bh.Maturity_Date::text AS maturity_date,
         (bh.Maturity_Date - CURRENT_DATE) AS days_to_maturity,
@@ -7301,7 +7306,7 @@ def get_bond_income(account_ids: Optional[str] = Query(None)):
         cur = conn.cursor()
         cur.execute(f"""
             SELECT i.Securities_Id, s.Securities_Name, i.Date, i.Action::text, i.Quantity::float,
-                   i.Total_Amount_AccCur::float, a.Accounts_Name,
+                   i.Total_Amount_AccCur::float, a.Accounts_Name, s.Coupon_Frequency, i.Accounts_Id,
                    COALESCE((SELECT FX_Rate FROM Historical_FX f WHERE f.Currencies_Id_1 = a.Currencies_Id AND f.Date <= i.Date
                              ORDER BY f.Date DESC LIMIT 1), 1)::float AS fx,
                    i.Description
@@ -7315,7 +7320,8 @@ def get_bond_income(account_ids: Optional[str] = Query(None)):
         cur.execute(f"""
             WITH fx AS (SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate FROM Historical_FX ORDER BY Currencies_Id_1, Date DESC)
             SELECT s.Securities_Id, s.Securities_Name, SUM(h.Quantity)::float, s.Face_Value::float, s.Coupon_Rate::float,
-                   s.Coupon_Frequency, s.Maturity_Date, COALESCE(fx.FX_Rate, 1)::float, c.Currencies_ShortName
+                   s.Coupon_Frequency, s.Maturity_Date, COALESCE(fx.FX_Rate, 1)::float, c.Currencies_ShortName,
+                   SUM(h.Quantity * COALESCE(h.Fifo_Avg_Price, h.Simple_Avg_Price))::float
             FROM Holdings h
             JOIN Securities s ON s.Securities_Id = h.Securities_Id
             JOIN Currencies c ON c.Currencies_Id = s.Currencies_Id
@@ -7329,17 +7335,31 @@ def get_bond_income(account_ids: Optional[str] = Query(None)):
     held_ids = {h[0] for h in held}
     received: dict = {}
     transactions: dict = {}
-    for sid, name, d, action, qty, amt, acc, fx, desc in tx:
+    lots: dict = {}   # (account, security) -> [quantity, cost] of an 'At Maturity' bond still held
+    for sid, name, d, action, qty, amt, acc, freq, acc_id, fx, desc in tx:
         transactions.setdefault(sid, []).append({"date": str(d), "action": action, "quantity": qty, "amount": amt,
                                                  "account": acc, "description": desc})
+        income = 0.0
         if action in ("IntInc", "Dividend") and amt:
+            income = amt
+        elif freq == "At Maturity" and qty:
+            # A T-bill or zero-coupon bond pays its income as the discount: redeemed (or sold) for more than it cost.
+            lot = lots.setdefault((acc_id, sid), [0.0, 0.0])
+            if action in ("Buy", "ShrIn"):
+                lot[0] += abs(qty); lot[1] += abs(amt or 0)
+            elif action in ("Sell", "ShrOut") and lot[0] > 0:
+                q_ = min(abs(qty), lot[0]); cost = lot[1] * q_ / lot[0]
+                if action == "Sell":
+                    income = abs(amt or 0) * q_ / abs(qty) - cost
+                lot[0] -= q_; lot[1] -= cost
+        if income:
             q = f"{d.year}-Q{(d.month - 1) // 3 + 1}"
             e = received.setdefault(q, {"quarter": q, "held_eur": 0.0, "prior_eur": 0.0})
-            e["held_eur" if sid in held_ids else "prior_eur"] += amt * fx
+            e["held_eur" if sid in held_ids else "prior_eur"] += income * fx
 
     today = _dt.date.today()
     projected, outstanding = [], []
-    for sid, name, qty, face, rate, freq, maturity, fx, ccy in held:
+    for sid, name, qty, face, rate, freq, maturity, fx, ccy, cost in held:
         face_total = (qty or 0) * (face or 0)
         if maturity is None:
             continue
@@ -7354,10 +7374,12 @@ def get_bond_income(account_ids: Optional[str] = Query(None)):
                 projected.append({"date": str(d), "securities_id": sid, "security": name, "kind": "coupon",
                                   "amount_eur": round(coupon * fx, 2), "amount": round(coupon, 2), "currency": ccy})
                 k += 1
-        elif freq == "At Maturity" and rate:
-            years = max(0.0, (maturity - today).days / 365.25)
-            projected.append({"date": str(maturity), "securities_id": sid, "security": name, "kind": "coupon",
-                              "amount_eur": round(face_total * rate / 100 * years * fx, 2), "amount": round(face_total * rate / 100 * years, 2), "currency": ccy})
+        elif freq == "At Maturity" and maturity > today:
+            # Income at maturity: the discount (face value less what the position cost), else the yield for the time left.
+            disc = face_total - cost if cost and cost < face_total else (face_total * rate / 100 * max(0.0, (maturity - today).days / 365.25) if rate else 0.0)
+            if disc > 0:
+                projected.append({"date": str(maturity), "securities_id": sid, "security": name, "kind": "coupon",
+                                  "amount_eur": round(disc * fx, 2), "amount": round(disc, 2), "currency": ccy})
         if maturity > today:
             projected.append({"date": str(maturity), "securities_id": sid, "security": name, "kind": "redemption",
                               "amount_eur": round(face_total * fx, 2), "amount": round(face_total, 2), "currency": ccy})
