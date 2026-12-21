@@ -3,9 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { PageHeader, Button, Spinner } from '@/components/ui'
 import { usePersist, useSettings } from '@/lib/hooks'
 import { useRole } from '@/lib/auth'
-import {
-  ALERT_GROUPS, AlertItem, groupAlerts, levelDot, useTriggeredAlerts, worstLevel,
-} from '@/components/alerts'
+import { AlertItem } from '@/components/alerts'
+import { ALERT_GROUPS, groupAlerts, levelDot, useTriggeredAlerts, worstLevel } from '@/lib/alerts'
 
 // Every triggered alert, a tab per group — whatever the Dashboard is set to show (Tools → App Settings → Dashboard Alerts).
 // Dismissing here is the same as on the Dashboard.

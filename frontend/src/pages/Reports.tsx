@@ -8,7 +8,6 @@ import RetirementPlanner from '@/components/RetirementPlanner'
 import PrivateFunds from '@/components/PrivateFunds'
 import YearInReview from '@/components/YearInReview'
 import CreditCards from '@/components/CreditCards'
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 import {
   getPortfolioSummary,
   getHoldingsSnapshot,
@@ -34,15 +33,17 @@ import {
   createTransfer, createTransaction,
   api,
 } from '@/lib/api'
-import { Card, CardBody, Input, Select, Spinner, Button, Tooltip, ColHeader, MobileSort, ColumnsMenu, CopyToExcelButton, useSortTable, useSortTablePersisted, ACCOUNT_TYPE_ORDER, AG_GRID_COLUMN_TYPES, AccountLink, DateInput } from '@/components/ui'
+import { Card, CardBody, Input, Select, Spinner, Button, Tooltip, ColHeader, MobileSort, ColumnsMenu, CopyToExcelButton, AccountLink, DateInput } from '@/components/ui'
+import { useSortTable, useSortTablePersisted, ACCOUNT_TYPE_ORDER, AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
-import { fmtEur, fmtPct, fmtNum, fmtDate, fmtDateOrMonth, plotLayout, todayLocal, toLocalISODate } from '@/lib/utils'
+import { fmtEur, fmtPct, fmtNum, fmtDate, fmtDateOrMonth, plotLayout, todayLocal, toLocalISODate, daysAgoLocal } from '@/lib/utils'
 import { getCurrencySymbol } from '@/lib/settings'
 import { GridExportRegistry, exportReport, type GridEntry } from '@/lib/exportTable'
 import { LINKABLE_ACCOUNT_TYPES } from '@/lib/accountTypes'
-import { useTheme } from '@/lib/theme'
+import { useTheme } from '@/lib/themeContext'
 import { Trash2, Plus, Pencil, RefreshCw, ChevronRight, ChevronDown, Printer, X } from 'lucide-react'
-import { TxModal, useNoOpRecurring, addPeriod, PERIODICITIES } from '@/components/TxModal'
+import { TxModal } from '@/components/TxModal'
+import { useNoOpRecurring, addPeriod, PERIODICITIES } from '@/lib/txModal'
 import type { TxForm, SplitRow } from '@/components/TxModal'
 import AppGrid from '@/components/AppGrid'
 import StressTestTab from '@/pages/StressTest'
@@ -50,6 +51,9 @@ import DayExtremesTab from '@/pages/DayExtremes'
 import type { ColDef } from 'ag-grid-community'
 import { CurrencyLink, CurrencyCell } from '@/components/CurrencyLink'
 import { useRole } from '@/lib/auth'
+import { useOnChange } from '@/lib/useOnChange'
+
+const NO_ROWS: never[] = []   // one empty list for every render: a `= []` default is a new array each time
 
 type Row = Record<string, unknown>
 
@@ -1213,7 +1217,7 @@ function XrayStyleBoxTab({ accountIds, compareDate }: { accountIds?: number[]; c
     return Math.abs(d) < 0.05 ? null : d
   }
 
-  const Grid = ({ title, grid, rowHead, colHead }: { title: string; grid: typeof EQUITY_GRID; rowHead: string; colHead: string }) => {
+  const renderGrid = ({ title, grid, rowHead, colHead }: { title: string; grid: typeof EQUITY_GRID; rowHead: string; colHead: string }) => {
     const labels = grid.rows.flatMap(r => grid.cols.map(c => grid.cell(r.name, c)))
     const max = Math.max(1, ...labels.map(l => cur[l] ?? 0))
     const sum = labels.reduce((s, l) => s + (cur[l] ?? 0), 0)
@@ -1280,8 +1284,8 @@ function XrayStyleBoxTab({ accountIds, compareDate }: { accountIds?: number[]; c
       {view === 'grid' ? (
         <>
           <div className="flex flex-wrap gap-6">
-            <Grid title="Equity funds" grid={EQUITY_GRID} rowHead="Size" colHead="Style" />
-            <Grid title="Bond funds" grid={BOND_GRID} rowHead="Credit" colHead="Duration" />
+            {renderGrid({ title: "Equity funds", grid: EQUITY_GRID, rowHead: "Size", colHead: "Style" })}
+            {renderGrid({ title: "Bond funds", grid: BOND_GRID, rowHead: "Credit", colHead: "Duration" })}
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Without a grid</p>
@@ -1411,7 +1415,7 @@ function XrayAssetAllocationTab({ accountIds, compareDate }: { accountIds?: numb
   const qc = useQueryClient()
   const liveRefetchMs = useLiveRefetchInterval()
   const { data, isLoading } = useQuery({ queryKey: ['xray', 'asset-allocation', accountIds, compareDate], queryFn: () => getXrayAssetAllocation(accountIds, compareDate), refetchInterval: liveRefetchMs })
-  const { data: targets = [], isLoading: targetsLoading } = useQuery({ queryKey: ['xray-allocation-targets'], queryFn: getXrayAssetAllocationTargets })
+  const { data: targets = NO_ROWS, isLoading: targetsLoading } = useQuery({ queryKey: ['xray-allocation-targets'], queryFn: getXrayAssetAllocationTargets })
   const resp = data as { summary: Row[]; detail: Row[]; compare?: { summary: Row[] }; compare_date?: string } | undefined
   const rows = resp?.summary ?? []
   const detail = resp?.detail ?? []
@@ -1428,13 +1432,11 @@ function XrayAssetAllocationTab({ accountIds, compareDate }: { accountIds?: numb
   // Local editable target state, pre-filled from current holdings' classes and any
   // previously saved targets — same pattern as the older Allocation tab's editor.
   const [localTargets, setLocalTargets] = useState<Record<string, number>>({})
-  useEffect(() => {
-    if ((targets as Row[]).length > 0) {
-      const m: Record<string, number> = {}
-      ;(targets as Row[]).forEach(r => { m[String(r.asset_class)] = Number(r.target_pct) })
-      setLocalTargets(m)
-    }
-  }, [targets])
+  if (useOnChange(targets) && (targets as Row[]).length > 0) {
+    const m: Record<string, number> = {}
+    ;(targets as Row[]).forEach(r => { m[String(r.asset_class)] = Number(r.target_pct) })
+    setLocalTargets(m)
+  }
 
   const saveMutation = useMutation({
     mutationFn: saveXrayAssetAllocationTargets,
@@ -1805,7 +1807,7 @@ function XrayStockOverlapTab({ accountIds, compareDate }: { accountIds?: number[
   const qc = useQueryClient()
   const liveRefetchMs = useLiveRefetchInterval()
   const { data, isLoading } = useQuery({ queryKey: ['xray', 'stock-overlap', accountIds, compareDate], queryFn: () => getXrayStockOverlap(accountIds, compareDate), refetchInterval: liveRefetchMs })
-  const scroll = useScrollRestore<HTMLDivElement>('xray-stock-overlap', !isLoading)
+  const { ref: scrollRef, onScroll: scrollSave } = useScrollRestore<HTMLDivElement>('xray-stock-overlap', !isLoading)
   const resp = data as { rows: Row[]; compare_rows?: Row[]; compare_date?: string } | undefined
   const rows = resp?.rows ?? []
   const totalPortfolio = rows.length > 0 ? Number(rows[0].total_portfolio_eur ?? 0) : 0
@@ -1861,7 +1863,7 @@ function XrayStockOverlapTab({ accountIds, compareDate }: { accountIds?: number[
   return (
     <div className="space-y-4">
       <WithCopy>
-      <div ref={scroll.ref} onScroll={scroll.onScroll} className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-300px)] text-xs">
+      <div ref={scrollRef} onScroll={scrollSave} className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-300px)] text-xs">
         <table className="w-full border-collapse">
           <thead className="sticky top-0 z-10 bg-slate-50">
             <tr className="bg-slate-50 text-xs text-slate-500">
@@ -1977,7 +1979,7 @@ function XrayExpenseRatioNotes() {
 function XrayExpenseRatioTab({ accountIds, compareDate }: { accountIds?: number[]; compareDate?: string }) {
   const liveRefetchMs = useLiveRefetchInterval()
   const { data, isLoading } = useQuery({ queryKey: ['xray', 'expense-ratio', accountIds, compareDate], queryFn: () => getXrayExpenseRatio(accountIds, compareDate), refetchInterval: liveRefetchMs })
-  const scroll = useScrollRestore<HTMLDivElement>('xray-expense-ratio', !isLoading)
+  const { ref: scrollRef, onScroll: scrollSave } = useScrollRestore<HTMLDivElement>('xray-expense-ratio', !isLoading)
   const resp = data as { summary: Row | null; funds: Row[]; compare?: { summary: Row | null; funds: Row[] }; compare_date?: string } | undefined
   const summary = resp?.summary
   const funds = resp?.funds ?? []
@@ -2020,7 +2022,7 @@ function XrayExpenseRatioTab({ accountIds, compareDate }: { accountIds?: number[
         <XrayExpenseRatioNotes />
       </div>
       <WithCopy>
-      <div ref={scroll.ref} onScroll={scroll.onScroll} className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-500px)] text-xs">
+      <div ref={scrollRef} onScroll={scrollSave} className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-500px)] text-xs">
         <table className="w-full border-collapse">
           <thead className="sticky top-0 z-10 bg-slate-50">
             <tr className="bg-slate-50 text-xs text-slate-500">
@@ -2689,7 +2691,7 @@ function EditablePriceCell({ securitiesId, price, currency, onSaved }: {
 }) {
   const [value, setValue] = useState(price != null ? String(price) : '')
   const [saving, setSaving] = useState(false)
-  useEffect(() => { setValue(price != null ? String(price) : '') }, [price])
+  if (useOnChange(price)) setValue(price != null ? String(price) : '')
 
   const save = async () => {
     const num = Number(value)
@@ -2767,7 +2769,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
     setShowBenchmark(false)
     setSearchParams(prev => {
       const next = new URLSearchParams(prev)
-      acc ? next.set('pnl_account', acc) : next.delete('pnl_account')
+      if (acc) next.set('pnl_account', acc); else next.delete('pnl_account')
       return next
     }, { replace: false })
   }
@@ -3145,7 +3147,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
                 {sortedSecs.map(sec => {
                   const multi = sec.children.length > 1
                   const open = multi && !collapsedSecs.has(sec.key)
-                  const toggle = () => setCollapsedSecs(prev => { const n = new Set(prev); n.has(sec.key) ? n.delete(sec.key) : n.add(sec.key); return n })
+                  const toggle = () => setCollapsedSecs(prev => { const n = new Set(prev); if (n.has(sec.key)) n.delete(sec.key); else n.add(sec.key); return n })
                   const cells = (r: Row, sub: boolean) => {
                     const pnlPct = r.pnl_pct != null ? Number(r.pnl_pct) : null
                     const unreal = Number(r.unrealized_pnl_eur ?? 0)
@@ -3599,7 +3601,7 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
 
   // ── Actual state ─────────────────────────────────────────────────────────────
   const [period, setPeriod] = usePersist('div_period', 'YTD')
-  const [customFrom, setCustomFrom] = usePersist('div_from', toLocalISODate(new Date(Date.now() - 365 * 86400000)))
+  const [customFrom, setCustomFrom] = usePersist('div_from', daysAgoLocal(365))
   const [customTo, setCustomTo] = usePersist('div_to', todayLocal())
   const [detailOpen, setDetailOpen] = useState(false)
 
@@ -3705,7 +3707,7 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
   const [expandedSec, setExpandedSec] = useState<Set<number>>(new Set())
   const toggleSecExpand = (id: number) => setExpandedSec(prev => {
     const s = new Set(prev)
-    s.has(id) ? s.delete(id) : s.add(id)
+    if (s.has(id)) s.delete(id); else s.add(id)
     return s
   })
   const detailBySecId = useMemo(() => {
@@ -4491,7 +4493,7 @@ function SavingsAccountsTab() {
 
   // ── Actual state ─────────────────────────────────────────────────────────────
   const [period, setPeriod] = usePersist('sav_period', 'All Time')
-  const [customFrom, setCustomFrom] = usePersist('sav_from', toLocalISODate(new Date(Date.now() - 365 * 86400000)))
+  const [customFrom, setCustomFrom] = usePersist('sav_from', daysAgoLocal(365))
   const [customTo, setCustomTo] = usePersist('sav_to', todayLocal())
 
   const { data, isLoading } = useQuery({
@@ -5858,7 +5860,7 @@ function VolatilityTab() {
 
   if (isLoading) return <div className="flex justify-center py-12"><Spinner /></div>
 
-  const VolTable = ({ items, label, style }: { items: typeof highVol; label: string; style: string }) => (
+  const renderVolTable = ({ items, label, style }: { items: typeof highVol; label: string; style: string }) => (
     <div className="min-w-0">
       <div className={`rounded-lg px-4 py-2 mb-2 text-sm font-medium ${style}`}>{label}</div>
       <WithCopy scrollKey="investment-signals">
@@ -5903,8 +5905,8 @@ function VolatilityTab() {
       {filtered.length === 0
         ? <p className="text-slate-400 text-sm py-8 text-center">No volatility data available.</p>
         : <div className="grid grid-cols-2 gap-6">
-            <VolTable items={highVol} label="⚡ High Volatility" style="bg-amber-50 border border-amber-200 text-amber-800" />
-            <VolTable items={lowVol}  label="🛡️ Low Volatility"  style="bg-blue-50 border border-blue-100 text-blue-800" />
+            {renderVolTable({ items: highVol, label: "⚡ High Volatility", style: "bg-amber-50 border border-amber-200 text-amber-800" })}
+            {renderVolTable({ items: lowVol, label: "🛡️ Low Volatility", style: "bg-blue-50 border border-blue-100 text-blue-800" })}
           </div>
       }
     </div>
@@ -6882,7 +6884,8 @@ function categoryMatches(fullPath: string, selected: string): boolean {
   return fullPath === selected || fullPath.startsWith(selected + ' : ')
 }
 
-function IncomeExpenseSection({ startDate: _outerStart, endDate: _outerEnd }: { startDate: string; endDate: string }) {
+// Keeps its own periods (YTD, last year, …): the page's date range doesn't apply here.
+function IncomeExpenseSection() {
   const { isDark } = useTheme()
   const qc = useQueryClient()
   const today = todayLocal()
@@ -9086,7 +9089,7 @@ function CgTable({ rows, method, forceExpandAll }: { rows: Row[]; method: string
     g.gl       += Number(r.gain_loss_eur ?? 0)
   }
 
-  const toggle = (key: string) => setExpanded(prev => { const s = new Set(prev); s.has(key) ? s.delete(key) : s.add(key); return s })
+  const toggle = (key: string) => setExpanded(prev => { const s = new Set(prev); if (s.has(key)) s.delete(key); else s.add(key); return s })
 
   return (
     <WithCopy scrollKey="capital-gains-table">
@@ -9605,7 +9608,7 @@ function IncomeDetailRows({ rows, showSecLink, showIncomeTax = false }: { rows: 
 
 function IncomeTable({ rows, showSecLink = true, showIncomeTax = false, forceExpandAll = false }: { rows: Row[]; showSecLink?: boolean; showIncomeTax?: boolean; forceExpandAll?: boolean }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const toggle = (key: string) => setExpanded(prev => { const s = new Set(prev); s.has(key) ? s.delete(key) : s.add(key); return s })
+  const toggle = (key: string) => setExpanded(prev => { const s = new Set(prev); if (s.has(key)) s.delete(key); else s.add(key); return s })
 
   type Group = { key: string; label: string; account: string; total: number; taxTotal: number | null; libTotal: number | null; intTaxTotal: number | null; rows: Row[] }
   const groups = useMemo<Group[]>(() => {
@@ -10052,7 +10055,7 @@ function CryptoTaxReport({ year, method, forceExpandAll = false, accountIds }: {
                       const isOpen = forceExpandAll || open.has(i)
                       return (
                         <React.Fragment key={i}>
-                          <tr className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(prev => { const n = new Set(prev); n.has(i) ? n.delete(i) : n.add(i); return n })}>
+                          <tr className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(prev => { const n = new Set(prev); if (n.has(i)) n.delete(i); else n.add(i); return n })}>
                             <td className="px-3 py-1.5 whitespace-nowrap"><span className="text-slate-400 mr-1">{isOpen ? '▾' : '▸'}</span>{d.date}</td><td className="px-3 py-1.5">{d.security}</td><td className="px-3 py-1.5 text-slate-500">{d.account ?? '—'}</td><td className="px-3 py-1.5 text-slate-500">{d.kind}</td>
                             <td className={`${th} tabular-nums`}>{fmtNum(d.quantity, 6)}</td><td className={`${th} tabular-nums`}>{fmtEur(d.proceeds_eur)}</td><td className={`${th} tabular-nums`}>{fmtEur(d.cost_eur)}</td>
                             <td className={`${th} tabular-nums font-semibold ${color(d.gain_loss_eur)}`}>{signed(d.gain_loss_eur)}</td><td className="px-3 py-1.5 text-slate-500">{d.holding_type}</td>
@@ -11237,7 +11240,7 @@ function CustomReportsSection() {
   const [ddPeriod, setDdPeriod] = useState('— All Periods —')
   const [ddResult, setDdResult] = useState<Row[] | null>(null)
   const [ddRunning, setDdRunning] = useState(false)
-  const ddScroll = useScrollRestore<HTMLDivElement>('custom-reports-drilldown', ddResult !== null)
+  const { ref: ddScrollRef, onScroll: ddScrollSave } = useScrollRestore<HTMLDivElement>('custom-reports-drilldown', ddResult !== null)
 
   const accounts   = filterData?.accounts ?? []
   const categories = filterData?.categories ?? []
@@ -11749,7 +11752,7 @@ function CustomReportsSection() {
                   ddResult.length === 0
                     ? <div className="text-sm text-slate-400 mt-3">No entries found.</div>
                     : (
-                      <div ref={ddScroll.ref} onScroll={ddScroll.onScroll} className="mt-3 overflow-x-auto overflow-y-auto max-h-96">
+                      <div ref={ddScrollRef} onScroll={ddScrollSave} className="mt-3 overflow-x-auto overflow-y-auto max-h-96">
                         <div className="text-xs text-slate-500 mb-1">
                           {ddResult.length} {investmentMode ? 'entr' : 'transaction'}
                           {ddResult.length === 1 ? (investmentMode ? 'y' : '') : (investmentMode ? 'ies' : 's')}
@@ -11908,7 +11911,7 @@ export default function Reports() {
               {activeTab === 'inv-positions' && <InvPositionsSection startDate={startDate} />}
               {activeTab === 'inv-performance' && <InvPerformanceSection />}
               {activeTab === 'securities' && <SecuritiesSection />}
-              {activeTab === 'income-expense' && <IncomeExpenseSection startDate={startDate} endDate={endDate} />}
+              {activeTab === 'income-expense' && <IncomeExpenseSection />}
               {activeTab === 'cashflow' && <CashFlowSection />}
               {activeTab === 'budget' && <BudgetSection />}
               {activeTab === 'tax' && <TaxSection />}

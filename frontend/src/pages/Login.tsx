@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Card, CardBody, Input, Button } from '@/components/ui'
 import { login, loginCode, loginSetup, loginSetupConfirm, getMe, getDemo, demoSignIn, type LoginResult } from '@/lib/api'
 import { initPreferences, resetPreferences } from '@/lib/preferences'
-import { MfaSetupPanel, RecoveryCodes, errMsg } from '@/components/MfaSetup'
+import { MfaSetupPanel, RecoveryCodes } from '@/components/MfaSetup'
+import { errMsg } from '@/lib/errMsg'
 
 // Sign-in: the password, then — with two-factor sign-in — the authenticator's code (or a recovery code), or for an admin who has
 // not set it up yet, the set-up itself and the recovery codes.

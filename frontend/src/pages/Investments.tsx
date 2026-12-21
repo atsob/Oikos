@@ -13,21 +13,25 @@ import {
   batchDeleteTransactions, batchMoveTransactions,
 } from '@/lib/api'
 import SaxoMargin from '@/components/SaxoMargin'
-import { PageHeader, Input, Button, Spinner, Card, ColHeader, useSortTablePersisted, SyncBalancesButton, ColumnsMenu, CopyToExcelButton, AccountOptions, BatchAccountPicker, AG_GRID_COLUMN_TYPES } from '@/components/ui'
+import { PageHeader, Input, Button, Spinner, Card, ColHeader, SyncBalancesButton, ColumnsMenu, CopyToExcelButton, AccountOptions, BatchAccountPicker } from '@/components/ui'
+import { useSortTablePersisted, AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { fmtEur, fmtCur, fmtDate, fmtNum, fmtQty, todayLocal, toLocalISODate, transferLabel, transferTooltip } from '@/lib/utils'
 import { TransferCell } from '@/components/TransferCell'
 import { Plus, Save, RefreshCw, ArrowLeftRight, ArrowLeft, Search, X, Download } from 'lucide-react'
 import { InvTransferModal } from '@/components/InvTransferModal'
-import { InvTransactionModal, emptyInvForm, ACTIONS, createInvestment, updateInvestment, deleteInvestment } from '@/components/InvTransactionModal'
+import { InvTransactionModal } from '@/components/InvTransactionModal'
+import { emptyInvForm, ACTIONS, createInvestment, updateInvestment, deleteInvestment } from '@/lib/invTransaction'
 import type { InvFormData } from '@/components/InvTransactionModal'
-import { TxModal, useTxModal } from '@/components/TxModal'
+import { TxModal } from '@/components/TxModal'
+import { useTxModal } from '@/lib/txModal'
 import { usePhone } from '@/lib/useMedia'
 import { useRole } from '@/lib/auth'
 import { MoreMenu, Fab } from '@/components/mobile'
 import { TxCards, InvCards, HoldingCards, SelectHeader, SelectBar, BatchNote } from '@/components/TxCards'
 import { INVESTMENT_ACCOUNT_TYPES, LINKABLE_ACCOUNT_TYPES, CASH_ACCOUNT_TYPES } from '@/lib/accountTypes'
 import { CurrencyLink, CurrencyCell } from '@/components/CurrencyLink'
+import { useOnChange } from '@/lib/useOnChange'
 
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
@@ -419,9 +423,10 @@ export default function Investments() {
   // datasource's most recent response said; reset on any filter change so a stale
   // count from the previous account/date range/search/action doesn't linger.
   const [txTotalCount, setTxTotalCount] = useState<number | null>(null)
-  useEffect(() => { setTxTotalCount(null) }, [accountId, fromDate, toDate, actionFilter, txSearch])
+  const txFilterChanged = useOnChange([accountId, fromDate, toDate, actionFilter, txSearch])
+  if (txFilterChanged) setTxTotalCount(null)
   // Phone select mode picks cards of one list: switching tab or account starts again.
-  useEffect(() => { if (phone) { setSelecting(false); setSelectedTxIds([]); setSelectedCashIds([]) } }, [tab, accountId, phone])
+  if (useOnChange([tab, accountId, phone]) && phone) { setSelecting(false); setSelectedTxIds([]); setSelectedCashIds([]) }
   // With an action filter or a search, the count without them (same account and dates), for "23 of 412 transactions".
   const txFiltered = !!(actionFilter || txSearch)
   const { data: unfilteredTx } = useQuery({
@@ -435,7 +440,7 @@ export default function Investments() {
   // transaction's running_balance, from whichever block happened to load row 0
   // (always the first block fetched, since the grid defaults to date-desc sort).
   const [invLatestBalance, setInvLatestBalance] = useState<number | null>(null)
-  useEffect(() => { setInvLatestBalance(null) }, [accountId, fromDate, toDate, actionFilter, txSearch])
+  if (txFilterChanged) setInvLatestBalance(null)
 
   // AG Grid Infinite Row Model datasource: fetches one block of rows at a time as the
   // user scrolls, with sorting done server-side (see investments.py's whitelist) rather
@@ -482,12 +487,10 @@ export default function Investments() {
     },
   })
   const invCardRows = (invCards.data?.pages ?? []).flatMap(p => p.investments)
-  useEffect(() => {
-    if (phone && invCards.data?.pages?.length) {
-      setTxTotalCount(invCards.data.pages[0].total)
-      setInvLatestBalance(invCards.data.pages[0].investments.length > 0 ? Number(invCards.data.pages[0].investments[0].running_balance ?? 0) : 0)
-    }
-  }, [phone, invCards.data])
+  if (useOnChange([phone, invCards.data]) && phone && invCards.data?.pages?.length) {
+    setTxTotalCount(invCards.data.pages[0].total)
+    setInvLatestBalance(invCards.data.pages[0].investments.length > 0 ? Number(invCards.data.pages[0].investments[0].running_balance ?? 0) : 0)
+  }
 
   // ── Cash tab state ────────────────────────────────────────────────────────
   const [cashFromDate, setCashFromDate] = useState(monthsAgo(6))

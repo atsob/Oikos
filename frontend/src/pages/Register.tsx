@@ -10,17 +10,20 @@ import {
   clearAccount, reconcileAccount, searchAllTransactions,
   syncBalances, batchDeleteTransactions, batchMoveTransactions, batchSetCleared,
 } from '@/lib/api'
-import { PageHeader, Select, Input, Button, Spinner, Card, useEscapeKey, SyncBalancesButton, ColumnsMenu, CopyToExcelButton, AccountOptions, BatchAccountPicker } from '@/components/ui'
+import { PageHeader, Select, Input, Button, Spinner, Card, SyncBalancesButton, ColumnsMenu, CopyToExcelButton, AccountOptions, BatchAccountPicker } from '@/components/ui'
+import { useEscapeKey } from '@/lib/uiHooks'
 import { fmtCur, fmtDate, toLocalISODate, transferLabel, transferTooltip } from '@/lib/utils'
 import { useBankBalances, bankBalanceLine } from '@/lib/bankBalance'
 import { Plus, Search, X, CheckCheck, ArrowLeft, Download } from 'lucide-react'
-import { TxModal, useTxModal, today } from '@/components/TxModal'
+import { TxModal } from '@/components/TxModal'
+import { useTxModal, today } from '@/lib/txModal'
 import { CASH_ACCOUNT_TYPES } from '@/lib/accountTypes'
 import { usePhone } from '@/lib/useMedia'
 import { useRole } from '@/lib/auth'
 import { MoreMenu, Fab } from '@/components/mobile'
 import { TxCards, SelectHeader, SelectBar, BatchNote, type TxRow } from '@/components/TxCards'
 import { TransferCell } from '@/components/TransferCell'
+import { useOnChange } from '@/lib/useOnChange'
 
 const PAGE_SIZE = 200
 const DEFAULT_TO_DATE = '2099-12-31'   // "no upper bound" — includes future-dated/scheduled transactions
@@ -160,7 +163,7 @@ export default function Register() {
   const [upToToday, setUpToToday] = usePersist<boolean>('register_upToToday', false)
   const [toDate, setToDate] = useState(() => upToToday ? today() : DEFAULT_TO_DATE)
   // Preferences can arrive after the first render: adopt a remembered "Today" once they do.
-  useEffect(() => { if (upToToday) setToDate(prev => prev === DEFAULT_TO_DATE ? today() : prev) }, [upToToday])
+  if (useOnChange(upToToday) && upToToday) setToDate(prev => prev === DEFAULT_TO_DATE ? today() : prev)
   const [activePeriod, setActivePeriod] = useState<string>('1M')
   const phone = usePhone()
   const [showDates, setShowDates] = useState(false)      // phone: the From / To fields stay folded until asked for
@@ -291,9 +294,9 @@ export default function Register() {
   // datasource's most recent response said; reset on any filter change below so a
   // stale count from the previous account/date range/search doesn't linger.
   const [totalCount, setTotalCount] = useState<number | null>(null)
-  useEffect(() => { setTotalCount(null) }, [accountId, search, fromDate, toDate])
+  if (useOnChange([accountId, search, fromDate, toDate])) setTotalCount(null)
   // Phone select mode picks cards of one account: switching account starts again.
-  useEffect(() => { if (phone) { setSelectedIds([]); setSelecting(false) } }, [accountId, phone])
+  if (useOnChange([accountId, phone]) && phone) { setSelectedIds([]); setSelecting(false) }
   // With a search, the count without it (same account and dates), for "23 of 1,204 transactions".
   const { data: unsearched } = useQuery({
     queryKey: ['register-unsearched-total', accountId, fromDate, toDate],
@@ -396,7 +399,7 @@ export default function Register() {
     },
   })
   const cardRows = (cards.data?.pages ?? []).flatMap(p => p.transactions as TxRow[])
-  useEffect(() => { if (phone && cards.data?.pages?.length) setTotalCount(cards.data.pages[0].total) }, [phone, cards.data])
+  if (useOnChange([phone, cards.data]) && phone && cards.data?.pages?.length) setTotalCount(cards.data.pages[0].total)
 
   const globalQ = globalSearch.trim()
   const globalSearchQuery = useQuery({

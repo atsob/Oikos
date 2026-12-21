@@ -4,7 +4,8 @@ import { ShieldCheck, Trash2 } from 'lucide-react'
 import { Input, Button, Spinner } from '@/components/ui'
 import { getMfa, mfaSetup, mfaSetupConfirm, mfaNewRecoveryCodes, mfaDisable, mfaForgetDevice } from '@/lib/api'
 import { fmtDateTime } from '@/lib/utils'
-import { MfaSetupPanel, RecoveryCodes, errMsg } from '@/components/MfaSetup'
+import { MfaSetupPanel, RecoveryCodes } from '@/components/MfaSetup'
+import { errMsg } from '@/lib/errMsg'
 
 // Account → Two-factor sign-in: turn it on, new recovery codes, trusted devices, and (when not required) turn it off.
 export default function TwoFactorSettings() {

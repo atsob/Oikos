@@ -11,10 +11,10 @@ import logoEnableBanking from '../assets/brokers/enablebanking.png'
 import { usePersist } from '@/lib/hooks'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  PageHeader, Card, CardHeader, CardTitle, CardBody, Button, Select, Spinner, ColHeader, useSortTable, AccountOptions, DateInput } from '@/components/ui'
+import { PageHeader, Card, CardHeader, CardTitle, CardBody, Button, Select, Spinner, ColHeader, AccountOptions, DateInput } from '@/components/ui'
+import { useSortTable } from '@/lib/uiHooks'
 import { ArrowLeft, Upload, CheckCircle, XCircle, Trash2, Edit2, RefreshCw, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react'
-import { fmtNum, todayLocal } from '@/lib/utils'
+import { fmtNum, todayLocal, nowSeconds } from '@/lib/utils'
 import { getSettings } from '@/lib/settings'
 import {
   getBankAccounts, getAllAccounts, getImportProfiles, createImportProfile, deleteImportProfile,
@@ -36,6 +36,7 @@ import {
   getQifOptions, qifParse, qifImport, qifClearImpact,
   type QifAccountAction,
 } from '@/lib/api'
+import { useOnChange } from '@/lib/useOnChange'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -252,10 +253,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
   useEffect(() => { if (startAccountId) saveSettings({ account_id: startAccountId }) }, [])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // When account changes, restore last-used profile for that account
-  useEffect(() => {
-    if (accountId && profilePerAccount[accountId]) setProfileId(profilePerAccount[accountId])
-    else setProfileId(null)
-  }, [accountId, profilePerAccount])  // eslint-disable-line react-hooks/exhaustive-deps
+  if (useOnChange([accountId, profilePerAccount])) setProfileId(accountId && profilePerAccount[accountId] ? profilePerAccount[accountId] : null)
   // Picking a profile is remembered for the account straight away, not only after Parse & Match.
   const chooseProfile = (id: number | null) => {
     setProfileId(id)
@@ -2335,7 +2333,7 @@ function IBFlexTab() {
     setSelectedInv(defaultSelection(d.inv_records ?? []))
     setSelectedTx(defaultSelection(d.tx_records ?? []))
   }
-  reparseRef.current = () => { void reparse() }
+  useEffect(() => { reparseRef.current = () => { void reparse() } })     // the import's onSuccess re-parses with the latest state
   const inOikos = (desc: string) => review.byRecord.has(desc) || !!review.txMatches[desc]
   const rawSecMatches = (parseResult?.sec_matches ?? {}) as Record<string, { sec_id: number | null; match_type: string }>
 
@@ -2578,7 +2576,7 @@ function IBFlexTab() {
                         <tr key={i} className="border-b border-slate-100">
                           <td className="py-1 px-2">
                             <ReviewCell review={review} rec={r} status={r.status as string} checked={selectedInv.has(r.desc as string)}
-                              onToggle={v => setSelectedInv(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
+                              onToggle={v => setSelectedInv(prev => { const n = new Set(prev); if (v) n.add(r.desc as string); else n.delete(r.desc as string); return n })} />
                           </td>
                           <td className="py-1 px-2"><ReviewStatus review={review} rec={r}><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></ReviewStatus></td>
                           <td className="py-1 px-2">{r.date as string}</td>
@@ -2622,7 +2620,7 @@ function IBFlexTab() {
                           <tr key={i} className="border-b border-slate-100">
                             <td className="py-1 px-2">
                               <ReviewCell review={review} rec={r} status={r.status as string} checked={selectedTx.has(r.desc as string)}
-                                onToggle={v => setSelectedTx(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
+                                onToggle={v => setSelectedTx(prev => { const n = new Set(prev); if (v) n.add(r.desc as string); else n.delete(r.desc as string); return n })} />
                             </td>
                             <td className="py-1 px-2"><ReviewStatus review={review} rec={r}><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></ReviewStatus></td>
                             <td className="py-1 px-2">{r.date as string}</td>
@@ -2855,7 +2853,7 @@ function RevolutTradingTab() {
                         <tr key={i} className="border-b border-slate-100">
                           <td className="py-1 px-2">
                             <ReviewCell review={review} rec={r} status={r.status as string} checked={importInv && selectedInv.has(r.desc as string)}
-                              onToggle={v => setSelectedInv(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
+                              onToggle={v => setSelectedInv(prev => { const n = new Set(prev); if (v) n.add(r.desc as string); else n.delete(r.desc as string); return n })} />
                           </td>
                           <td className="py-1 px-2"><ReviewStatus review={review} rec={r}><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></ReviewStatus></td>
                           <td className="py-1 px-2">{r.date as string}</td>
@@ -2899,7 +2897,7 @@ function RevolutTradingTab() {
                             <td className="py-1 px-2">
                               <span className={importTx ? '' : 'opacity-40 pointer-events-none'} title={importTx ? undefined : 'Tick “Cash transactions” to import these'}>
                               <ReviewCell review={review} rec={r} status={r.status as string} checked={importTx && selectedTx.has(r.desc as string)}
-                                onToggle={v => setSelectedTx(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
+                                onToggle={v => setSelectedTx(prev => { const n = new Set(prev); if (v) n.add(r.desc as string); else n.delete(r.desc as string); return n })} />
                             </span>
                             </td>
                             <td className="py-1 px-2">
@@ -2977,7 +2975,10 @@ function SaxoTab() {
   const [accessToken, setAccessToken] = useState('')
   const [expiresAt, setExpiresAt] = useState<number | null>(null)
   const [sessionMsg, setSessionMsg] = useState('')
-  const [returnCode, setReturnCode] = useState('')
+  const [returnCode, setReturnCode] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('state') === 'saxo_import' ? params.get('code') ?? '' : ''
+  })
   const sessionStarted = useRef(false)
 
   // Saxo's login redirects back here as ?code=…&state=saxo_import — pick the code up and finish the connection
@@ -2985,8 +2986,7 @@ function SaxoTab() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const code = params.get('code')
-    if (code && params.get('state') === 'saxo_import') {
-      setReturnCode(code)
+    if (code && params.get('state') === 'saxo_import') {     // the code itself is read into returnCode above
       const url = new URL(window.location.href)
       url.searchParams.delete('code')
       url.searchParams.delete('state')
@@ -3000,14 +3000,13 @@ function SaxoTab() {
   const [savedAccountMap, setSavedAccountMap] = useState<Record<string, number>>({})
 
   // Pre-fill credentials + account map from saved settings
-  useEffect(() => {
-    if (!settingsQuery.data) return
+  if (useOnChange(settingsQuery.data) && settingsQuery.data) {
     const s = settingsQuery.data
     if (s.app_key) setAppKey(s.app_key)
     if (s.app_secret) setAppSecret(s.app_secret)
     setUseSim(!!s.use_sim)
     if (s.account_map && Object.keys(s.account_map).length > 0) setSavedAccountMap(s.account_map)
-  }, [settingsQuery.data])
+  }
 
   // Load the accounts for a token and apply the saved mapping
   const loadAccounts = (token: string, sim: boolean, map: Record<string, number>) =>
@@ -3056,8 +3055,8 @@ function SaxoTab() {
   const [secMappingOverrides, setSecMappingOverrides] = useState<Record<string, number>>({})
   const [importResult, setImportResult] = useState<Record<string, unknown> | null>(null)
 
-  const isAuthenticated = !!accessToken && !!expiresAt && Date.now() / 1000 < expiresAt
-  const minutesLeft = expiresAt ? Math.max(0, Math.round((expiresAt - Date.now() / 1000) / 60)) : 0
+  const isAuthenticated = !!accessToken && !!expiresAt && nowSeconds() < expiresAt
+  const minutesLeft = expiresAt ? Math.max(0, Math.round((expiresAt - nowSeconds()) / 60)) : 0
 
   // One click: remember the credentials, then go to Saxo's login — it returns here and the code above does the rest
   const connectMut = useMutation({
@@ -3088,27 +3087,26 @@ function SaxoTab() {
   }, [expiresAt])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Map a Saxo account to the app account whose name contains its id (e.g. "Saxo - 928371INET"), when exactly one does
-  useEffect(() => {
-    const apps = (allAccounts.data || []) as Array<{ id: number; name: string }>
-    if (!apps.length || !saxoAccounts.some(a => !a.app_account_id)) return
-    let changed = false
+  const saxoApps = (allAccounts.data || []) as Array<{ id: number; name: string }>
+  if (useOnChange([saxoAccounts, allAccounts.data]) && saxoApps.length && saxoAccounts.some(a => !a.app_account_id)) {
     const next = saxoAccounts.map(a => {
       if (a.app_account_id) return a
-      const hits = apps.filter(x => String(x.name).toLowerCase().includes(String(a.AccountId).toLowerCase()))
-      if (hits.length === 1) { changed = true; return { ...a, app_account_id: hits[0].id } }
-      return a
+      const hits = saxoApps.filter(x => String(x.name).toLowerCase().includes(String(a.AccountId).toLowerCase()))
+      return hits.length === 1 ? { ...a, app_account_id: hits[0].id } : a
     })
-    if (changed) setSaxoAccounts(next)
-  }, [saxoAccounts, allAccounts.data])
+    if (next.some((a, i) => a !== saxoAccounts[i])) setSaxoAccounts(next)
+  }
 
-  // Persist account mapping whenever it changes
-  useEffect(() => {
-    if (saxoAccounts.length === 0) return
+  // Keep the account mapping in step with the accounts (and save it) whenever they change
+  const saxoMapOf = (list: typeof saxoAccounts) => {
     const map: Record<string, number> = {}
-    saxoAccounts.forEach(a => { if (a.app_account_id) map[a.AccountId] = a.app_account_id })
-    setSavedAccountMap(map)
-    saxoSaveAccountMap(map).catch(() => {})
-  }, [saxoAccounts])
+    list.forEach(a => { if (a.app_account_id) map[a.AccountId] = a.app_account_id })
+    return map
+  }
+  if (useOnChange(saxoAccounts) && saxoAccounts.length) setSavedAccountMap(saxoMapOf(saxoAccounts))
+  useEffect(() => {
+    if (saxoAccounts.length) saxoSaveAccountMap(saxoMapOf(saxoAccounts)).catch(() => {})
+  }, [saxoAccounts])  // eslint-disable-line react-hooks/exhaustive-deps
   const fetchTradesMut = useMutation({
     mutationFn: () => saxoFetchTrades({ access_token: accessToken, client_key: clientKey, saxo_accounts: saxoAccounts, date_from: dateFrom, date_to: dateTo, use_sim: useSim }),
     onSuccess: (d) => {
@@ -3339,7 +3337,7 @@ function SaxoTab() {
                         <tr key={i} className={`border-b last:border-0 ${!willImport && r.status !== 'exists' ? 'opacity-50' : ''}`}>
                           <td className="py-1 pr-3">
                             <ReviewCell review={review} rec={r} status={r.status as string} checked={willImport}
-                              onToggle={v => setSelectedInv(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
+                              onToggle={v => setSelectedInv(prev => { const n = new Set(prev); if (v) n.add(r.desc as string); else n.delete(r.desc as string); return n })} />
                           </td>
                           <td className="py-1 pr-3">
                             <ReviewStatus review={review} rec={r}>
@@ -3382,7 +3380,7 @@ function SaxoTab() {
                         <tr key={i} className={`border-b last:border-0 ${!willImport && r.status !== 'exists' ? 'opacity-50' : ''}`}>
                           <td className="py-1 pr-3">
                             <ReviewCell review={review} rec={r} status={String(r.status ?? 'new')} checked={willImport}
-                              onToggle={v => setSelectedInv(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
+                              onToggle={v => setSelectedInv(prev => { const n = new Set(prev); if (v) n.add(r.desc as string); else n.delete(r.desc as string); return n })} />
                           </td>
                           <td className="py-1 pr-3">
                             <ReviewStatus review={review} rec={r}>
@@ -3607,15 +3605,17 @@ function CoinbaseTab() {
     },
   })
 
-  useEffect(() => {
-    if (!settingsQuery.data) return
+  if (useOnChange(settingsQuery.data) && settingsQuery.data) {
     const s = settingsQuery.data
     if (s.api_key)    setApiKey(s.api_key)
     if (s.api_secret) setApiSecret(s.api_secret)
     if (s.account_id)      setAccountId(Number(s.account_id))
     if (s.cash_account_id) setCashAccountId(Number(s.cash_account_id))
-    if (s.api_key && s.api_secret) testMut.mutate({ api_key: s.api_key, api_secret: s.api_secret })
-    // once, when the saved settings arrive
+  }
+  // Test saved keys once, when the saved settings arrive
+  useEffect(() => {
+    const s = settingsQuery.data
+    if (s?.api_key && s.api_secret) testMut.mutate({ api_key: s.api_key, api_secret: s.api_secret })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settingsQuery.data])
   const fetchMut = useMutation({
@@ -3668,7 +3668,7 @@ function CoinbaseTab() {
               <tr key={i} className={`border-b last:border-0 ${r.status !== 'exists' && !willImport ? 'opacity-40' : ''}`}>
                 <td className="py-1 pr-3">
                   <ImportCheckboxCell status={r.status as string} checked={willImport}
-                    onToggle={v => setSelected(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
+                    onToggle={v => setSelected(prev => { const n = new Set(prev); if (v) n.add(r.desc as string); else n.delete(r.desc as string); return n })} />
                 </td>
                 <td className="py-1 pr-3"><span className={`px-1.5 py-0.5 rounded text-xs font-medium ${sc(r.status as string)}`}>{sl(r.status as string)}</span></td>
                 {cols.map(c => <td key={c.key} className={`py-1 pr-3 ${c.right ? 'text-right font-mono' : ''}`}>{String(r[c.key] ?? '')}</td>)}
@@ -3871,14 +3871,13 @@ function CryptoComTab() {
   const [secMappingOverrides, setSecMappingOverrides] = useState<Record<string, number>>({})
   const [importResult, setImportResult] = useState<Record<string, unknown> | null>(null)
 
-  useEffect(() => {
-    if (!settingsQuery.data) return
+  if (useOnChange(settingsQuery.data) && settingsQuery.data) {
     const s = settingsQuery.data
     if (s.api_key)    setApiKey(s.api_key)
     if (s.api_secret) setApiSecret(s.api_secret)
     if (s.account_id)      setAccountId(Number(s.account_id))
     if (s.cash_account_id) setCashAccountId(Number(s.cash_account_id))
-  }, [settingsQuery.data])
+  }
 
   const testMut = useMutation({
     mutationFn: () => cryptocomTest({ api_key: apiKey, api_secret: apiSecret, remember }),
@@ -3934,7 +3933,7 @@ function CryptoComTab() {
               <tr key={i} className={`border-b last:border-0 ${r.status !== 'exists' && !willImport ? 'opacity-40' : ''}`}>
                 <td className="py-1 pr-3">
                   <ImportCheckboxCell status={r.status as string} checked={willImport}
-                    onToggle={v => setSelected(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
+                    onToggle={v => setSelected(prev => { const n = new Set(prev); if (v) n.add(r.desc as string); else n.delete(r.desc as string); return n })} />
                 </td>
                 <td className="py-1 pr-3"><span className={`px-1.5 py-0.5 rounded text-xs font-medium ${sc(r.status as string)}`}>{sl(r.status as string)}</span></td>
                 {cols.map(c => <td key={c.key} className={`py-1 pr-3 ${c.right ? 'text-right font-mono' : ''}`}>{String(r[c.key] ?? '')}</td>)}
@@ -4234,7 +4233,7 @@ function CapitalComTab() {
                       <tr key={i} className="border-b border-slate-100">
                         <td className="py-1 px-2">
                           <ImportCheckboxCell status={r.status as string} checked={selectedInv.has(r.desc as string)}
-                            onToggle={v => setSelectedInv(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
+                            onToggle={v => setSelectedInv(prev => { const n = new Set(prev); if (v) n.add(r.desc as string); else n.delete(r.desc as string); return n })} />
                         </td>
                         <td className="py-1 px-2"><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></td>
                         <td className="py-1 px-2">{r.date as string}</td>
@@ -4270,7 +4269,7 @@ function CapitalComTab() {
                         <tr key={i} className="border-b border-slate-100">
                           <td className="py-1 px-2">
                             <ImportCheckboxCell status={r.status as string} checked={selectedTx.has(r.description as string)}
-                              onToggle={v => setSelectedTx(prev => { const n = new Set(prev); v ? n.add(r.description as string) : n.delete(r.description as string); return n })} />
+                              onToggle={v => setSelectedTx(prev => { const n = new Set(prev); if (v) n.add(r.description as string); else n.delete(r.description as string); return n })} />
                           </td>
                           <td className="py-1 px-2"><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></td>
                           <td className="py-1 px-2">{r.date as string}</td>
@@ -4424,7 +4423,7 @@ function FxProTab() {
                       <tr key={i} className="border-b border-slate-100">
                         <td className="py-1 px-2">
                           <ImportCheckboxCell status={r.status as string} checked={selectedInv.has(r.desc as string)}
-                            onToggle={v => setSelectedInv(prev => { const n = new Set(prev); v ? n.add(r.desc as string) : n.delete(r.desc as string); return n })} />
+                            onToggle={v => setSelectedInv(prev => { const n = new Set(prev); if (v) n.add(r.desc as string); else n.delete(r.desc as string); return n })} />
                         </td>
                         <td className="py-1 px-2"><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></td>
                         <td className="py-1 px-2">{r.date as string}</td>
@@ -4460,7 +4459,7 @@ function FxProTab() {
                         <tr key={i} className="border-b border-slate-100">
                           <td className="py-1 px-2">
                             <ImportCheckboxCell status={r.status as string} checked={selectedTx.has(r.description as string)}
-                              onToggle={v => setSelectedTx(prev => { const n = new Set(prev); v ? n.add(r.description as string) : n.delete(r.description as string); return n })} />
+                              onToggle={v => setSelectedTx(prev => { const n = new Set(prev); if (v) n.add(r.description as string); else n.delete(r.description as string); return n })} />
                           </td>
                           <td className="py-1 px-2"><StatusBadge status={r.status as string} reconciled={r.reconciled as boolean | null | undefined} /></td>
                           <td className="py-1 px-2">{r.date as string}</td>
@@ -4645,11 +4644,10 @@ function QIFTab() {
   const [saveExclusions, setSaveExclusions] = useState(false)
 
   // Seed exclusion pickers from previously saved settings, once loaded.
-  useEffect(() => {
-    if (!opts) return
+  if (useOnChange(opts) && opts) {
     setExclBank((opts.saved_exclude_bank_ids ?? []) as number[])
     setExclInv((opts.saved_exclude_inv_ids ?? []) as number[])
-  }, [opts])
+  }
 
   const [importCategories, setImportCategories] = useState(true)
   const [importSecurities, setImportSecurities] = useState(true)

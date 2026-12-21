@@ -8,18 +8,19 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import AppGrid from '@/components/AppGrid'
 import type { ColDef, ICellRendererParams, RowClickedEvent } from 'ag-grid-community'
 import Plot from '@/components/Plot'
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 import { useRole } from '@/lib/auth'
 import { getCurrencies, getSecurities, getPriceAnomalies, getPriceFeedProblems, retryPriceFeed, getPriceMismatches, refreshBrokerPrices, storeBrokerPrice, refreshFx, upsertSecurity, upsertCurrency, api, downloadCountryExposure, downloadYahooInfo, downloadYahooDividends, downloadStockSplits, downloadFundComposition, downloadMorningstar, downloadFundamentals, downloadYahooPrices, downloadTvInfo, downloadTvPrices, downloadSolidusBonds, downloadIsin, getWatchlist, upsertWatchlistItem, deleteWatchlistItem, getAlertsDefinitions, saveAlert, toggleAlert, deleteAlert, searchTicker, lookupTicker, getTaxCategoryRules, getIssuers, getShillerCape, getShillerCapeSummary, downloadShillerCape, getCountryCapeRatios, upsertCountryCapeRatio, deleteCountryCapeRatio, downloadCountryCapeRatios, getInterestRates, getInterestRatesSummary, downloadInterestRates, getRateSeriesDefs, saveRateSeries, deleteRateSeries, addRateValue, getRateTracking, saveRateTracking, deleteRateTracking, getRateFundDurations } from '@/lib/api'
 import type { PriceMismatch } from '@/lib/api'
-import { PageHeader, Input, Button, Spinner, Card, CardBody, ColHeader, useSortTable, useEscapeKey, ColumnsMenu, CopyToExcelButton, AG_GRID_COLUMN_TYPES, Tooltip } from '@/components/ui'
+import { PageHeader, Input, Button, Spinner, Card, CardBody, ColHeader, ColumnsMenu, CopyToExcelButton, Tooltip } from '@/components/ui'
+import { useSortTable, useEscapeKey, AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { MarketWatchTab } from '@/components/MarketWatch'
 import { LocalWatchTab } from '@/components/LocalWatch'
 import { plotLayout, plotAxis, fmtNum, fmtPct, todayLocal, fmtDate } from '@/lib/utils'
-import { useTheme } from '@/lib/theme'
+import { useTheme } from '@/lib/themeContext'
 import { Search, Plus, Trash2, Pencil, Save, X, Copy } from 'lucide-react'
-import { SecurityFormFields, EMPTY_SECURITY_FORM } from '@/components/SecurityForm'
+import { SecurityFormFields } from '@/components/SecurityForm'
+import { EMPTY_SECURITY_FORM } from '@/lib/securityForm'
 import { CurrencyLink, CurrencyCell } from '@/components/CurrencyLink'
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -1475,15 +1476,16 @@ function RatesConfig({ defs }: { defs: RateSeriesDef[] }) {
   const [fundSearch, setFundSearch] = useState('')
   const secRows = securities as Record<string, unknown>[]
   const secTypes = useMemo(() => [...new Set(secRows.map(x => String(x.type ?? '')).filter(Boolean))].sort(), [secRows])
+  const chosenFundId = tForm?.securities_id
   const fundOptions = useMemo(() => {
     const q = fundSearch.trim().toLowerCase()
     const list = secRows.filter(x =>
       (!fundType || String(x.type) === fundType) &&
       (!q || `${x.ticker} ${x.name}`.toLowerCase().includes(q)))
     // Keep the already-chosen fund selectable even when it falls outside the current filter.
-    const chosen = tForm?.securities_id ? secRows.find(x => String(x.id) === tForm.securities_id) : undefined
+    const chosen = chosenFundId ? secRows.find(x => String(x.id) === chosenFundId) : undefined
     return chosen && !list.includes(chosen) ? [chosen, ...list] : list
-  }, [secRows, fundType, fundSearch, tForm?.securities_id])
+  }, [secRows, fundType, fundSearch, chosenFundId])
   const openTrack = (f: TrackForm) => { setFundType(''); setFundSearch(''); setTForm(f) }
 
   const refresh = () => {

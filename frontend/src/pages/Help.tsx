@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react'
+import React, { useState, useMemo, useEffect, useRef } from 'react'
 import { PageHeader } from '@/components/ui'
 import { Search } from 'lucide-react'
 
@@ -2747,7 +2747,7 @@ function snippet(text: string, query: string, len = 140): string {
 export default function Help() {
   const [active, setActive] = useState(SECTIONS[0].id)
   const [query, setQuery] = useState('')
-  const [pendingAnchor, setPendingAnchor] = useState<string | null>(null)
+  const pendingAnchor = useRef<string | null>(null)       // where to scroll once the chosen section is on screen
   const current = SECTIONS.find(s => s.id === active) ?? SECTIONS[0]
 
   const results = useMemo(() => {
@@ -2759,15 +2759,16 @@ export default function Help() {
   // Runs after switching `active` re-renders the target section's body, so the
   // anchor element actually exists in the DOM by the time this fires.
   useEffect(() => {
-    if (!pendingAnchor) return
-    document.getElementById(pendingAnchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    setPendingAnchor(null)
-  }, [active, pendingAnchor])
+    const id = pendingAnchor.current
+    if (!id) return
+    pendingAnchor.current = null
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
 
   const goToResult = (e: SearchEntry) => {
     setQuery('')
+    pendingAnchor.current = e.anchorId
     setActive(e.sectionId)
-    setPendingAnchor(e.anchorId)
   }
 
   const searching = query.trim().length >= 2

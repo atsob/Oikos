@@ -40,7 +40,7 @@ export default function DashboardAccounts() {
   const { group = 'cash' } = useParams()
   const navigate = useNavigate()
   const liveRefetchMs = useLiveRefetchInterval()
-  const opts = useMemo(loadOpts, [])
+  const opts = useMemo(() => loadOpts(), [])
   const title = TITLES[group] ?? 'Accounts'
   const [showEmpty, setShowEmpty] = useState(false)
   const bankBalances = useBankBalances()

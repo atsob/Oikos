@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
-import { Input, Button, useEscapeKey } from '@/components/ui'
+import { Input, Button } from '@/components/ui'
+import { useEscapeKey } from '@/lib/uiHooks'
 import UsersAccess from '@/components/UsersAccess'
 import TwoFactorSettings from '@/components/TwoFactorSettings'
 import { useRole, ROLE_LABEL, ROLE_HELP } from '@/lib/auth'

@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
-import { useTheme, type Theme } from '@/lib/theme'
+import { type Theme } from '@/lib/theme'
+import { useTheme } from '@/lib/themeContext'
 import { usePersist } from '@/lib/hooks'
 import { PhoneTitleContext } from '@/lib/phoneTitle'
 import { useRole } from '@/lib/auth'
@@ -15,6 +16,7 @@ import {
   Database, TrendingUp, Download, Wrench, BrainCircuit, PieChart, Newspaper,
   Sun, Moon, Monitor, PanelLeftClose, PanelLeftOpen, HelpCircle, History, Menu, X, LogOut, UserCircle,
 } from 'lucide-react'
+import { useOnChange } from '@/lib/useOnChange'
 
 const THEME_OPTIONS: { value: Theme; icon: React.ReactNode; label: string }[] = [
   { value: 'light',  icon: <Sun    size={13} />, label: 'Light'  },
@@ -83,7 +85,7 @@ export default function Layout() {
   const navigate = useNavigate()
 
   // Close the mobile drawer whenever the route changes (e.g. after tapping a nav link).
-  React.useEffect(() => { setMobileOpen(false); setPhoneTitle('') }, [location.pathname])
+  if (useOnChange(location.pathname)) { setMobileOpen(false); setPhoneTitle('') }
   // The app bar's title: what the page's header says, else the menu entry for this address.
   const barTitle = phoneTitle || menu.flat().find(n => 'exact' in n && n.exact ? location.pathname === n.to : location.pathname.startsWith(n.to))?.label || 'Oikos'
 

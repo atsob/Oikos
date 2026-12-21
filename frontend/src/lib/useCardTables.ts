@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 // `data-label`, the first cell with text is the card's title (`data-title`; a check box or blank cell before it is `data-pre` and sits in the corner),
 // long text is marked `data-wide` (it takes a full row) and an empty cell or a dash `data-empty` (it is left out). It runs on a phone only, and again
 // whenever the page changes (a report loading, a sort, a drill-down).
-const NOISE = /[↑↓▲▼⇅⇵ⓘ✏️✓]/g
+const NOISE = /[↑↓▲▼⇅⇵ⓘ✏✓]|\uFE0F/g   // ✏️ is ✏ plus a variation selector: both go
 const MIN_COLS = 4, MAX_COLS = 10
 
 function headerNames(table: HTMLTableElement): string[] {

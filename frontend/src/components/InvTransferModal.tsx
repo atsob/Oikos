@@ -1,10 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getHoldings, getSecurities, previewInvestmentTransfer, executeInvestmentTransfer } from '@/lib/api'
-import { Button, Select, Input, SearchableSelect, Spinner, useEscapeKey, AccountOptions } from '@/components/ui'
+import { Button, Select, Input, SearchableSelect, Spinner, AccountOptions } from '@/components/ui'
+import { useEscapeKey } from '@/lib/uiHooks'
 import { fmtCur, fmtQty, todayLocal } from '@/lib/utils'
 import { X, ArrowRight, AlertTriangle } from 'lucide-react'
 import { INVESTMENT_ACCOUNT_TYPES } from '@/lib/accountTypes'
+import { useOnChange } from '@/lib/useOnChange'
 
 type FeeType = 'none' | 'source' | 'destination' | 'cash'
 
@@ -82,11 +84,10 @@ export function InvTransferModal({ accounts, onClose, onDone }: {
 
   // Keep the quantity field pinned to the full held amount while "Transfer all" is
   // checked — covers both switching security/account and holdings data loading in.
-  useEffect(() => {
-    if (!transferAll) return
+  if (useOnChange([transferAll, fromHeldQty]) && transferAll) {
     setQuantity(fromHeldQty > 0 ? String(fromHeldQty) : '')
     setPreview(null)
-  }, [transferAll, fromHeldQty])
+  }
 
   const canPreview = fromAccountId && fromSecuritiesId && toAccountId && toSecuritiesId && parseFloat(quantity) > 0
     && (feeType !== 'source' && feeType !== 'destination' || parseFloat(feeQuantity || '0') > 0)

@@ -1,10 +1,9 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Ctx, type Theme } from '@/lib/themeContext'
 import type { ReactNode } from 'react'
 
-export type Theme = 'light' | 'dark' | 'system'
+export type { Theme } from '@/lib/themeContext'
 
-interface ThemeCtx { theme: Theme; setTheme: (t: Theme) => void; isDark: boolean }
-const Ctx = createContext<ThemeCtx>({ theme: 'system', setTheme: () => {}, isDark: false })
 
 function resolveIsDark(theme: Theme) {
   if (theme === 'dark') return true
@@ -43,4 +42,3 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={{ theme, setTheme, isDark }}>{children}</Ctx.Provider>
 }
 
-export const useTheme = () => useContext(Ctx)

@@ -9,17 +9,20 @@ import {
   generateMonthlySummary, generateWeeklySummary,
   getUpcomingBills, getAnomalies, syncBalances, getShillerCapeSummary,
 } from '@/lib/api'
-import { LinkedEntries, TwinHint, useRecurringLinked } from '@/components/RecurringLinked'
+import { LinkedEntries, TwinHint } from '@/components/RecurringLinked'
+import { useRecurringLinked } from '@/lib/useRecurringLinked'
 import type { RecurringTwin } from '@/lib/api'
 import { PageHeader, StatCard, Card, CardHeader, CardTitle, CardBody, Button, Badge, Spinner, SyncBalancesButton, AccountLink, Tooltip, DateInput } from '@/components/ui'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
-import { TxModal, useTxModal } from '@/components/TxModal'
+import { TxModal } from '@/components/TxModal'
+import { useTxModal } from '@/lib/txModal'
 import { DraftReviewModal } from './Recurring'
-import { fmtEur, fmtDate, fmtNum, plotLayout, plotAxis, todayLocal, toLocalISODate } from '@/lib/utils'
-import { useTheme } from '@/lib/theme'
+import { fmtEur, fmtDate, fmtNum, plotLayout, plotAxis, todayLocal, toLocalISODate, daysAgoLocal, daysUntil as daysUntilDate } from '@/lib/utils'
+import { useTheme } from '@/lib/themeContext'
 import { useRole } from '@/lib/auth'
 import { usePersist, useLiveRefetchInterval, useScrollRestore, useSettings } from '@/lib/hooks'
-import { ALERT_GROUPS, AlertItem, alertGroupOf, groupAlerts, levelDot, useTriggeredAlerts, worstLevel } from '@/components/alerts'
+import { AlertItem } from '@/components/alerts'
+import { ALERT_GROUPS, alertGroupOf, groupAlerts, levelDot, useTriggeredAlerts, worstLevel } from '@/lib/alerts'
 import { DashboardCustomizer } from '@/components/DashboardCustomizer'
 import { DEFAULT_LAYOUT, layoutRows, resolveLayout, type DashLayout } from '@/lib/dashboardLayout'
 import { PlanPanel } from '@/components/PlanBlock'
@@ -34,8 +37,8 @@ import {
   ChevronDown, ChevronUp, RefreshCw, Calendar, SlidersHorizontal,
   CalendarClock, Zap, Pencil, Plus, X,
 } from 'lucide-react'
+import { useOnChange } from '@/lib/useOnChange'
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 
 // (the Dashboard options live in '@/lib/dashboardOpts', shared with the account pages the KPI cards open)
 
@@ -467,7 +470,7 @@ function OptionsPanel({
   // immediately, triggering a refetch and re-render mid-click that could shift the list
   // under the pointer.
   const [draft, setDraftState] = React.useState<DashOpts>(opts)
-  React.useEffect(() => { setDraftState(opts) }, [opts])
+  if (useOnChange(opts)) setDraftState(opts)
 
   const visible = draft.showDisabled ? accounts : accounts.filter(a => a.is_active !== false)
   const all = draft.includedAccounts === 'all'
@@ -475,7 +478,7 @@ function OptionsPanel({
 
   const toggle = (id: number) => {
     const next = new Set(selected)
-    next.has(id) ? next.delete(id) : next.add(id)
+    if (next.has(id)) next.delete(id); else next.add(id)
     const arr = [...next]
     setDraftState(d => ({ ...d, includedAccounts: arr.length === visible.length ? 'all' : arr }))
   }
@@ -654,7 +657,7 @@ function UpcomingBillsPanel() {
   })
   const list = bills as Record<string, unknown>[]
   const totalEur = list.reduce((sum, b) => sum + Number(b.amount_eur ?? 0), 0)
-  const scroll = useScrollRestore<HTMLDivElement>('dashboard-upcoming-bills', !isLoading)
+  const { ref: scrollRef, onScroll: scrollSave } = useScrollRestore<HTMLDivElement>('dashboard-upcoming-bills', !isLoading)
 
   return (
     <Card>
@@ -688,11 +691,11 @@ function UpcomingBillsPanel() {
           ) : list.length === 0 ? (
             <p className="text-sm text-slate-400 px-4 py-5 text-center">No bills due in the next {days} days</p>
           ) : (
-            <div ref={scroll.ref} onScroll={scroll.onScroll} className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+            <div ref={scrollRef} onScroll={scrollSave} className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
               {list.map((b, idx) => {
                 const dueDate = String(b.date ?? '').slice(0, 10)
                 const daysUntil = dueDate
-                  ? Math.ceil((new Date(dueDate + 'T00:00:00').getTime() - Date.now()) / 86400000)
+                  ? daysUntilDate(dueDate)
                   : NaN
                 const overdue = daysUntil < 0
                 const type = String(b.type)
@@ -869,9 +872,9 @@ export default function Dashboard() {
   const [kwPhases, setKwPhases] = usePersist<KWavePhase[]>('kwave_phases', DEFAULT_KWAVE_PHASES)
 
   const NW_PERIODS: Record<string, string> = {
-    '1Y': toLocalISODate(new Date(Date.now() - 365 * 86400000)),
-    '3Y': toLocalISODate(new Date(Date.now() - 3 * 365 * 86400000)),
-    '5Y': toLocalISODate(new Date(Date.now() - 5 * 365 * 86400000)),
+    '1Y': daysAgoLocal(365),
+    '3Y': daysAgoLocal(3 * 365),
+    '5Y': daysAgoLocal(5 * 365),
     'All': '2000-01-01',
   }
 
@@ -985,7 +988,7 @@ export default function Dashboard() {
   const nwData = netWorth as Record<string, unknown>[]
 
   const today      = todayLocal()
-  const yesterday  = toLocalISODate(new Date(Date.now() - 86400000))
+  const yesterday  = daysAgoLocal(1)
   const thisMonth  = today.slice(0, 7)
   const thisYear   = today.slice(0, 4)
 

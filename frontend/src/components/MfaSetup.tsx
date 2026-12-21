@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Copy, Download } from 'lucide-react'
 import { Input, Button, Spinner } from '@/components/ui'
 import type { MfaSetup } from '@/lib/api'
+import { errMsg } from '@/lib/errMsg'
 
 // Two-factor sign-in set-up: the QR code to scan with an authenticator app (or the key to type in), then the first code to confirm.
 // Shared by the login screen (an admin's first sign-in) and Account. `start` makes the new secret; `confirm` checks the code.
@@ -89,6 +90,3 @@ export function RecoveryCodes({ codes, onDone, doneLabel = 'I have saved them' }
     </div>
   )
 }
-
-export const errMsg = (e: unknown, fallback: string) =>
-  (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? fallback

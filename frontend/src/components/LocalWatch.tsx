@@ -9,7 +9,8 @@ import { RefreshCw } from 'lucide-react'
 import { getLocalWatch, getLocalWatchSummary, getLocalWatchExposure, getPortfolioPresets, getLocalWatchBacktest, getLocalWatchBacktestHistory, runLocalWatchBacktest } from '@/lib/api'
 import { Card, CardBody, Spinner, Button, Tooltip } from '@/components/ui'
 import { fmtNum, fmtEur, fmtDate, fmtDateTime, fmtDay, fmtDateOrMonth } from '@/lib/utils'
-import { Chip, Stat, Lines, Shell, Playbook, RecentChanges, Grid, SPELL_COLS, signed, tone } from '@/components/MarketWatch'
+import { Chip, Stat, Lines, Shell, Playbook, RecentChanges, Grid } from '@/components/MarketWatch'
+import { SPELL_COLS, signed, tone } from '@/lib/marketWatchFormat'
 import type { Ind, Level, Trend } from '@/components/MarketWatch'
 
 type Profile = { code: string; name: string; index_name: string; bank_note: string; banks: string[] }

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePersist, useSettings } from '@/lib/hooks'
 import { SETTINGS_DEFAULTS } from '@/lib/settings'
@@ -29,9 +29,13 @@ import {
   getPayees,
   getSecurities,
 } from '@/lib/api'
-import { PageHeader, Card, CardHeader, CardTitle, CardBody, Button, Spinner, ColHeader, useSortTable } from '@/components/ui'
+import { PageHeader, Card, CardHeader, CardTitle, CardBody, Button, Spinner, ColHeader } from '@/components/ui'
+import { useSortTable } from '@/lib/uiHooks'
 import { cn, todayLocal, fmtDateTime } from '@/lib/utils'
 import { AlertText } from '@/components/alerts'
+import { useOnChange } from '@/lib/useOnChange'
+
+const NO_ROWS: never[] = []   // one empty list for every render: a `= []` default is a new array each time
 
 // ── Tiny UI helpers ────────────────────────────────────────────────────────────
 function Alert({ type, children }: { type: 'success' | 'error' | 'warning' | 'info'; children: React.ReactNode }) {
@@ -653,7 +657,7 @@ function PriceQuality() {
   })
 
   function toggleCheck(i: number) {
-    setChecked(prev => { const s = new Set(prev); s.has(i) ? s.delete(i) : s.add(i); return s })
+    setChecked(prev => { const s = new Set(prev); if (s.has(i)) s.delete(i); else s.add(i); return s })
   }
 
   function doDelete(target: Row[]) {
@@ -1304,7 +1308,7 @@ function FixMissingTransferMirrors() {
                     {fmtSorted.map((row) => { const i = rows.indexOf(row); return (
                       <tr key={i} className={cn(checked.has(i) ? 'bg-blue-50' : i % 2 === 0 ? 'bg-white' : 'bg-slate-50')}>
                         <td className="px-2 py-1.5"><input type="checkbox" checked={checked.has(i)} onChange={() => {
-                          setChecked(prev => { const s = new Set(prev); s.has(i) ? s.delete(i) : s.add(i); return s })
+                          setChecked(prev => { const s = new Set(prev); if (s.has(i)) s.delete(i); else s.add(i); return s })
                         }} /></td>
                         {COLS.map(c => <td key={c} className="px-3 py-1.5 text-slate-700 whitespace-nowrap">{String(row[c] ?? '')}</td>)}
                       </tr>
@@ -1409,7 +1413,7 @@ function FixMissingSplitTransactions() {
                   {fmtSorted.map((row) => { const i = allRows.indexOf(row); return (
                     <tr key={i} className={cn(checked.has(i) ? 'bg-blue-50' : i % 2 === 0 ? 'bg-white' : 'bg-slate-50')}>
                       <td className="px-2 py-1.5"><input type="checkbox" checked={checked.has(i)} onChange={() => {
-                        setChecked(prev => { const s = new Set(prev); s.has(i) ? s.delete(i) : s.add(i); return s })
+                        setChecked(prev => { const s = new Set(prev); if (s.has(i)) s.delete(i); else s.add(i); return s })
                       }} /></td>
                       {COLS.map(c => (
                         <td key={c} className="px-3 py-1.5 text-slate-700 whitespace-nowrap">
@@ -1520,7 +1524,7 @@ function FixSplitAmountMismatches() {
                   {samSorted.map((row) => { const i = allRows.indexOf(row); return (
                     <tr key={i} className={cn(checked.has(i) ? 'bg-blue-50' : i % 2 === 0 ? 'bg-white' : 'bg-slate-50')}>
                       <td className="px-2 py-1.5"><input type="checkbox" checked={checked.has(i)} onChange={() => {
-                        setChecked(prev => { const s = new Set(prev); s.has(i) ? s.delete(i) : s.add(i); return s })
+                        setChecked(prev => { const s = new Set(prev); if (s.has(i)) s.delete(i); else s.add(i); return s })
                       }} /></td>
                       {COLS.map(c => (
                         <td key={c} className="px-3 py-1.5 text-slate-700 whitespace-nowrap">
@@ -1654,7 +1658,7 @@ function UnlinkedTransferPairs() {
                   {utpSorted.map((row) => { const i = rows.indexOf(row); return (
                     <tr key={i} className={cn(checked.has(i) ? 'bg-blue-50' : i % 2 === 0 ? 'bg-white' : 'bg-slate-50')}>
                       <td className="px-2 py-1.5"><input type="checkbox" checked={checked.has(i)} onChange={() => {
-                        setChecked(prev => { const s = new Set(prev); s.has(i) ? s.delete(i) : s.add(i); return s })
+                        setChecked(prev => { const s = new Set(prev); if (s.has(i)) s.delete(i); else s.add(i); return s })
                       }} /></td>
                       {UTP_COLS.map(c => <td key={c} className="px-3 py-1.5 text-slate-700 whitespace-nowrap">{String(row[c] ?? '')}</td>)}
                     </tr>
@@ -1834,7 +1838,7 @@ function FixTransferSignMismatches() {
                   {ftsSorted.map((row) => { const i = rows.indexOf(row); return (
                     <tr key={i} className={cn(checked.has(i) ? 'bg-blue-50' : i % 2 === 0 ? 'bg-white' : 'bg-slate-50')}>
                       <td className="px-2 py-1.5"><input type="checkbox" checked={checked.has(i)} onChange={() => {
-                        setChecked(prev => { const s = new Set(prev); s.has(i) ? s.delete(i) : s.add(i); return s })
+                        setChecked(prev => { const s = new Set(prev); if (s.has(i)) s.delete(i); else s.add(i); return s })
                       }} /></td>
                       {FTS_COLS.map(c => <td key={c} className="px-3 py-1.5 text-slate-700 whitespace-nowrap">{String(row[c] ?? '')}</td>)}
                     </tr>
@@ -1978,7 +1982,7 @@ function FixMissingInvCashLinks() {
                   {fmlSorted.map((row) => { const i = rows.indexOf(row); return (
                     <tr key={i} className={cn(checked.has(i) ? 'bg-blue-50' : i % 2 === 0 ? 'bg-white' : 'bg-slate-50')}>
                       <td className="px-2 py-1.5"><input type="checkbox" checked={checked.has(i)} onChange={() => {
-                        setChecked(prev => { const s = new Set(prev); s.has(i) ? s.delete(i) : s.add(i); return s })
+                        setChecked(prev => { const s = new Set(prev); if (s.has(i)) s.delete(i); else s.add(i); return s })
                       }} /></td>
                       {FML_COLS.map(c => <td key={c} className="px-3 py-1.5 text-slate-700 whitespace-nowrap">{String(row[c] ?? '')}</td>)}
                     </tr>
@@ -1999,7 +2003,7 @@ function FixDuplicateInvCashLinks() {
   const [confirm, setConfirm] = useState(false)
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
-  const { data: rows = [], isLoading, refetch } = useQuery({
+  const { data: rows = NO_ROWS, isLoading, refetch } = useQuery({
     queryKey: ['duplicate-inv-cash-links'], queryFn: getDuplicateInvCashLinks, staleTime: 30_000,
   })
 
@@ -2014,7 +2018,7 @@ function FixDuplicateInvCashLinks() {
     () => new Set((rows as Row[]).filter(r => !r.amount_matches).map(r => r.investments_id as number)),
     [rows],
   )
-  useEffect(() => { setChecked(new Set(mismatchIds)) }, [mismatchIds])
+  if (useOnChange(mismatchIds)) setChecked(new Set(mismatchIds))
 
   const fixMut = useMutation({
     mutationFn: (ids: number[]) => fixDuplicateInvCashLinks(ids),
@@ -2071,7 +2075,7 @@ function FixDuplicateInvCashLinks() {
                     return (
                       <tr key={id} className={cn(checked.has(id) ? 'bg-blue-50' : 'bg-white')}>
                         <td className="px-2 py-1.5"><input type="checkbox" checked={checked.has(id)} onChange={() => {
-                          setChecked(prev => { const s = new Set(prev); s.has(id) ? s.delete(id) : s.add(id); return s })
+                          setChecked(prev => { const s = new Set(prev); if (s.has(id)) s.delete(id); else s.add(id); return s })
                         }} /></td>
                         {COLS.map(c => <td key={c} className="px-3 py-1.5 text-slate-700 whitespace-nowrap">{c === 'amount_matches' ? (row[c] ? '✓' : '✗ MISMATCH') : String(row[c] ?? '')}</td>)}
                       </tr>
@@ -2101,7 +2105,8 @@ function LogViewer() {
   })
 
   const LEVELS = ['ERROR', 'WARNING', 'INFO', 'DEBUG']
-  const sourcesFound: Record<string, string> = (data as any)?.sources_found ?? {}
+  const logs = data as { sources_found?: Record<string, string>; lines?: number } | undefined
+  const sourcesFound: Record<string, string> = logs?.sources_found ?? {}
   const noFilesFound = Object.keys(sourcesFound).length === 0
 
   function downloadLog() {
@@ -2177,7 +2182,7 @@ function LogViewer() {
             {!noFilesFound && (
               <p className="text-xs text-slate-500">
                 Available: {Object.entries(sourcesFound).map(([k, v]) => <span key={k} title={v} className="mr-2"><strong>{k}</strong></span>)}
-                · {(data as any)?.lines ?? 0} line(s) shown
+                · {logs?.lines ?? 0} line(s) shown
               </p>
             )}
             <pre className="bg-slate-900 text-green-400 text-xs rounded-lg p-4 overflow-auto max-h-[calc(100dvh-380px)] whitespace-pre-wrap">
@@ -2950,7 +2955,7 @@ function Replication() {
   if (error || !data) return <Alert type="error">Could not read the replication status.</Alert>
 
   const ok = data.configured && data.problems.length === 0
-  const Field = ({ label, value }: { label: string; value: React.ReactNode }) => (
+  const field = ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div className="rounded-lg border border-slate-200 bg-white p-3">
       <div className="text-xs text-slate-500">{label}</div>
       <div className="font-mono text-sm text-slate-800 mt-0.5">{value}</div>
@@ -2981,10 +2986,10 @@ function Replication() {
       )}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Field label="This database" value={data.role === 'primary' ? 'Primary' : 'Standby (read-only)'} />
-        <Field label="WAL level" value={data.wal_level} />
-        <Field label="Max standby connections" value={data.max_wal_senders} />
-        <Field label="Changes kept for a standby, at most" value={data.max_slot_wal_keep_size === '-1' ? 'no limit' : data.max_slot_wal_keep_size} />
+        {field({ label: "This database", value: data.role === 'primary' ? 'Primary' : 'Standby (read-only)' })}
+        {field({ label: "WAL level", value: data.wal_level })}
+        {field({ label: "Max standby connections", value: data.max_wal_senders })}
+        {field({ label: "Changes kept for a standby, at most", value: data.max_slot_wal_keep_size === '-1' ? 'no limit' : data.max_slot_wal_keep_size })}
       </div>
 
       {data.role === 'primary' && data.configured && (
@@ -3049,10 +3054,10 @@ function Replication() {
           <CardHeader><CardTitle>📥 Receiving from the primary</CardTitle></CardHeader>
           <CardBody>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <Field label="Status" value={stateBadge(data.receiver.status === 'streaming', data.receiver.status)} />
-              <Field label="Primary" value={data.receiver.sender_host ? `${data.receiver.sender_host}:${data.receiver.sender_port}` : '—'} />
-              <Field label="Received, not yet applied" value={fmtBytes(data.receiver.replay_gap_bytes)} />
-              <Field label="Last change applied" value={fmtDateTime(data.receiver.last_replayed_at, true)} />
+              {field({ label: "Status", value: stateBadge(data.receiver.status === 'streaming', data.receiver.status) })}
+              {field({ label: "Primary", value: data.receiver.sender_host ? `${data.receiver.sender_host}:${data.receiver.sender_port}` : '—' })}
+              {field({ label: "Received, not yet applied", value: fmtBytes(data.receiver.replay_gap_bytes) })}
+              {field({ label: "Last change applied", value: fmtDateTime(data.receiver.last_replayed_at, true) })}
             </div>
           </CardBody>
         </Card>

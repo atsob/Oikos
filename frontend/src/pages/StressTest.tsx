@@ -1,13 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
 import { Button, Spinner, Tooltip, DateInput } from '@/components/ui'
 import { fmtEur, plotLayout } from '@/lib/utils'
-import { useTheme } from '@/lib/theme'
+import { useTheme } from '@/lib/themeContext'
 import { getStressAssumptions, runRateShock, runStressReplay } from '@/lib/api'
+import { useOnChange } from '@/lib/useOnChange'
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 
 // ── Types (mirror api/routers/stress.py) ─────────────────────────────────────
 type Scenario = { id: string; name: string; start: string; end: string; yield_change_pp: number; desc: string }
@@ -62,7 +62,7 @@ function Kpi({ label, value, sub, tip, color }: { label: string; value: string; 
 // A number input that lets you type "-" or "1." without fighting the controlled value.
 function NumField({ value, onChange, className = 'w-20' }: { value: number; onChange: (n: number) => void; className?: string }) {
   const [txt, setTxt] = useState(String(value))
-  useEffect(() => { setTxt(String(value)) }, [value])
+  if (useOnChange(value)) setTxt(String(value))
   return (
     <input type="text" inputMode="decimal" value={txt} className={`${className} rounded border border-slate-300 px-2 py-1 text-sm text-right`}
       onChange={e => {
@@ -218,14 +218,14 @@ function RateShockSection({ accountIds, defaults }: { accountIds?: number[]; def
   const [shock, setShock] = useState(1)
   const [months, setMonths] = useState(12)
   const [draft, setDraft] = useState<Assumptions['rate_shock']>(defaults.rate_shock)
-  const [applied, setApplied] = useState<{ shock: number; months: number; rs: Assumptions['rate_shock'] } | null>(null)
+  // The default shock runs at once, so the page opens with a result.
+  const [applied, setApplied] = useState<{ shock: number; months: number; rs: Assumptions['rate_shock'] } | null>(() => ({ shock: 1, months: 12, rs: defaults.rate_shock }))
 
   const { data, isFetching, error } = useQuery({
     queryKey: ['stress-rate', accountIds, applied],
     queryFn: () => runRateShock({ accountIds, shockPp: applied!.shock, periodMonths: applied!.months, assumptions: { rate_shock: applied!.rs } }),
     enabled: applied != null,
   })
-  useEffect(() => { setApplied({ shock: 1, months: 12, rs: defaults.rate_shock }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const res = data as RateResult | undefined
   const run = () => setApplied({ shock, months, rs: draft })
   const setEq = (k: string, n: number) => setDraft(d => ({ ...d, equity_sensitivity: { ...d.equity_sensitivity, [k]: n } }))
@@ -355,7 +355,8 @@ function ReplaySection({ accountIds, defaults }: { accountIds?: number[]; defaul
   const [custom, setCustom] = useState({ name: 'My window', start: '2015-06-01', end: '2016-02-11', yield: 0 })
   const [fallback, setFallback] = useState(defaults.replay.fallback_returns)
   const [yields, setYields] = useState<Record<string, number>>(Object.fromEntries(scenarios.map(s => [s.id, s.yield_change_pp])))
-  const [applied, setApplied] = useState<{ picked: string[]; custom: typeof custom | null; fallback: typeof fallback; yields: typeof yields } | null>(null)
+  // Every scenario runs at once, so the page opens with a result.
+  const [applied, setApplied] = useState<{ picked: string[]; custom: typeof custom | null; fallback: typeof fallback; yields: typeof yields } | null>(() => ({ picked: scenarios.map(s => s.id), custom: null, fallback: defaults.replay.fallback_returns, yields }))
   const [openId, setOpenId] = useState<string | null>(null)
 
   const { data, isFetching, error } = useQuery({
@@ -367,7 +368,6 @@ function ReplaySection({ accountIds, defaults }: { accountIds?: number[]; defaul
     }),
     enabled: applied != null,
   })
-  useEffect(() => { setApplied({ picked: scenarios.map(s => s.id), custom: null, fallback: defaults.replay.fallback_returns, yields }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const res = data as ReplayResult | undefined
   const run = () => setApplied({ picked, custom: useCustom ? custom : null, fallback, yields })
   const toggle = (id: string) => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id])

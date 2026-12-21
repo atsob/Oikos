@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, Link2, Undo2 } from 'lucide-react'
 import { fmtDate, fmtEur } from '@/lib/utils'
-import { getRecurringLinked, acknowledgeRecurringLink, rejectRecurringLink, applyExistingForDraft, type RecurringTwin } from '@/lib/api'
+import { acknowledgeRecurringLink, rejectRecurringLink, applyExistingForDraft, type RecurringTwin } from '@/lib/api'
+import { useRecurringLinked } from '@/lib/useRecurringLinked'
 
 // Recurring entries already in Oikos (imported from the bank, or typed before the template came due): linked to the
 // template instead of a draft copy being made. Shown in Dashboard → Pending Drafts and Recurring → Pending Drafts.
@@ -14,10 +15,6 @@ function useRefresh() {
     qc.invalidateQueries({ queryKey: ['recurring-drafts'] })
     qc.invalidateQueries({ queryKey: ['accounts'], exact: false })
   }
-}
-
-export function useRecurringLinked() {
-  return useQuery({ queryKey: ['recurring-linked'], queryFn: getRecurringLinked })
 }
 
 /** The links made on their own, until acknowledged (OK) or undone (Not the same: unlinked, and the draft is made). */

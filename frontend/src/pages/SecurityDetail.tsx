@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react'
+import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { usePersist, useGridColumnState, useGridScrollState, useGridFilterState, useLiveRefetchInterval, useGridApi, useSettings } from '@/lib/hooks'
 import { useShownCount, countText } from '@/lib/rowCount'
 import { yahooUrl, tradingViewUrl } from '@/lib/externalLinks'
@@ -7,15 +7,14 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import AppGrid from '@/components/AppGrid'
 import Plot from '@/components/Plot'
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 import { ArrowLeft, Plus, Trash2, Pencil, Save, X, Search, ArrowLeftRight } from 'lucide-react'
-import {
-  Card, CardBody, PageHeader, Button, Input, Spinner, StatCard, ColumnsMenu, CopyToExcelButton, AG_GRID_COLUMN_TYPES, Tooltip, DateInput } from '@/components/ui'
+import { Card, CardBody, PageHeader, Button, Input, Spinner, StatCard, ColumnsMenu, CopyToExcelButton, Tooltip, DateInput } from '@/components/ui'
+import { AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
-import { plotLayout, plotAxis, fmtNum, fmtPct, fmtEur, fmtDate, todayLocal, toLocalISODate } from '@/lib/utils'
+import { plotLayout, plotAxis, fmtNum, fmtPct, fmtEur, fmtDate, todayLocal, toLocalISODate, daysAgoLocal } from '@/lib/utils'
 import { usePhone } from '@/lib/useMedia'
 import { MobileCard } from '@/components/mobile'
-import { useTheme } from '@/lib/theme'
+import { useTheme } from '@/lib/themeContext'
 import type { FundCountryRow } from '@/lib/api'
 import {
   getSecurities, getPriceHistory, getTechnicalLevels, addPrice, deletePrice, deletePricesBulk,
@@ -35,10 +34,12 @@ import {
   getNews, markNewsRead,
   getAlertsDefinitions, saveAlert, toggleAlert, deleteAlert,
 } from '@/lib/api'
-import { InvTransactionModal, emptyInvForm, createInvestment, updateInvestment, deleteInvestment } from '@/components/InvTransactionModal'
+import { InvTransactionModal } from '@/components/InvTransactionModal'
+import { emptyInvForm, createInvestment, updateInvestment, deleteInvestment } from '@/lib/invTransaction'
 import type { InvFormData } from '@/components/InvTransactionModal'
 import { InvTransferModal } from '@/components/InvTransferModal'
-import { SecurityFormFields, EMPTY_SECURITY_FORM } from '@/components/SecurityForm'
+import { SecurityFormFields } from '@/components/SecurityForm'
+import { EMPTY_SECURITY_FORM } from '@/lib/securityForm'
 import { NewsList } from '@/pages/News'
 import { BenchmarkTab } from '@/pages/Reports'
 import type { NewsItem } from '@/pages/News'
@@ -48,6 +49,7 @@ import { PeriodSelector } from '@/components/PeriodSelector'
 import { SrSummary, LineToggles } from '@/components/SupportResistance'
 import { srTraces, groupLegends, filterLines } from '@/lib/technical'
 import { CurrencyLink, CurrencyCell } from '@/components/CurrencyLink'
+import { useOnChange } from '@/lib/useOnChange'
 
 
 function fmt(n: unknown, dec = 4) { return fmtNum(n != null ? Number(n) : null, dec) }
@@ -832,13 +834,13 @@ function InvestmentTransactionsTab({ secId }: { secId: number }) {
 
   // Same modal used by the Investments register page — new transactions here start
   // pre-filled with this security, matching what "New Transaction" does there.
-  const openNew = useCallback(() => {
+  const openNew = () => {
     setEditId(null)
     setForm({ ...emptyInvForm(), securities_id: String(secId) })
     setSaveError(null); setModalOpen(true)
-  }, [secId])
+  }
 
-  const openEdit = useCallback((row: Record<string, unknown>) => {
+  const openEdit = (row: Record<string, unknown>) => {
     setForm({
       accounts_id: row.accounts_id != null ? String(row.accounts_id) : '',
       securities_id: row.securities_id != null ? String(row.securities_id) : String(secId),
@@ -857,7 +859,7 @@ function InvestmentTransactionsTab({ secId }: { secId: number }) {
     })
     setEditId(Number(row.id))
     setSaveError(null); setModalOpen(true)
-  }, [secId])
+  }
 
   const handleSave = async () => {
     setSaving(true); setSaveError(null)
@@ -1591,6 +1593,7 @@ function CorporateActionsTab({ secId, security }: { secId: number; security: Rec
   // The Dividends tab's rows: a dividend that is already known there (ex-date, pay date, amount per share) is offered here instead of being retyped
   const { data: divData } = useQuery({ queryKey: ['sec-dividends', secId], queryFn: () => getSecurityDividends(secId) })
   const divRows = useMemo(() => ((divData ?? []) as { id: number; ex_date: string; pay_date: string | null; amount: number; ca_id: number | null; paid_as?: string | null }[]), [divData])
+  const [preview, setPreview] = useState<Record<string, unknown>[] | null>(null)
   const applyDividendRow = (r: { ex_date: string; pay_date: string | null; amount: number; paid_as?: string | null }) => {
     setExDate(r.ex_date)
     if (r.pay_date) setDate(r.pay_date)
@@ -1599,25 +1602,21 @@ function CorporateActionsTab({ secId, security }: { secId: number; security: Rec
     setPreview(null)
   }
   // Start from the latest dividend that is not booked yet (if it is recent) — the usual case is booking what the Dividends tab just showed
-  const divAutoFilled = React.useRef(false)
-  React.useEffect(() => {
-    if (divAutoFilled.current || !divRows.length) return
-    divAutoFilled.current = true
-    const cutoff = toLocalISODate(new Date(Date.now() - 120 * 86400000))
+  const [divAutoFilled, setDivAutoFilled] = useState(false)
+  if (!divAutoFilled && divRows.length) {
+    setDivAutoFilled(true)
     const next = divRows.find(r => r.ca_id == null)
-    if (next && next.ex_date >= cutoff) applyDividendRow(next)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [divRows])
+    if (next && next.ex_date >= daysAgoLocal(120)) applyDividendRow(next)
+  }
 
   // Keep taxRate in sync when tax rules load or security changes
-  React.useEffect(() => { setTaxRate(defaultTaxRate) }, [defaultTaxRate])
+  if (useOnChange(defaultTaxRate)) setTaxRate(defaultTaxRate)
 
   const switchEventGroup = (eg: EventGroup) => {
     setEventGroup(eg)
     if (eg === 'dividend') setTaxRate(defaultTaxRate)
   }
 
-  const [preview, setPreview] = useState<Record<string, unknown>[] | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [executeMsg, setExecuteMsg] = useState<{ ok: boolean; text: string } | null>(null)
 

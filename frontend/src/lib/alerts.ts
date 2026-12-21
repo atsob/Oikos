@@ -1,0 +1,78 @@
+import type { AlertRow } from '@/components/alerts'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { getAlerts, dismissAlert, dismissAlertGroup } from '@/lib/api'
+
+// Alert groups, in display order — the same groups as database/alert_groups.py. Each has
+// its own header, count, collapse state and "Dismiss group".
+export const ALERT_GROUPS: { id: string; label: string; hint: string }[] = [
+  { id: 'sr', label: 'Support / Resistance', hint: 'Holdings, Watchlist and the currencies you are exposed to approaching or breaking a support or resistance level (1-year daily closes).' },
+  { id: 'price', label: 'Price Alerts', hint: 'Your own above/below thresholds on a security price or a currency rate (Market Data → Alerts, or the Alerts tab of a security or currency). Dismissing one silences it until the price crosses back and triggers again.' },
+  { id: 'signals', label: 'Signals', hint: 'Signal changes, golden/death cross, trailing stop and Altman Z-Score zone changes.' },
+  { id: 'action', label: 'Action', hint: 'A held security whose Action verdict (Securities Analysis → Portfolio Action Signals) moves between Reduce / Sell, Hold and Add — smoothed, so it does not flap day to day.' },
+  { id: 'events', label: 'Upcoming Events', hint: 'Bond maturities and coupons, dividend payments, loan payments, and card statements the paying account cannot cover, due soon. Dismissing one silences that event only.' },
+  { id: 'corporate', label: 'Corporate Actions & Data', hint: 'Stock splits and split-amount mismatches.' },
+  { id: 'portfolio', label: 'Portfolio', hint: 'Allocation drift beyond your thresholds.' },
+  { id: 'system', label: 'System', hint: 'Database replication to a standby that stopped or fell behind (Tools → Database → Replication), and in January the notice that the Year in Review of last year is ready. Dismissing one silences it until it happens again.' },
+]
+
+export const LEVEL_RANK: Record<string, number> = { error: 0, warning: 1, info: 2 }
+
+export const alertGroupOf = (a: AlertRow) => (ALERT_GROUPS.some(x => x.id === a.group) ? String(a.group) : 'portfolio')
+
+export const alertTarget = (a: AlertRow) => a.securities_id != null ? `/securities/${a.securities_id}`
+  : a.currencies_id != null ? `/currencies/${a.currencies_id}`
+  : typeof a.link === 'string' && a.link.startsWith('/') ? a.link : null      // an app page, e.g. the Year in Review notice
+
+export const worstLevel = (list: AlertRow[]) => list.reduce((w, a) => Math.min(w, LEVEL_RANK[String(a.level)] ?? 3), 3)
+
+export const levelDot = (rank: number) => rank === 0 ? 'bg-red-500' : rank === 1 ? 'bg-amber-500' : 'bg-blue-500'
+
+export function groupAlerts(rows: AlertRow[]) {
+  const m = new Map<string, AlertRow[]>()
+  for (const a of rows) {
+    const g = alertGroupOf(a)
+    m.set(g, [...(m.get(g) ?? []), a])
+  }
+  for (const list of m.values()) list.sort((x, y) => (LEVEL_RANK[String(x.level)] ?? 3) - (LEVEL_RANK[String(y.level)] ?? 3))
+  return m
+}
+
+export function useTriggeredAlerts() {
+  const qc = useQueryClient()
+  const { data: alerts = [], isLoading, isFetching, refetch } = useQuery({
+    queryKey: ['triggered-alerts'],
+    queryFn: getAlerts,
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: 5 * 60 * 1000,
+  })
+  // Dismissing removes the just-dismissed row(s) from the cached list directly
+  // instead of invalidating/refetching — /dashboard/alerts recomputes several
+  // live checks (Golden/Death Cross, Trailing Stop, Support / Resistance, etc.) that
+  // take several seconds, and a dismiss doesn't change any of that, only which rows
+  // are dismissed. The 5-minute refetchInterval above still keeps the list
+  // eventually consistent with the server.
+  const removeAlerts = (predicate: (a: AlertRow) => boolean) => {
+    qc.setQueryData<AlertRow[]>(['triggered-alerts'], (old) => (old ?? []).filter(a => !predicate(a)))
+  }
+  // Optimistic: the row(s) leave the list the moment the button is pressed, and come back only if the server refuses.
+  const optimistic = (predicate: (a: AlertRow) => boolean) => async () => {
+    await qc.cancelQueries({ queryKey: ['triggered-alerts'] })
+    const previous = qc.getQueryData<AlertRow[]>(['triggered-alerts'])
+    removeAlerts(predicate)
+    return { previous }
+  }
+  const restore = (_e: unknown, _v: unknown, ctx?: { previous?: AlertRow[] }) => {
+    if (ctx?.previous) qc.setQueryData(['triggered-alerts'], ctx.previous)
+  }
+  const dismissOne = useMutation({
+    mutationFn: (a: AlertRow) => dismissAlert(a),
+    onMutate: (a: AlertRow) => optimistic(x => x.key === a.key)(),
+    onError: restore,
+  })
+  const dismissGroup = useMutation({
+    mutationFn: ({ group, list }: { group: string; list: AlertRow[] }) => dismissAlertGroup(group, list),
+    onMutate: ({ group }) => optimistic(x => alertGroupOf(x) === group)(),
+    onError: restore,
+  })
+  return { alerts: alerts as AlertRow[], isLoading, isFetching, refetch, dismissOne, dismissGroup }
+}

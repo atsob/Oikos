@@ -1,23 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getFxRates, getLinkedAccount, getHoldings } from '@/lib/api'
-import { api, invalidatePnl } from '@/lib/api'
-import { Input, Button, useEscapeKey, AccountOptions } from '@/components/ui'
-import { todayLocal } from '@/lib/utils'
+import { Input, Button, AccountOptions } from '@/components/ui'
+import { useEscapeKey } from '@/lib/uiHooks'
 import { X, Save } from 'lucide-react'
-
-export const ACTIONS = [
-  'Buy', 'Sell', 'Dividend', 'Reinvest', 'Split',
-  'ShrIn', 'ShrOut', 'IntInc', 'CashIn', 'CashOut',
-  'Grant', 'Vest', 'Exercise', 'Expire', 'MiscExp', 'MiscInc', 'RtrnCap',
-]
-
-export const INSTRUMENT_TYPES = [
-  '', 'Stock', 'ETF', 'Bond', 'CFD', 'CEF', 'CFDOnETF', 'CFDOnStock',
-  'CFDOnIndex', 'CFDOnFutures', 'CFDOnFund', 'Fund', 'Option', 'FX Spot', 'Other',
-]
-
-export const CASH_ACTIONS = new Set(['Buy', 'Sell', 'Dividend', 'IntInc', 'RtrnCap', 'MiscExp', 'MiscInc', 'CashOut', 'CashIn'])
+import { ACTIONS, CASH_ACTIONS, INSTRUMENT_TYPES } from '@/lib/invTransaction'
 
 // Actions that act on shares/units you must already hold in this account —
 // as opposed to Buy/ShrIn/Grant, which can establish a brand-new position.
@@ -47,30 +34,6 @@ export interface InvFormData {
   description: string
   cash_account_id: string
 }
-
-export const emptyInvForm = (): InvFormData => ({
-  accounts_id: '',
-  securities_id: '',
-  date: todayLocal(),
-  action: 'Buy',
-  quantity: '',
-  price_per_share: '',
-  commission: '',
-  fx_rate: '1',
-  total_amount_acccur: '',
-  total_amount_seccur: '',
-  tax_amount: '',
-  instrument_type: '',
-  description: '',
-  cash_account_id: '',
-})
-
-export const createInvestment = (data: Record<string, unknown>) =>
-  api.post('/investments/transactions', data).then(r => { invalidatePnl(); return r.data })
-export const updateInvestment = (id: number, data: Record<string, unknown>) =>
-  api.put(`/investments/transactions/${id}`, data).then(r => { invalidatePnl(); return r.data })
-export const deleteInvestment = (id: number) =>
-  api.delete(`/investments/transactions/${id}`).then(r => { invalidatePnl(); return r.data })
 
 export function InvTransactionModal({ form, onChange, accounts, allAccounts, securities, onSave, onDelete, onClose, saving, error, editId }: {
   form: InvFormData

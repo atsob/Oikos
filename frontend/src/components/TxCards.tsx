@@ -53,13 +53,11 @@ export function TxCards({ rows, currency, loading, hasMore, loadingMore, onMore,
 }) {
   if (loading) return <div className="flex justify-center py-12"><Spinner /></div>
   if (!rows.length) return <p className="text-sm text-slate-400 text-center py-12">No transactions in this period.</p>
-  let lastDay = ''
   return (
     <div className="space-y-1.5 pb-24">
-      {rows.map(r => {
+      {rows.map((r, i) => {
         const d = day(r.date)
-        const header = d !== lastDay ? <p className="text-xs font-semibold text-slate-500 pt-3 pb-1 px-1">{fmtDate(d)}</p> : null
-        lastDay = d
+        const header = i === 0 || d !== day(rows[i - 1].date) ? <p className="text-xs font-semibold text-slate-500 pt-3 pb-1 px-1">{fmtDate(d)}</p> : null
         const amount = Number(r.amount ?? 0)
         const splits = Number(r.split_count ?? 0) > 1
         const title = String(r.payee || r.description || (r.target_account ? transferLabel(r.target_account, amount) : '—'))
@@ -96,13 +94,11 @@ export function InvCards({ rows, loading, hasMore, loadingMore, onMore, onOpen, 
 }) {
   if (loading) return <div className="flex justify-center py-12"><Spinner /></div>
   if (!rows.length) return <p className="text-sm text-slate-400 text-center py-12">No transactions in this period.</p>
-  let lastDay = ''
   return (
     <div className="space-y-1.5 pb-24">
-      {rows.map(r => {
+      {rows.map((r, i) => {
         const d = day(r.date)
-        const header = d !== lastDay ? <p className="text-xs font-semibold text-slate-500 pt-3 pb-1 px-1">{fmtDate(d)}</p> : null
-        lastDay = d
+        const header = i === 0 || d !== day(rows[i - 1].date) ? <p className="text-xs font-semibold text-slate-500 pt-3 pb-1 px-1">{fmtDate(d)}</p> : null
         const action = String(r.action ?? '')
         const trade = r.quantity != null && Number(r.quantity) !== 0
         const total = Number(r.total ?? 0)

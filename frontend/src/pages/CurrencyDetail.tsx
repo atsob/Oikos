@@ -4,15 +4,13 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import AppGrid from '@/components/AppGrid'
 import Plot from '@/components/Plot'
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 import { ArrowLeft, Plus, Trash2, Search } from 'lucide-react'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
-import {
-  Card, CardBody, PageHeader, Button, Input, Spinner, StatCard, ColumnsMenu, CopyToExcelButton, AG_GRID_COLUMN_TYPES, AccountLink, Tooltip,
-} from '@/components/ui'
+import { Card, CardBody, PageHeader, Button, Input, Spinner, StatCard, ColumnsMenu, CopyToExcelButton, AccountLink, Tooltip } from '@/components/ui'
+import { AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import { plotLayout, plotAxis, fmt, fmtNum, fmtPct, fmtEur, todayLocal } from '@/lib/utils'
 import { getReportingFx } from '@/lib/settings'
-import { useTheme } from '@/lib/theme'
+import { useTheme } from '@/lib/themeContext'
 import { getAlertsDefinitions, getCurrencies, getCurrencyDetail, getCurrencyHistory, getTechnicalLevels, getCurrencyFxEffect, getFxRates, addFxRate, deleteFxRate, importFxFromFile, FX_EFFECT_PERIODS } from '@/lib/api'
 import type { SrSource, CurrencyDetail as CurrencyDetailData, FxEffectPeriod, FxEffectPosition } from '@/lib/api'
 import { periodToFromDate, type ChartPeriod } from '@/lib/chartPeriods'

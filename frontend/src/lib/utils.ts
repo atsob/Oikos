@@ -74,6 +74,23 @@ export function todayLocal(): string {
   return toLocalISODate(new Date())
 }
 
+/** Whole days from now until the start of a YYYY-MM-DD date (negative once past). */
+export function daysUntil(isoDate: string): number {
+  return Math.ceil((new Date(isoDate + 'T00:00:00').getTime() - Date.now()) / 86400000)
+}
+
+/** The current time in whole seconds since the epoch. */
+export function nowSeconds(): number {
+  return Date.now() / 1000
+}
+
+/** The local date `days` days before today, as YYYY-MM-DD. */
+export function daysAgoLocal(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() - days)
+  return toLocalISODate(d)
+}
+
 /** A timestamp (ISO with time) as the App Settings date format plus the local time, 24-hour. */
 export function fmtDateTime(ts: string | null | undefined, seconds = false): string {
   if (!ts) return '—'

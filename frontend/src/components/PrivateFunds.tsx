@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
 import { Button, Card, CardBody, CardHeader, CardTitle, Input, Select, Spinner, Tooltip } from '@/components/ui'
-import { useTheme } from '@/lib/theme'
+import { useTheme } from '@/lib/themeContext'
 import { fmtEur, fmtNum, plotLayout } from '@/lib/utils'
 import {
   addPrivateFundEvent, deletePrivateFund, deletePrivateFundEvent, getPrivateFund, getPrivateFunds, savePrivateFund, updatePrivateFundEvent,

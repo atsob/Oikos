@@ -11,10 +11,10 @@ import type { PlaybookEpisode } from '@/lib/api'
 import { getMarketWatch, getMarketWatchSummary, getMarketWatchEvents, getMarketWatchPlaybook, saveMarketWatchPlaybook, getLocalWatchEvents, getLocalWatchPlaybook, saveLocalWatchPlaybook, getMarketWatchBacktest, getMarketWatchBacktestHistory, runMarketWatchBacktest } from '@/lib/api'
 import { Card, CardBody, Spinner, Button, Tooltip } from '@/components/ui'
 import { plotLayout, fmtNum, fmtDate, fmtDateTime, fmtDay, fmtDateOrMonth } from '@/lib/utils'
-import { useTheme } from '@/lib/theme'
+import { useTheme } from '@/lib/themeContext'
+import { SPELL_COLS, signed, tone } from '@/lib/marketWatchFormat'
 
 // react-plotly.js is CommonJS: depending on the bundler the component is the default export or its .default
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 
 export type Level = 'good' | 'warn' | 'bad' | 'na'
 export type Trend = 'improving' | 'worsening' | 'flat' | undefined
@@ -49,9 +49,6 @@ export function Stat({ label, value, sub, tone }: { label: string; value: string
     </div>
   )
 }
-
-export const signed = (v: number | null | undefined, d = 2, unit = '') => v == null ? '—' : `${v >= 0 ? '+' : '−'}${fmtNum(Math.abs(v), d)}${unit}`
-export const tone = (v: number | null | undefined, goodWhenDown = false) => v == null || v === 0 ? '' : ((v > 0) === goodWhenDown ? 'text-red-600' : 'text-green-700')
 
 export function Lines({ series, height = 220, lines }: { series: Record<string, { x: string[]; y: number[] }>; height?: number; lines?: { y: number; label: string }[] }) {
   const { isDark } = useTheme()
@@ -277,8 +274,6 @@ export function Grid({ rows, cols }: { rows: Row[]; cols: [string, string][] }) 
 }
 
 const EP_COLS: [string, string][] = [['Episode', 'episode'], ['Index peak', 'peak'], ['Red first fired', 'first_red'], ['Days vs peak', 'days_vs_peak'], ['S&P 500 vs peak then', 'from_peak_pct'], ['Further fall to the trough', 'further_pct']]
-export const SPELL_COLS: [string, string][] = [['Red from', 'from'], ['Until', 'until'], ['Days', 'days'], ['S&P 500', 'spx'], ['+3 months', 'm3_pct'], ['+6 months', 'm6_pct'], ['Worst fall in 6 months', 'worst_6m_pct']]
-
 function BacktestCard() {
   const qc = useQueryClient()
   const { data } = useQuery({ queryKey: ['market-watch-backtest'], queryFn: getMarketWatchBacktest, staleTime: Infinity })

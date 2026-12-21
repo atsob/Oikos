@@ -1,30 +1,15 @@
 import { cn, fmtDate } from '@/lib/utils'
-import React, { useState, useRef, useEffect, useCallback, useMemo, useContext } from 'react'
+import React, { useState, useRef, useEffect, useCallback, useContext } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { RefreshCcw, ChevronDown, Columns3, X, ClipboardCopy, Check, Calculator as CalculatorIcon, Delete, CalendarDays } from 'lucide-react'
 import { GridExportRegistry } from '@/lib/exportTable'
-import { usePersist, useSettings } from '@/lib/hooks'
+import { useSettings } from '@/lib/hooks'
 import { PhoneTitleContext } from '@/lib/phoneTitle'
 import { CASH_ACCOUNT_TYPES, INVESTMENT_ACCOUNT_TYPES } from '@/lib/accountTypes'
 import type { GridApi } from 'ag-grid-community'
-
-// AG Grid's built-in 'numericColumn' type only sets alignment (right-aligned header/cell) —
-// it doesn't include a filter, so columns using it still fall back to defaultColDef's text
-// filter (Contains/Equals/...). Pass this as the columnTypes prop on every AgGridReact
-// instance so those columns get numeric operators (>, <, =, etc.) instead.
-export const AG_GRID_COLUMN_TYPES = {
-  numericColumn: { filter: 'agNumberColumnFilter' as const },
-}
-
-// ── Escape-key hook (call inside any modal with the close handler) ────────────
-export function useEscapeKey(onClose: () => void) {
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', handler)
-    return () => document.removeEventListener('keydown', handler)
-  }, [onClose])
-}
+import { ACCOUNT_TYPE_ORDER } from '@/lib/uiHooks'
+import { useOnChange } from '@/lib/useOnChange'
 
 // ── Card ──────────────────────────────────────────────────────────────────────
 export function Card({ className, children }: { className?: string; children: React.ReactNode }) {
@@ -221,7 +206,7 @@ export const DateInput = React.forwardRef<HTMLInputElement, React.InputHTMLAttri
     const [text, setText] = useState(shown)
     const [editing, setEditing] = useState(false)
     const pickerRef = useRef<HTMLInputElement>(null)
-    useEffect(() => { if (!editing) setText(shown) }, [shown, editing])
+    if (useOnChange([shown, editing]) && !editing) setText(shown)
 
     const emit = (v: string) => {
       if (v === iso) return
@@ -438,14 +423,6 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
   )
 )
 Select.displayName = 'Select'
-
-// ── AccountOptions ────────────────────────────────────────────────────────────
-// Canonical account-type order, matching the Accounts_Type Postgres enum.
-export const ACCOUNT_TYPE_ORDER = [
-  'Cash', 'Checking', 'Savings', 'Credit Card',
-  'Brokerage', 'Pension', 'Other Investment', 'Margin',
-  'Loan', 'Real Estate', 'Vehicle', 'Asset', 'Liability', 'Other',
-]
 
 // Renders <optgroup> blocks (one per account type present, in canonical order) for a
 // native <select>/<Select> — drop-in replacement for `accounts.map(a => <option>...)`
@@ -842,68 +819,6 @@ export function CopyToExcelButton({ gridApi, getRows }: {
     </button>
     </span>
   )
-}
-
-// ── useSortTable ───────────────────────────────────────────────────────────────
-function _sortRows<T>(data: T[], sortKey: string | null, sortDir: 'asc' | 'desc'): T[] {
-  if (!sortKey) return data
-  return [...data].sort((a, b) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const av = (a as any)[sortKey], bv = (b as any)[sortKey]
-    if (av == null && bv == null) return 0
-    if (av == null) return 1
-    if (bv == null) return -1
-    if (typeof av === 'number' && typeof bv === 'number')
-      return sortDir === 'asc' ? av - bv : bv - av
-    return sortDir === 'asc'
-      ? String(av).localeCompare(String(bv))
-      : String(bv).localeCompare(String(av))
-  })
-}
-
-export function useSortTable<T>(
-  data: T[],
-  defaultKey: string | null = null,
-  defaultDir: 'asc' | 'desc' = 'asc'
-) {
-  const [sortKey, setSortKey] = useState<string | null>(defaultKey)
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(defaultDir)
-
-  const toggleSort = useCallback((key: string) => {
-    setSortKey(key)
-    setSortDir(d => sortKey === key ? (d === 'asc' ? 'desc' : 'asc') : 'asc')
-  }, [sortKey])
-
-  const sorted = useMemo(() => _sortRows(data, sortKey, sortDir), [data, sortKey, sortDir])
-
-  return { sorted, sortKey, sortDir, toggleSort }
-}
-
-// Same as useSortTable, but the sort column/direction is saved server-side (via
-// usePersist) under `persistKey` instead of living in component state — so it
-// survives navigating away (e.g. clicking into a Security Detail page) and back,
-// instead of resetting to defaultKey/defaultDir on every remount.
-export function useSortTablePersisted<T>(
-  data: T[],
-  persistKey: string,
-  defaultKey: string | null = null,
-  defaultDir: 'asc' | 'desc' = 'asc'
-) {
-  const [sortKey, setSortKey] = usePersist<string | null>(`${persistKey}:key`, defaultKey)
-  const [sortDir, setSortDir] = usePersist<'asc' | 'desc'>(`${persistKey}:dir`, defaultDir)
-
-  const toggleSort = useCallback((key: string) => {
-    setSortDir(sortKey === key ? (sortDir === 'asc' ? 'desc' : 'asc') : 'asc')
-    setSortKey(key)
-  }, [sortKey, sortDir, setSortKey, setSortDir])
-
-  const setSort = useCallback((key: string, dir: 'asc' | 'desc') => {
-    setSortKey(key); setSortDir(dir)
-  }, [setSortKey, setSortDir])
-
-  const sorted = useMemo(() => _sortRows(data, sortKey, sortDir), [data, sortKey, sortDir])
-
-  return { sorted, sortKey, sortDir, toggleSort, setSort }
 }
 
 // ── MobileSort ────────────────────────────────────────────────────────────────

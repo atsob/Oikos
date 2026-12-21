@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
 import { Button, Card, CardBody, CardHeader, CardTitle, Input, Select, Spinner, Tooltip } from '@/components/ui'
-import { useTheme } from '@/lib/theme'
+import { useTheme } from '@/lib/themeContext'
 import { usePersist } from '@/lib/hooks'
 import { fmtEur, plotLayout } from '@/lib/utils'
 import {
   compareRetirement, deleteRetirementPlan, getRetirementAssets, getRetirementPlans, getRetirementStart, projectRetirement, retirementLevers, saveRetirementPlan,
   type RetirementCompareRow, type RetirementLevers, type RetirementParams, type RetirementPlan, type RetirementResult, type RetirementStream,
 } from '@/lib/api'
+import { useOnChange } from '@/lib/useOnChange'
 
 // The Retirement Planner: your money projected to the end of the plan, with the chance it lasts (Monte Carlo), what it would take to fix a
 // shortfall, saved scenarios and what-if comparisons. The maths is on the server (database/retirement.py); this screen is the inputs and the results.
@@ -134,14 +135,14 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
   // "What you have today" can follow an Account Preset (the same presets as the Net Worth report): the amounts come from the accounts it selects.
   const [presetName] = usePersist<string>('preset_sel_retirement', 'Full Portfolio')
   const [presetIds, setPresetIds] = useState<number[] | undefined>(undefined)
-  const seenPreset = useRef<string | null>(null)
+  const [seenPreset, setSeenPreset] = useState<string | null>(null)   // the preset bar's choice as it last reported it
   const [applyFor, setApplyFor] = useState<string | null>(null)
   const assetsQ = useQuery({ queryKey: ['retirement-assets', presetIds ?? null], queryFn: () => getRetirementAssets(presetIds), staleTime: 60_000 })
   const onPreset = (ids: number[] | undefined) => {
     setPresetIds(ids)
     const key = JSON.stringify(ids ?? null)
-    if (seenPreset.current === null) { seenPreset.current = key; return }       // the bar reports its saved choice on opening: that is not a change
-    if (key !== seenPreset.current) { seenPreset.current = key; setApplyFor(key) }
+    if (seenPreset !== null && key !== seenPreset) setApplyFor(key)           // the bar reports its saved choice on opening: that is not a change
+    setSeenPreset(key)
   }
 
   const defaults = start.data?.params
@@ -152,21 +153,19 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
   }
 
   // Open the base plan, or one built from your data, once both are in.
-  useEffect(() => {
-    if (params || !defaults || !plansQ.isSuccess) return
+  if (useOnChange([defaults, plansQ.isSuccess]) && !params && defaults && plansQ.isSuccess) {
     load(plans.find(p => p.is_base) ?? plans[0] ?? null)
-  }, [defaults, plansQ.isSuccess]) // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   // A preset chosen (or its accounts changed) on screen puts its amounts into the plan.
-  useEffect(() => {
-    if (!applyFor || !assetsQ.data || JSON.stringify(presetIds ?? null) !== applyFor) return
+  if (useOnChange([applyFor, assetsQ.data, presetIds, presetName]) && applyFor && assetsQ.data && JSON.stringify(presetIds ?? null) === applyFor) {
     const a = assetsQ.data.assets
     setParams(p => p && {
       ...p, assets_source: presetIds ? presetName : undefined,
       assets: { cash: Math.round(a.cash), investments: Math.round(a.investments), pot: Math.round(a.pot), investments_cost: a.investments_cost != null ? Math.round(a.investments_cost) : null },
     })
     setLevers(null); setApplyFor(null)
-  }, [applyFor, assetsQ.data, presetIds, presetName])
+  }
 
   const dirty = !!params && !!saved && !same(params, saved)
   const debounced = useDebounced(params, 450)
@@ -199,7 +198,7 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
 
   const sug = start.data!.suggestions
   const sel = assetsQ.data?.assets ?? sug.assets                        // the accounts the preset selects, else all of them
-  const useSuggested = (what: 'assets' | 'saving' | 'spend') => {
+  const applySuggested = (what: 'assets' | 'saving' | 'spend') => {
     setParams(p => {
       if (!p) return p
       let q = clone(p)
@@ -286,7 +285,7 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
               <Num label="Pension pots (€)" tip="Occupational or private pension funds, tax-wrapped plans — money you reach through the pot's own rules." value={params.assets.pot} onChange={v => set(['assets', 'pot'], v)} step={1000} />
               <Num label="Cost of the investments (€)" tip="What you paid for them: only the gain on a sale can be taxed. Leave empty if unknown — then no gain is assumed." value={params.assets.investments_cost} onChange={v => set(['assets', 'investments_cost'], v)} step={1000} />
             </div>
-            <button className="text-xs text-blue-600 hover:underline" onClick={() => useSuggested('assets')}>Use {presetIds ? `the accounts of “${presetName}”` : 'all my accounts'}: cash {eur(sel.cash)}, investments {eur(sel.investments)}, pension {eur(sel.pot)}</button>
+            <button className="text-xs text-blue-600 hover:underline" onClick={() => applySuggested('assets')}>Use {presetIds ? `the accounts of “${presetName}”` : 'all my accounts'}: cash {eur(sel.cash)}, investments {eur(sel.investments)}, pension {eur(sel.pot)}</button>
             {params.assets_source && <p className="text-xs text-slate-400">Amounts taken from the account preset “{params.assets_source}”. Cash, investment and pension accounts count; real estate, vehicles, cards and loans do not.</p>}
             {(assetsQ.data?.notes ?? sug.notes).map(n => <p key={n} className="text-xs text-amber-600">{n}</p>)}
           </Section>
@@ -298,7 +297,7 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
               <Num label="Paid into pension pots (€)" value={params.contrib.pot} onChange={v => set(['contrib', 'pot'], v)} step={500} />
               <Num label="Yearly increase (%)" tip="How much your saving grows each year. Set it to the inflation rate to keep it constant in today's euros." value={params.contrib.growth_pct} onChange={v => set(['contrib', 'growth_pct'], v)} step={0.5} />
             </div>
-            {sug.flows.saved != null && <button className="text-xs text-blue-600 hover:underline" onClick={() => useSuggested('saving')}>Use what I saved in the last 12 months: {eur(sug.flows.saved)} (income {eur(sug.flows.income)} − spending {eur(sug.flows.expense)} − tax {eur(sug.flows.tax)})</button>}
+            {sug.flows.saved != null && <button className="text-xs text-blue-600 hover:underline" onClick={() => applySuggested('saving')}>Use what I saved in the last 12 months: {eur(sug.flows.saved)} (income {eur(sug.flows.income)} − spending {eur(sug.flows.expense)} − tax {eur(sug.flows.tax)})</button>}
           </Section>
 
           <Section title="In retirement" hint="today's euros">
@@ -306,7 +305,7 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
               <Num label="Spending a year (€)" tip="What you want to spend each year once retired, before income tax, in today's money — it is raised with inflation." value={params.spend.annual} onChange={v => set(['spend', 'annual'], v)} step={500} />
               <Num label="Change vs inflation (% a year)" tip="Spending often falls a little in real terms as people age (for example −1). 0 keeps it level with inflation." value={params.spend.real_change_pct} onChange={v => set(['spend', 'real_change_pct'], v)} step={0.5} />
             </div>
-            {sug.flows.expense != null && <button className="text-xs text-blue-600 hover:underline" onClick={() => useSuggested('spend')}>Use my spending over the last 12 months: {eur(sug.flows.expense)} (check it has no one-off purchases)</button>}
+            {sug.flows.expense != null && <button className="text-xs text-blue-600 hover:underline" onClick={() => applySuggested('spend')}>Use my spending over the last 12 months: {eur(sug.flows.expense)} (check it has no one-off purchases)</button>}
           </Section>
 
           <Section title="Income in retirement" hint={`${params.streams.length} source${params.streams.length === 1 ? '' : 's'}`}>

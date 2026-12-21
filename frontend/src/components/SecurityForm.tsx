@@ -1,21 +1,6 @@
 import type { ReactNode } from 'react'
 import { Input } from '@/components/ui'
-
-export const SECURITY_TYPES = ['Stock', 'ETF', 'Bond', 'Mutual Fund', 'Crypto', 'Option', 'Commodity', 'PF_Unit', 'CD', 'Emp. Stock Opt.', 'FX Spot', 'Market Index', 'CFD', 'Closed-End Fund', 'Other']
-
-// 'At Maturity' only makes sense for a coupon (a lump-sum bond payout) — dividends never work that way.
-export const COUPON_FREQUENCIES = ['Annual', 'Semi-Annual', 'Quarterly', 'Monthly', 'At Maturity']
-export const DIVIDEND_FREQUENCIES = ['Annual', 'Semi-Annual', 'Quarterly', 'Monthly']
-
-export const EMPTY_SECURITY_FORM: Record<string, string> = {
-  ticker: '', name: '', type: 'Stock', currencies_id: '', is_active: 'true', is_tax_exempt: 'false',
-  isin: '', sector: '', industry: '', yahoo_ticker: '', tv_symbol: '', tv_exchange: '',
-  maturity_date: '', coupon_rate: '', coupon_frequency: '', face_value: '',
-  dividend_yield: '', dividend_rate: '', dividend_frequency: '', ex_dividend_date: '',
-  dividend_pay_date: '', payout_ratio: '', five_year_avg_yield: '',
-  analyst_rating: '', analyst_target_price: '',
-  tax_category: '', issuer_id: '', country: '', dividend_paid_as: '',
-}
+import { COUPON_FREQUENCIES, DIVIDEND_FREQUENCIES, SECURITY_TYPES } from '@/lib/securityForm'
 
 function FormField({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -37,7 +22,7 @@ export function SecurityFormFields({ form, set, currencies, taxRules, issuers = 
   taxRules: Record<string, unknown>[]
   issuers?: Record<string, unknown>[]
 }) {
-  const BoolField = ({ k, label }: { k: string; label: string }) => (
+  const boolField = ({ k, label }: { k: string; label: string }) => (
     <FormField label={label}>
       <select className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" value={form[k] ?? 'false'} onChange={e => set(k, e.target.value)}>
         <option value="true">Yes</option>
@@ -65,8 +50,8 @@ export function SecurityFormFields({ form, set, currencies, taxRules, issuers = 
         </select>
       </FormField>
       <FormField label="ISIN"><Input value={form.isin} onChange={e => set('isin', e.target.value)} placeholder="US0378331005" className="font-mono" /></FormField>
-      <BoolField k="is_active" label="Is Active" />
-      <BoolField k="is_tax_exempt" label="Tax Exempt" />
+      {boolField({ k: "is_active", label: "Is Active" })}
+      {boolField({ k: "is_tax_exempt", label: "Tax Exempt" })}
       <FormField label="Tax Category">
         <select className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" value={form.tax_category ?? ''} onChange={e => set('tax_category', e.target.value)}>
           <option value="">— not set —</option>

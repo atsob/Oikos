@@ -17,12 +17,16 @@ import {
   getCreditRatings, getIssuers, upsertIssuer, getCountryList,
   getAccountInterestRates, upsertAccountInterestRateSchedule, deleteAccountInterestRateSchedule,
 } from '@/lib/api'
-import { PageHeader, Input, Button, Spinner, Card, useEscapeKey, ColumnsMenu, CopyToExcelButton, AccountOptions, AG_GRID_COLUMN_TYPES } from '@/components/ui'
+import { PageHeader, Input, Button, Spinner, Card, ColumnsMenu, CopyToExcelButton, AccountOptions } from '@/components/ui'
+import { useEscapeKey, AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import { fmtNum, fmtEur, todayLocal } from '@/lib/utils'
 import { INVESTMENT_ACCOUNT_TYPES, LINKABLE_ACCOUNT_TYPES, LOAN_LINKABLE_ASSET_TYPES, LOAN_TYPES, LOAN_LENGTH_UNITS } from '@/lib/accountTypes'
-import { PERIODICITIES } from '@/components/TxModal'
+import { PERIODICITIES } from '@/lib/txModal'
 import { Search, Plus, Trash2, Save, X, Pencil, ArrowRightLeft, Percent, Copy, Wand2, ArrowLeft } from 'lucide-react'
 import { CurrencyCell } from '@/components/CurrencyLink'
+import { useOnChange } from '@/lib/useOnChange'
+
+const NO_ROWS: never[] = []   // one empty list for every render: a `= []` default is a new array each time
 
 const INTEREST_RATE_ACCOUNT_TYPES = ['Savings', 'Checking']
 const COMPOUNDING_FREQUENCIES = ['Monthly', 'Quarterly', 'Semi-Annual', 'Annual']
@@ -91,7 +95,7 @@ function PayeesTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHandled, 
   const [autoDefaultMsg, setAutoDefaultMsg] = useState<string | null>(null)
   const [openedByLink, setOpenedByLink] = useState(false)
 
-  const { data: payees = [], isLoading } = useQuery({ queryKey: ['payees'], queryFn: () => getPayees() })
+  const { data: payees = NO_ROWS, isLoading } = useQuery({ queryKey: ['payees'], queryFn: () => getPayees() })
   const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: () => getCategories() })
   const { data: mergePreview = [] } = useQuery({
     queryKey: ['payee-tx-preview', mergeSource],
@@ -117,12 +121,13 @@ function PayeesTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHandled, 
   // Arriving here via a "?tab=Payees&edit=123" link (e.g. from News) — open that
   // payee's edit modal once its data has loaded, then tell the parent to clear the
   // link so it doesn't reopen on a later re-render or a manual tab switch back.
-  useEffect(() => {
-    if (!deepLinkEditId || isLoading) return
+  if (useOnChange([deepLinkEditId, isLoading, payees]) && deepLinkEditId && !isLoading) {
     const row = (payees as Record<string, unknown>[]).find(p => String(p.id) === deepLinkEditId)
     if (row) { openEdit(row); setOpenedByLink(true) }
-    onDeepLinkHandled?.()
-  }, [deepLinkEditId, isLoading, payees]) // eslint-disable-line react-hooks/exhaustive-deps
+  }
+  useEffect(() => {
+    if (deepLinkEditId && !isLoading) onDeepLinkHandled?.()
+  }, [deepLinkEditId, isLoading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Closing (Save or Cancel) the edit window a link opened hands back to the parent.
   const closeEdit = () => {
@@ -1332,7 +1337,7 @@ function InstitutionsTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHan
   const [error, setError] = useState<string | null>(null)
   const ratingOptions = useRatingOptions()
 
-  const { data = [], isLoading } = useQuery({ queryKey: ['institutions'], queryFn: () => getInstitutions() })
+  const { data = NO_ROWS, isLoading } = useQuery({ queryKey: ['institutions'], queryFn: () => getInstitutions() })
 
   // Read-only "Exposure" column: total EUR balance across every account at this
   // institution, any account type — reuses Dashboard's own accounts endpoint so
@@ -1366,12 +1371,13 @@ function InstitutionsTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHan
 
   // Arriving here via a "?tab=Institutions&edit=123" link (e.g. from News) — see
   // PayeesTab's identical effect above for why.
-  useEffect(() => {
-    if (!deepLinkEditId || isLoading) return
+  if (useOnChange([deepLinkEditId, isLoading, data]) && deepLinkEditId && !isLoading) {
     const row = (data as Record<string, unknown>[]).find(d => String(d.id) === deepLinkEditId)
     if (row) openEdit(row)
-    onDeepLinkHandled?.()
-  }, [deepLinkEditId, isLoading, data]) // eslint-disable-line react-hooks/exhaustive-deps
+  }
+  useEffect(() => {
+    if (deepLinkEditId && !isLoading) onDeepLinkHandled?.()
+  }, [deepLinkEditId, isLoading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const openNew = () => {
     setEditRow({})

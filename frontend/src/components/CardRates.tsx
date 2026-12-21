@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X, Trash2, Pencil } from 'lucide-react'
-import { Button, Input, Spinner, useEscapeKey } from '@/components/ui'
+import { Button, Input, Spinner } from '@/components/ui'
+import { useEscapeKey } from '@/lib/uiHooks'
 import { fmtDate } from '@/lib/utils'
 import { getCardRates, saveCardRate, deleteCardRate, type CardRate } from '@/lib/api'
 
