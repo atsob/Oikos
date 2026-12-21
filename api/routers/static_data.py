@@ -92,7 +92,7 @@ def get_payees(search: Optional[str] = Query(None), stats: bool = Query(True)):
     if stats:
         stats_select = "COUNT(t.Transactions_Id) AS transactions_count, MAX(t.Date) AS last_transaction"
         stats_join = f"LEFT JOIN Transactions t ON t.Payees_Id = p.Payees_Id{scope_sql('t.Accounts_Id')}"
-        group_by = "GROUP BY p.Payees_Id, p.Payees_Name, ch.full_path, p.Track_For_News"
+        group_by = "GROUP BY p.Payees_Id, p.Payees_Name, ch.full_path, p.Track_For_News, p.Notes"
     else:
         stats_select = "NULL::bigint AS transactions_count, NULL::date AS last_transaction"
         stats_join = ""
@@ -110,6 +110,7 @@ def get_payees(search: Optional[str] = Query(None), stats: bool = Query(True)):
                    p.Categories_Id_Default AS categories_id,
                    ch.full_path AS default_category,
                    p.Track_For_News AS track_for_news,
+                   p.Notes AS notes,
                    {stats_select}
             FROM Payees p
             {stats_join}
@@ -211,15 +212,21 @@ def upsert_payee(data: dict):
         name = data.get('name', '')
         cat_id = data.get('categories_id') or None
         track_for_news = bool(data.get('track_for_news', False))
+        # Notes are only touched when the caller sends them, so other callers that save
+        # a payee (name/category only) never wipe a note.
+        has_notes = 'notes' in data
+        notes = (data.get('notes') or '').strip() or None
         if pid:
             cur.execute(
                 "UPDATE Payees SET Payees_Name=%s, Categories_Id_Default=%s, Track_For_News=%s WHERE Payees_Id=%s",
                 (name, cat_id, track_for_news, pid)
             )
+            if has_notes:
+                cur.execute("UPDATE Payees SET Notes=%s WHERE Payees_Id=%s", (notes, pid))
         else:
             cur.execute(
-                "INSERT INTO Payees (Payees_Name, Categories_Id_Default, Track_For_News) VALUES (%s, %s, %s) RETURNING Payees_Id",
-                (name, cat_id, track_for_news)
+                "INSERT INTO Payees (Payees_Name, Categories_Id_Default, Track_For_News, Notes) VALUES (%s, %s, %s, %s) RETURNING Payees_Id",
+                (name, cat_id, track_for_news, notes)
             )
             pid = cur.fetchone()[0]
         conn_obj.commit()
