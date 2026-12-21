@@ -5,6 +5,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-22
 
 ### Improved
+- **Cash Register buttons match Investments.** New Transaction, Clear, Reconcile, Bank Sync and Recalculate Balances now sit at the top right, in the same order as on Investments; the search across all accounts moved to the right end of the filter row.
+- **Clear and Reconcile close when done.** The window closes as soon as the transactions are marked, and the list shows the new status; it stays open only to show an error.
+- **Bond Schedule boxes line up.** The four figures at the top sit on the same line, and the new box is called **Scheduled, next 12 months**.
 - **Bond Schedule: Scheduled Income for the next 12 months.** Annual Coupon Income is a year of income at current rates, which for T-bills maturing within the year assumes you roll them over. A new box next to it shows what the bonds you hold actually pay in the next 12 months: the coupons due and the T-bill discounts at maturity, with no rollover.
 
 ## 2026-12-21

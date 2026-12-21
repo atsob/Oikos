@@ -505,25 +505,8 @@ export default function Register() {
                 <div className="w-px h-5 bg-slate-200" />
               </>
             )}
-            <div className="relative">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                className="pl-8 pr-3 py-1.5 text-sm rounded-md border border-slate-300 w-36 sm:w-56 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                placeholder="Payee, description, category…"
-                value={globalSearch}
-                onChange={e => setGlobalSearch(e.target.value)}
-                onFocus={() => globalSearch.trim().length >= 2 && setGlobalOpen(true)}
-                onKeyDown={e => e.key === 'Enter' && globalSearch.trim().length >= 2 && setGlobalOpen(true)}
-              />
-            </div>
-            <button
-              className="p-1.5 rounded border border-slate-300 text-slate-500 hover:bg-slate-50"
-              onClick={() => { if (globalSearch.trim().length >= 2) setGlobalOpen(true) }}
-            >
-              <Search size={14} />
-            </button>
-            <div className="hidden sm:block w-px h-5 bg-slate-200" />
             {!readOnly && <>
+            <Button size="sm" className="hidden sm:inline-flex" onClick={() => tx.openNew(accountId!)} disabled={!accountId || Boolean(selectedAccount?.is_margin_financing)}><Plus size={14} /> New Transaction</Button>
             <Button size="sm" variant="secondary" className="hidden sm:inline-flex" onClick={() => { setClearMsg(null); setClearOpen(true) }} disabled={!accountId}>
               <CheckCheck size={14} /> Clear
             </Button>
@@ -535,7 +518,6 @@ export default function Register() {
               onClick={() => navigate(`/importers?account=${accountId}&kind=cash`)}>
               <Download size={14} /> Bank Sync
             </Button>}
-            <Button size="sm" className="hidden sm:inline-flex" onClick={() => tx.openNew(accountId!)} disabled={!accountId || Boolean(selectedAccount?.is_margin_financing)}><Plus size={14} /> New Transaction</Button>
             </>}
             {isAdmin && <div className="hidden sm:block">
               <SyncBalancesButton
@@ -604,6 +586,25 @@ export default function Register() {
             <span className="text-xs text-slate-500">Today</span>
           </label>
         </div>
+        </div>
+        <div className="flex items-center gap-2 sm:ml-auto">
+          <div className="relative">
+            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              className="pl-8 pr-3 py-1.5 text-sm rounded-md border border-slate-300 w-36 sm:w-56 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              placeholder="Payee, description, category…"
+              value={globalSearch}
+              onChange={e => setGlobalSearch(e.target.value)}
+              onFocus={() => globalSearch.trim().length >= 2 && setGlobalOpen(true)}
+              onKeyDown={e => e.key === 'Enter' && globalSearch.trim().length >= 2 && setGlobalOpen(true)}
+            />
+          </div>
+          <button
+            className="p-1.5 rounded border border-slate-300 text-slate-500 hover:bg-slate-50"
+            onClick={() => { if (globalSearch.trim().length >= 2) setGlobalOpen(true) }}
+          >
+            <Search size={14} />
+          </button>
         </div>
       </div>
 
@@ -903,9 +904,9 @@ export default function Register() {
                   if (!accountId) return
                   setClearing(true); setClearMsg(null)
                   try {
-                    const result = await clearAccount(accountId, clearDate)
-                    setClearMsg(`✓ ${result.cleared} transaction${result.cleared !== 1 ? 's' : ''} marked as cleared.`)
+                    await clearAccount(accountId, clearDate)
                     refreshGrid()
+                    setClearOpen(false)
                   } catch (e: unknown) {
                     setClearMsg(`Error: ${e instanceof Error ? e.message : 'Failed'}`)
                   } finally { setClearing(false) }
@@ -946,9 +947,9 @@ export default function Register() {
                   if (!accountId) return
                   setReconciling(true); setReconcileMsg(null)
                   try {
-                    const result = await reconcileAccount(accountId, reconcileDate)
-                    setReconcileMsg(`✓ ${result.reconciled} transaction${result.reconciled !== 1 ? 's' : ''} marked as reconciled.`)
+                    await reconcileAccount(accountId, reconcileDate)
                     refreshGrid()
+                    setReconcileOpen(false)
                   } catch (e: unknown) {
                     setReconcileMsg(`Error: ${e instanceof Error ? e.message : 'Failed'}`)
                   } finally { setReconciling(false) }
