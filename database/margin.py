@@ -43,6 +43,13 @@ def _q(x: Decimal) -> Decimal:
     return x.quantize(_CENT, rounding=ROUND_HALF_EVEN)
 
 
+def _booked_leg(booked, current) -> Decimal:
+    """The cash leg of a trade whose broker said what it booked. Not rounded to cents: IBKR keeps fractions of a cent, and rounding them here undid what the broker review had
+    just corrected. A leg that already agrees to the cent is left as it is, so a recompute never moves a balance by such fractions on its own."""
+    booked = round(Decimal(booked), 8)
+    return Decimal(current) if current is not None and abs(Decimal(current) - booked) <= _CENT / 2 else booked
+
+
 def plan_series(rows: list[dict]) -> dict[int, tuple[Decimal, Decimal]]:
     """The cash and offset amounts of one (account, security) series of margin rows, oldest first.
 
@@ -169,7 +176,7 @@ def resync_all(conn=None) -> dict:
                     continue                                   # not a cash-moving row, or no linked cash leg to adjust
                 cash, offset = plan[r["id"]]
                 if r["booked"] is not None:                    # what the broker booked beats the derivation (commission estimates, FX on the P&L, credits)
-                    cash = _q(Decimal(r["booked"]))
+                    cash = _booked_leg(r["booked"], r["tx_amt"])
                 qualified.add(r["id"])
                 # cash leg
                 base = (r["tx_desc"] or "").replace(SUFFIX_COMMISSION, "").replace(SUFFIX_PNL, "")
@@ -203,7 +210,7 @@ def resync_all(conn=None) -> dict:
         for iid, txid, cash_acc, inv_acc, booked, tx_amt in cur.fetchall():
             if iid in qualified:
                 continue
-            want = _q(Decimal(booked))
+            want = _booked_leg(booked, tx_amt)
             if Decimal(tx_amt) != want:
                 cur.execute("UPDATE Transactions SET Total_Amount = %s, Total_Amount_Target = %s WHERE Transactions_Id = %s", (want, abs(want), txid))
                 result["cash_legs"] += 1
