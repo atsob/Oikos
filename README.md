@@ -114,6 +114,8 @@ This page is the fast path.
 - Sign-in lockout after repeated failures, HTTPS, and settings and filters
   stored on the server so they follow you across devices.
 - Works on a phone and can be added to the home screen.
+- Undo for deleted and changed transactions, a change history to look back in,
+  and recovering single rows from a backup.
 - Backup and restore, database maintenance tools and scheduled jobs from the
   Tools page.
 - Optional standby server, kept up to date from the daily dumps or by live

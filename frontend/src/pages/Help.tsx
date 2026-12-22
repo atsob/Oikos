@@ -491,6 +491,12 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           current account/search/date filters — not just the ones currently scrolled into view — since this
           table loads rows in blocks as you scroll rather than all at once.
         </Note>
+        <Note>
+          <b>Deleted or changed something by mistake?</b> The question before a delete names what goes with it (the other side of a transfer) and each
+          account's balance after. Afterwards a line at the bottom offers <b>Undo</b> for 15 seconds: it takes back the whole change, whether you deleted, edited, moved, cleared
+          or reconciled. <b>History</b> next to it opens the <b>Change History</b>, where any change of the last 90 days (by default) can still be undone. For
+          anything older, an admin can bring single rows back from a backup. See the <b>Tools</b> section.
+        </Note>
       </>
     ),
   },
@@ -536,6 +542,11 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           the same <b>Move to Account…</b>/<b>Delete Selected</b> batch actions — same as Cash Register, see the
           Cash Register section for the details on how transfers are handled. On a phone, tap <b>Select</b> above the Transactions or Cash
           list, tick the rows, and the same actions appear at the bottom of the screen.
+        </Note>
+        <Note>
+          Before a delete, Oikos names the linked cash transaction that goes with the trade and the cash account's balance after. <b>Undo</b>, in the line at the bottom
+          after a delete or a change, brings back the trade, its cash transaction and the holding together. Later, use the <b>Change History</b> (see
+          the <b>Tools</b> section).
         </Note>
         <P>
           <b>Transfer</b> (also available from a security's own page, under Transactions) moves a
@@ -2354,7 +2365,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           </li>
           <li>
             <b>⚙️ System</b> — App Settings (decimal/thousands separators, date format, week-start day, reporting
-            currency, default transfer payee name, trailing stop %) and Scheduled Tasks (cron-style jobs: e.g. the monthly/weekly
+            currency, default transfer payee name, trailing stop %, days of change history to keep) and Scheduled Tasks (cron-style jobs: e.g. the monthly/weekly
             AI summaries). App Settings — and every other saved preference across the app (report filters,
             last-used tabs, account selections, etc.) — are stored server-side, so they follow you across
             browsers, devices, and however you access Oikos (LAN IP, hostname, or remotely), instead of being
