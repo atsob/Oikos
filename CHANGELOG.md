@@ -18,6 +18,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Bond Schedule boxes line up.** The four figures at the top sit on the same line, and the new box is called **Scheduled, next 12 months**.
 - **Bond Schedule: Scheduled Income for the next 12 months.** Annual Coupon Income is a year of income at current rates, which for T-bills maturing within the year assumes you roll them over. A new box next to it shows what the bonds you hold actually pay in the next 12 months: the coupons due and the T-bill discounts at maturity, with no rollover.
 
+### Fixed
+- **Margin financing ends at exactly zero.** When a margin position was sold in parts, each part's cost was rounded to the cent on its own, so the Margin financing account could keep a cent after everything was closed. The rounding is now carried from one part to the next. Existing balances correct themselves the next time an investment transaction is saved.
+
 ## 2026-12-21
 
 ### Added

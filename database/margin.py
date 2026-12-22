@@ -48,9 +48,18 @@ def plan_series(rows: list[dict]) -> dict[int, tuple[Decimal, Decimal]]:
 
     rows: dicts with id, action, quantity, commission, total (Total_Amount_AccCur). Returns {investments_id: (cash, offset)}, signed as they are booked
     (cash: negative = leaves the cash account; offset: negative = the financing liability grows).
-    Lots are matched first in, first out; a sale of more than is held closes what is there and treats the rest as costing nothing."""
+    Lots are matched first in, first out; a sale of more than is held closes what is there and treats the rest as costing nothing.
+    Each offset is rounded to the cent and what the rounding left over is carried to the next one, so the offsets of a closed position add up to exactly 0."""
     lots: list[list[Decimal]] = []          # [quantity, cost]
     out: dict[int, tuple[Decimal, Decimal]] = {}
+    carry = Decimal(0)
+
+    def offset(exact: Decimal) -> Decimal:
+        nonlocal carry
+        booked = _q(exact + carry)
+        carry += exact - booked
+        return booked
+
     for r in rows:
         qty, comm, total = Decimal(r["quantity"] or 0), Decimal(r["commission"] or 0), Decimal(r["total"] or 0)
         act = r["action"]
@@ -58,7 +67,7 @@ def plan_series(rows: list[dict]) -> dict[int, tuple[Decimal, Decimal]]:
             notional = total - comm if act == "Buy" else total
             lots.append([qty, notional])
             if act == "Buy":
-                out[r["id"]] = (_q(-comm), _q(-notional))
+                out[r["id"]] = (_q(-comm), offset(-notional))
         elif act in ("Sell", "ShrOut"):
             need, cost = qty, Decimal(0)
             while need > 0 and lots:
@@ -71,7 +80,7 @@ def plan_series(rows: list[dict]) -> dict[int, tuple[Decimal, Decimal]]:
                 if lots[0][0] <= 0:
                     lots.pop(0)
             if act == "Sell":
-                out[r["id"]] = (_q(total - cost), _q(cost))
+                out[r["id"]] = (_q(total - cost), offset(cost))
     return out
 
 
