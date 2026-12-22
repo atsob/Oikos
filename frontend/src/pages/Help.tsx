@@ -324,7 +324,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           the daily readings; the checkbox at the top of Telegram Alerts switches this on or off; (b) new <b>Dashboard alerts</b> of the groups you
           tick under <i>Also send new Dashboard alerts from these groups</i> (all off by default, and they need the checkbox above on) — one message
           per run listing the new alerts (the first 15), each alert sent once, on the Signal Notifications job's 30-minute cadence; an alert that
-          clears or is dismissed and later fires again is sent again. Which groups the Dashboard <i>shows</i> (Tools → App Settings → Dashboard Alerts)
+          clears or is dismissed and later fires again is sent again. The groups in a message follow the order you set under Dashboard Alerts. Which groups the Dashboard <i>shows</i> (Tools → App Settings → Dashboard Alerts)
           is separate: hiding a group there does not stop it going to Telegram. (c) The <b>Plan</b> page's morning reminder — see Plan.
         </Note>
         <Note>
@@ -2365,7 +2365,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           </li>
           <li>
             <b>⚙️ System</b> — App Settings (decimal/thousands separators, date format, week-start day, reporting
-            currency, default transfer payee name, trailing stop %, days of change history to keep) and Scheduled Tasks (cron-style jobs: e.g. the monthly/weekly
+            currency, default transfer payee name, trailing stop %, which alert groups the Dashboard shows and in what order, days of change history to keep) and Scheduled Tasks (cron-style jobs: e.g. the monthly/weekly
             AI summaries). App Settings — and every other saved preference across the app (report filters,
             last-used tabs, account selections, etc.) — are stored server-side, so they follow you across
             browsers, devices, and however you access Oikos (LAN IP, hostname, or remotely), instead of being
