@@ -129,13 +129,14 @@ function StatusBadge({ status, reconciled }: { status: string; reconciled?: bool
     oikos_dup: 'bg-red-100 text-red-700',
     oikos_pending: 'bg-slate-100 text-slate-600',
     oikos_only: 'bg-orange-100 text-orange-700',
+    oikos_later: 'bg-slate-100 text-slate-600',
     in_oikos: 'bg-green-100 text-green-700',
   }
   const label: Record<string, string> = {
     exists: '✅ Exists', matched: '✅ Matched', likely_dup: '⚠️ Likely Dup', possible_dup: '⚠️ Possible Dup',
     new: '🆕 New', ignored: '⏭️ Ignored',
     cent_diff: '≈ Cents off', wrong_date: '📅 Other date', split: '🧩 Split in Oikos',
-    oikos_dup: '♊ Duplicate in Oikos', oikos_pending: '⏳ Not posted yet', oikos_only: '📒 Only in Oikos', in_oikos: '✅ In Oikos',
+    oikos_dup: '♊ Duplicate in Oikos', oikos_pending: '⏳ Not posted yet', oikos_only: '📒 Only in Oikos', oikos_later: '⏳ After this statement', in_oikos: '✅ In Oikos',
   }
   return (
     <span className="status-badge inline-flex items-center whitespace-nowrap">
@@ -407,6 +408,10 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
       const WRONG_DATE_DAYS = 45
       const appData = await getAppTransactions(accountId!, shift(dates[0], -Math.max(WRONG_DATE_DAYS, Math.ceil(FUZZY_DAY_WINDOW))),
         shift(dates[dates.length - 1], Math.ceil(FUZZY_DAY_WINDOW)))
+      // What was entered after the statement's last row, up to today: listed for information, never matched. Recent statements only.
+      const today = todayLocal(), dayAfter = shift(dates[dates.length - 1], 1)
+      const laterData = (dayAfter <= today && shift(dayAfter, 14) >= today
+        ? await getAppTransactions(accountId!, dayAfter, today) : []) as Record<string, unknown>[]
 
       // Days between two YYYY-MM-DD dates, for the fuzzy match's proximity window below.
       const daysApart = (d1: string, d2: string) =>
@@ -582,6 +587,11 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
             twin_idx: twin ? twin._idx : null,
           } as Record<string, unknown>
         })
+      laterData.filter(a => !used.has(a.id) && live(a)).forEach(a => oikosRows.push({
+        source: 'oikos', _idx: rows.length + oikosRows.length, date: String(a.date),
+        description: String(a.description || a.payee || ''), payee: String(a.payee ?? ''), amount: Number(a.amount),
+        status: 'oikos_later', action: 'Keep', match_tx_id: a.id, already_reconciled: a.reconciled ?? false, twin_idx: null,
+      }))
       // One list: each app-only row next to its twin, the rest at their date, in the statement's own order.
       const descending = String(rows[0].date) > String(rows[rows.length - 1].date)
       // The payments of one day that make up one split receipt sit together, under the first of them.
@@ -641,14 +651,16 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
   const nDelete = reviewRows.filter(r => r.action === 'Delete').length
   // Counters, which are also filters of the list
   const isOikos = (r: Record<string, unknown>) => r.source === 'oikos'
+  const isLater = (r: Record<string, unknown>) => r.status === 'oikos_later'
   const groups: [string, string, string, (r: Record<string, unknown>) => boolean][] = [
     ['matched', '✅', 'matched', r => r.status === 'matched'],
     ['possible', '⚠️', 'possible dup / to update', r => ['possible_dup', 'cent_diff', 'wrong_date'].includes(String(r.status))],
     ['split', '🧩', 'split in Oikos', r => r.status === 'split'],
     ['new', '🆕', 'new', r => r.status === 'new'],
-    ['oikos', '📒', 'only in Oikos', isOikos],
+    ['oikos', '📒', 'only in Oikos', r => isOikos(r) && !isLater(r)],
+    ...(reviewRows.some(isLater) ? [['later', '⏳', 'after this statement', isLater] as [string, string, string, typeof isLater]] : []),
   ]
-  const groupColor: Record<string, string> = { matched: 'text-green-600', possible: 'text-yellow-600', split: 'text-green-700', new: 'text-blue-600', oikos: 'text-orange-600' }
+  const groupColor: Record<string, string> = { matched: 'text-green-600', possible: 'text-yellow-600', split: 'text-green-700', new: 'text-blue-600', oikos: 'text-orange-600', later: 'text-slate-600' }
   const shownRows = reviewFilter ? reviewRows.filter(groups.find(g => g[0] === reviewFilter)![3]) : reviewRows
   const hovered = hoverIdx != null ? reviewRows.find(r => r._idx === hoverIdx) : undefined
   const relatedRow = (r: Record<string, unknown>) => hovered != null && r._idx !== hoverIdx && (r.twin_idx === hoverIdx
@@ -808,9 +820,9 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
                 <tbody>
                   {shownRows.map(r => (
                     <tr key={r._idx as number} onMouseEnter={() => setHoverIdx(r._idx as number)} onMouseLeave={() => setHoverIdx(null)}
-                      className={`border-b border-slate-100 ${relatedRow(r) ? 'bg-sky-100' : isOikos(r) ? 'bg-orange-50/60 hover:bg-orange-100/60' : 'hover:bg-slate-50'}`}>
+                      className={`border-b border-slate-100 ${relatedRow(r) ? 'bg-sky-100' : isOikos(r) && !isLater(r) ? 'bg-orange-50/60 hover:bg-orange-100/60' : 'hover:bg-slate-50'}`}>
                       <td className="py-1 px-2 whitespace-nowrap">
-                        <span className="mr-1" title={isOikos(r) ? 'In Oikos, not in the statement' : 'A row of the statement'}>{isOikos(r) ? '📒' : '🏦'}</span>
+                        <span className="mr-1" title={isLater(r) ? "In Oikos, dated after the statement's last row" : isOikos(r) ? 'In Oikos, not in the statement' : 'A row of the statement'}>{isOikos(r) ? '📒' : '🏦'}</span>
                         {r.date as string}
                       </td>
                       <td className="py-1 px-2 max-w-[260px]">
@@ -843,7 +855,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
                       <td className="py-1 px-2"><StatusBadge status={r.status as string}
                         reconciled={r.status !== 'new' ? Boolean(r.already_reconciled) : undefined} /></td>
                       <td className="py-1 px-2">
-                        <select
+                        {isLater(r) ? <span className="text-slate-300">—</span> : <select
                           value={r.action as string}
                           onChange={e => updateRow(r._idx as number, 'action', e.target.value)}
                           className="text-xs border border-slate-200 rounded px-1 py-0.5"
@@ -855,7 +867,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
                             : r.match_tx_id == null ? ['Import', 'Skip']
                             : differs(r) ? ['Reconcile', 'Update', 'Import', 'Skip'] : ['Reconcile', 'Import', 'Skip'])
                             .map(a => <option key={a}>{a}</option>)}
-                        </select>
+                        </select>}
                       </td>
                       <td className="py-1 px-2">
                         {r.action === 'Import' && (
@@ -1931,6 +1943,7 @@ const BR_KIND: Record<string, [string, string]> = {
   amount_diff: ['≈ Amount differs', 'bg-yellow-100 text-yellow-700'],
   oikos_link: ['🔗 Already in Oikos', 'bg-sky-100 text-sky-700'],
   oikos_only: ['📒 Only in Oikos', 'bg-orange-100 text-orange-700'],
+  oikos_later: ['⏳ After this statement', 'bg-slate-100 text-slate-600'],
 }
 
 type Rec = Record<string, unknown>
@@ -1940,21 +1953,23 @@ type Rec = Record<string, unknown>
  *  the same trade where there is one), the broker's cash records found in Oikos, and the cash account against the
  *  broker's cash balance. The preview shows each finding on the record's own line (ReviewCell); BrokerReconcilePanel
  *  shows the rest. */
-function useBrokerReview({ broker, records, txRecords, brokerCash: ibCash, invAccountIds, cashAccountId, dateFrom, dateTo }: {
+function useBrokerReview({ broker, records, txRecords, brokerCash: ibCash, invAccountIds, cashAccountId, dateFrom, dateTo, statementTo }: {
   broker: 'saxo' | 'ib' | 'revolut'; records: Rec[]; invAccountIds: number[]; cashAccountId?: number | null
   /** IB: the cash records (deposits, fees…), checked so the matching ones can be reconciled; IB's cash balance by date */
   txRecords?: Rec[]; brokerCash?: Record<string, number> | null
   dateFrom?: string | null; dateTo?: string | null
+  /** the last day the statement covers: Oikos trades after it are shown as not in it yet */
+  statementTo?: string | null
 }) {
   const qc = useQueryClient()
   const brokerName = broker === 'saxo' ? 'Saxo' : broker === 'revolut' ? 'Revolut' : 'Interactive Brokers'
   const enabled = records.length > 0 && invAccountIds.length > 0
   const q = useQuery({
-    queryKey: ['broker-reconcile', broker, invAccountIds, cashAccountId, dateFrom, dateTo, records.length,
+    queryKey: ['broker-reconcile', broker, invAccountIds, cashAccountId, dateFrom, dateTo, statementTo, records.length,
       records.filter(r => r.status === 'exists').length, (txRecords ?? []).length],
     queryFn: () => brokerReconcile({ broker, records, tx_records: txRecords ?? [], broker_cash: ibCash ?? {},
       inv_account_ids: invAccountIds, cash_account_id: cashAccountId ?? null,
-      date_from: dateFrom || null, date_to: dateTo || null }),
+      date_from: dateFrom || null, date_to: dateTo || null, statement_to: statementTo || null }),
     enabled, staleTime: 0,
   })
   const [actions, setActions] = useState<Record<string, string>>({})
@@ -2077,6 +2092,7 @@ function BrokerReconcilePanel({ review, shownDescs, dateNote }: {
   const inPreview = (r: Rec) => r.kind === 'oikos_link' ? shownDescs.has(String(r.link_desc))
     : r.kind === 'amount_diff' ? ((r.descs as string[] | undefined) ?? [String(r.desc)]).some(d => shownDescs.has(d)) : false
   const rest = rows.filter(r => !inPreview(r))
+  const ofPeriod = (r: Rec) => r.kind === 'oikos_only' || r.kind === 'oikos_link'
   const counts = Object.keys(BR_KIND).map(k => [k, rest.filter(r => r.kind === k).length] as const).filter(([, n]) => n > 0)
   const shown = filter ? rest.filter(r => r.kind === filter) : rest
   return (
@@ -2086,8 +2102,9 @@ function BrokerReconcilePanel({ review, shownDescs, dateNote }: {
         <p className="text-xs text-slate-500 mt-1">
           Records already in Oikos are shown once, in the lists above, with what to do with them.
           {rest.length > 0 && <> Below: {rest.some(r => r.kind === 'amount_diff') ? `earlier ${brokerName} records whose cash in Oikos differs` : ''}
-            {rest.some(r => r.kind === 'amount_diff') && rest.some(r => r.kind !== 'amount_diff') ? ', and ' : ''}
-            {rest.some(r => r.kind !== 'amount_diff') ? <>investments in Oikos{q.data?.date_from ? <> from {String(q.data.date_from)} to {String(q.data.date_to)}</> : null} that {brokerName} has no record of</> : ''}.</>}
+            {rest.some(r => r.kind === 'amount_diff') && rest.some(ofPeriod) ? ', and ' : ''}
+            {rest.some(ofPeriod) ? <>investments in Oikos{q.data?.date_from ? <> from {String(q.data.date_from)} to {String(q.data.date_to)}</> : null} that {brokerName} has no record of</> : ''}
+            {rest.some(r => r.kind === 'oikos_later') ? <>{rest.some(r => r.kind !== 'oikos_later') ? ', and ' : ''}investments in Oikos dated after {String(q.data?.statement_to)}, the last day in the statement: a later statement will show whether {brokerName} has them</> : ''}.</>}
           {review.broker === 'ib' && ' Records in another currency are not compared one by one: IB converts them itself, so the cash check covers them.'}
           {dateNote ? ` ${dateNote}` : ''}
         </p>
@@ -2137,10 +2154,10 @@ function BrokerReconcilePanel({ review, shownDescs, dateNote }: {
                       <td className="py-1 px-2 text-right font-mono">{amt6(r.broker_amount)}</td>
                       <td className="py-1 px-2"><span className={`px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${BR_KIND[String(r.kind)][1]}`}>{BR_KIND[String(r.kind)][0]}</span></td>
                       <td className="py-1 px-2">
-                        <select value={actionOf(r)} onChange={e => review.setAction(r, e.target.value)}
+                        {r.kind === 'oikos_later' ? <span className="text-slate-300">—</span> : <select value={actionOf(r)} onChange={e => review.setAction(r, e.target.value)}
                           className="text-xs border border-slate-200 rounded px-1 py-0.5" title={review.titleOf(actionOf(r), r)}>
                           {review.optionsOf(r).map(o => <option key={o}>{o}</option>)}
-                        </select>
+                        </select>}
                       </td>
                     </tr>
                   )
@@ -2324,7 +2341,8 @@ function IBFlexTab() {
   const meta = parseResult?.meta as Record<string, unknown> ?? {}
   const review = useBrokerReview({ broker: 'ib', records: inv, txRecords: tx,
     brokerCash: (meta.cash_balances ?? null) as Record<string, number> | null,
-    invAccountIds: accountId ? [accountId] : [], cashAccountId, dateFrom: filterFrom || null, dateTo: filterTo || null })
+    invAccountIds: accountId ? [accountId] : [], cashAccountId, dateFrom: filterFrom || null, dateTo: filterTo || null,
+    statementTo: (meta.to_date as string | null | undefined) ?? null })
   const reparse = async () => {
     const src = xml || rawXml
     if (!src || !accountId) return
@@ -2725,7 +2743,8 @@ function RevolutTradingTab() {
   // that Revolut has no record of, reconciling what matches, and the cash held in the trading account
   const review = useBrokerReview({ broker: 'revolut', records: inv, txRecords: tx,
     invAccountIds: accountId ? [accountId] : [], cashAccountId: accountId,
-    dateFrom: (summary.date_from as string | undefined) ?? null, dateTo: (summary.date_to as string | undefined) ?? null })
+    dateFrom: (summary.date_from as string | undefined) ?? null, dateTo: (summary.date_to as string | undefined) ?? null,
+    statementTo: (summary.date_to as string | undefined) ?? null })
   const inOikos = (desc: string) => review.byRecord.has(desc) || !!review.txMatches[desc]
   const invToImport = importInv ? inv.filter(r => selectedInv.has(r.desc as string) && !inOikos(r.desc as string)).length : 0
   const txToImport = importTx ? tx.filter(r => selectedTx.has(r.desc as string) && !inOikos(r.desc as string)).length : 0

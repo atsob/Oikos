@@ -2098,7 +2098,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           shows in the trading account, typed in. The cash rows follow <i>What to import</i>: with <i>Cash transactions</i>
           unticked none of them is imported. Below the preview, the review lists what the preview has no line for:
           earlier records whose amount differs, and the investments in Oikos in the period that the broker has no record
-          of (<i>📒 Only in Oikos</i>, to look into). One <b>Apply</b> button applies the actions and imports the ticked
+          of (<i>📒 Only in Oikos</i>, to look into). An investment dated after the last day of an Interactive Brokers statement or a Revolut file, such as one entered today, is listed as <i>⏳ After this statement</i>: check it with the next one. One <b>Apply</b> button applies the actions and imports the ticked
           records together. For Interactive Brokers a trade typed in by hand is also recognised when its amount
           is wrong — the same day, action, quantity and security (by ISIN, or the price) — and the row says what differs,
           such as "commission 0.00 in Oikos, 1.25 at IB". <b>Link &amp; correct</b> then gives it IB's reference and IB's
@@ -2315,6 +2315,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
               matched, so it looks entered twice. <b>Delete</b> is proposed.</li>
             <li><b>⏳ Not posted yet</b>: in the statement's last three days; the bank may book it later. Kept.</li>
             <li><b>📒 Only in Oikos</b>: nothing explains it. Kept unless you choose Delete.</li>
+            <li><b>⏳ After this statement</b>: dated after the statement's last row, up to today. Shown so you know it was
+              not checked; nothing is done with it. Check it with the next statement.</li>
             <li><b>≈ Cents off</b>: a statement row and a transaction up to 5 cents apart (even one cent, which used to be
               matched silently). <b>Update</b> gives Oikos the bank's amount.</li>
             <li><b>📅 Other date</b>: the same amount up to 45 days earlier (or later, within the statement), typed with

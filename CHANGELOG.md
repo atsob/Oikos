@@ -11,6 +11,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Recover rows from a backup.** Tools → Database → Backup & Restore → **Recover Rows** compares a backup with your data and lists what was deleted or changed since. Tick the rows to bring back, check the balances before and after, and save; everything else stays as it is. Admins only.
 
 ### Improved
+- **Reviews show what is newer than the statement.** An investment or transaction you entered after the statement's last day was silently left out of the review. Interactive Brokers, Revolut Trading and Bank Sync now list it as **After this statement**, for information only. For Interactive Brokers, whose statement says which day it runs to, a trade between its last record and that day is now checked too.
 - **Alerts in your own order.** Tools → System → App Settings → Dashboard Alerts now has arrows to move each alert group up or down. The Dashboard, the Alerts page and Telegram messages follow it. The default order is Price Alerts, Upcoming Events, Action, Signals, Support / Resistance, Portfolio, Corporate Actions & Data, System.
 - **Deleting says what goes with it.** The question before deleting names the other side of a transfer, or the linked cash transaction, and shows each account's balance after.
 - **Losses count from: type the whole year.** On Investment Tax (Tax Report and Crypto), the year a carried loss counts from is applied once it is complete (four digits), cleared, or on Enter, instead of recalculating the report on every digit.

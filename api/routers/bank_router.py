@@ -392,13 +392,14 @@ def broker_reconcile(data: dict):
     data = {broker: 'saxo' | 'ib', records: [preview records, with status], inv_account_ids: [int],
             cash_account_id: int | null, date_from: str | null, date_to: str | null}
 
-    Returns rows of three kinds and a cash check:
+    Returns rows of four kinds and a cash check:
       amount_diff  an imported record whose cash in Oikos is not what the broker booked (Saxo: every record, it books
                    exact amounts; IB: records in the account's currency, a commission split over several rows compared
                    as their sum; IB's own conversions of other currencies are not recomputed here)
       oikos_link   an Oikos investment in the period that no broker record names, with a not-yet-imported broker
                    record of the same day, action and amount: Link gives it that record's reference
       oikos_only   an Oikos investment in the period that no broker record names, and none to link it to
+      oikos_later  an Oikos investment dated after statement_to, the statement's last day: not in it yet
     IB: a trade typed in by hand is linked to the IB record of the same day, action and quantity (and ISIN, or price)
     even when its amount differs; IB's commission and total are then offered as a correction ("fixes": the commission,
     price, total and cash each Oikos row takes; a commission split over several rows is corrected row by row).
@@ -418,6 +419,12 @@ def broker_reconcile(data: dict):
     dates = sorted(str(r.get("date"))[:10] for r in recs if r.get("date"))
     d_from = data.get("date_from") or (dates[0] if dates else None)
     d_to = data.get("date_to") or (dates[-1] if dates else None)
+    # The last day the statement covers, often after its last record. Without a date filter the period runs to it, so an Oikos trade in between is not missed.
+    st_end = str(data.get("statement_to") or "")[:10] or None
+    if st_end and not data.get("date_to"):
+        d_to = max(d_to or st_end, st_end)
+    # Oikos trades after that day cannot be in the statement: listed as such ("oikos_later"), for a recent statement whose end is not filtered away
+    later_from = st_end if st_end and d_to and d_to >= st_end and (_d.today() - _d.fromisoformat(st_end)).days <= 14 else None
     rows: list = []
     with get_db() as conn:
         cur = conn.cursor()
@@ -484,11 +491,14 @@ def broker_reconcile(data: dict):
                            LEFT JOIN Transactions t ON t.Transactions_Id = i.Transactions_Id
                            LEFT JOIN Securities s ON s.Securities_Id = i.Securities_Id
                            WHERE i.Accounts_Id = ANY(%s) AND i.Date BETWEEN %s AND %s
-                           ORDER BY i.Date""", (acc_ids, d_from, d_to))
+                           ORDER BY i.Date""", (acc_ids, d_from, "9999-12-31" if later_from else d_to))
             known = set(descs)
             free = [r for r in recs if r["desc"] not in in_db]      # broker records not imported yet
             taken: set = set()
             oikos_rows = [r_ for r_ in cur.fetchall() if r_[4] not in known]
+            if later_from:           # one that already has the broker's reference came with another statement
+                prefix = {"ib": "IB|", "saxo": "SAXO|", "revolut": "REV"}[broker]
+                oikos_rows = [r_ for r_ in oikos_rows if r_[2] <= later_from or not r_[4].upper().startswith(prefix)]
 
             def _same_trade(r, qty, price, isin):
                 """An IB record for the same trade typed in by hand: same quantity, and the same ISIN (or, without one, price)."""
@@ -539,7 +549,7 @@ def broker_reconcile(data: dict):
                         parts.append(f"price {float(price):g} in Oikos, {float(link['price']):g} at IB")
                     why = "; ".join(parts) or "the cash differs"
                 rows.append({
-                    "kind": "oikos_link" if link else "oikos_only", "inv_id": iid, "tx_id": tid, "date": dt,
+                    "kind": "oikos_link" if link else "oikos_later" if later_from and dt > later_from else "oikos_only", "inv_id": iid, "tx_id": tid, "date": dt,
                     "action": action, "symbol": ticker, "name": sname, "description": desc,
                     "oikos_amount": amount, "broker_amount": bc,
                     "link_desc": link["desc"] if link else None,
@@ -612,7 +622,7 @@ def broker_reconcile(data: dict):
                 except Exception:
                     pass
     rows.sort(key=lambda x: x["date"])
-    return {"rows": rows, "cash": cash, "date_from": d_from, "date_to": d_to, "tx_matches": tx_matches,
+    return {"rows": rows, "cash": cash, "date_from": d_from, "date_to": min(d_to, st_end) if d_to and st_end else d_to, "statement_to": st_end, "tx_matches": tx_matches,
             "reconcile": [{"tx_id": k, "label": v} for k, v in reconcile.items()]}
 
 
