@@ -488,6 +488,13 @@ def upsert_splits(tx_id: int, splits: list[dict]):
         conn.close()
 
 
+@router.post("/transactions/delete-preview")
+def preview_delete_transactions(data: dict):
+    """What deleting these rows takes with it — the other side of a transfer — and the balances after, for the question asked first."""
+    from database.change_log import delete_preview
+    return delete_preview("transactions", [int(i) for i in (data.get("ids") or [])])
+
+
 @router.post("/transactions/batch-delete")
 def batch_delete_transactions(data: dict):
     """Delete several Transactions rows at once (Cash Register / Investments-Cash

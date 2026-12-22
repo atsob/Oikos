@@ -11,10 +11,11 @@ import { logout } from '@/lib/api'
 import { queryClient } from '@/lib/queryClient'
 import { resetPreferences } from '@/lib/preferences'
 import AccountModal from '@/components/AccountModal'
+import ChangeNotice from '@/components/ChangeNotice'
 import {
   LayoutDashboard, BookOpen, Bell, CalendarCheck, RefreshCw, BarChart2,
   Database, TrendingUp, Download, Wrench, BrainCircuit, PieChart, Newspaper,
-  Sun, Moon, Monitor, PanelLeftClose, PanelLeftOpen, HelpCircle, History, Menu, X, LogOut, UserCircle,
+  Sun, Moon, Monitor, PanelLeftClose, PanelLeftOpen, HelpCircle, History, Menu, X, LogOut, UserCircle, Undo2,
 } from 'lucide-react'
 import { useOnChange } from '@/lib/useOnChange'
 
@@ -45,6 +46,7 @@ const nav = [
   [
     { to: '/static-data', label: 'Static Data', icon: Database },
     { to: '/importers', label: 'Importers', icon: Download },
+    { to: '/changes', label: 'Change History', icon: Undo2 },
     { to: '/tools', label: 'Tools', icon: Wrench },
   ],
   [
@@ -62,10 +64,11 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [phoneTitle, setPhoneTitle] = useState('')
-  const { isAdmin, demo } = useRole()
+  const { isAdmin, canWrite, demo } = useRole()
   const [refused, setRefused] = useState<string | null>(null)
   // A limited or read-only user gets the whole app over their own accounts, except the admin's tools (api/access.py).
-  const menu = isAdmin ? nav : nav.map(g => g.filter(n => !ADMIN_ONLY.includes(n.to))).filter(g => g.length > 0)
+  // The Change History is a tool for an admin (Tools → Database); a limited user, who has no Tools, finds their own changes in the menu.
+  const menu = nav.map(g => g.filter(n => n.to === '/changes' ? canWrite && !isAdmin : isAdmin || !ADMIN_ONLY.includes(n.to))).filter(g => g.length > 0)
   // Static Data, Market Data and the security / currency pages are read-only for a limited or read-only user: the controls that add, edit, delete, merge,
   // save or download are hidden (index.css, by their icon) while one of these pages is open. The server refuses the changes whatever the screen shows.
   const loc = useLocation()
@@ -247,6 +250,7 @@ export default function Layout() {
           <Outlet />
         </PhoneTitleContext.Provider>
       </main>
+      <ChangeNotice />
 
       {accountOpen && !demo && <AccountModal onClose={() => setAccountOpen(false)} />}
     </div>

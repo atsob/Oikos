@@ -14,6 +14,33 @@ export const invalidatePnl = () =>
       && ((q.queryKey[0] as string).startsWith('pnl') || q.queryKey[0] === 'portfolio-signals'),
   })
 
+// ── Undo ──────────────────────────────────────────────────────────────────────
+// The server records every change of transactions under an action id and names it in a header (api/main.py); the notice with its Undo button shows it
+// (components/ChangeNotice.tsx). One request is one action; a save made of several runs inside `asOneAction`, so it is shown, and undone, as one.
+type RunningAction = { id: string; notice: string | null }
+let runningAction: RunningAction | null = null
+const sayChanged = (notice: string | null) => { if (notice) window.dispatchEvent(new CustomEvent('oikos-change', { detail: JSON.parse(notice) })) }
+
+export async function asOneAction<T>(work: () => Promise<T>): Promise<T> {
+  if (runningAction) return work()
+  const mine: RunningAction = { id: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''), notice: null }
+  runningAction = mine
+  try { return await work() } finally { runningAction = null; sayChanged(mine.notice) }
+}
+
+api.interceptors.request.use(cfg => {
+  if (runningAction && (cfg.method ?? 'get') !== 'get') cfg.headers.set('X-Oikos-Action', runningAction.id)
+  return cfg
+})
+api.interceptors.response.use(res => {
+  if ((res.config.method ?? 'get') !== 'get') {
+    const notice = (res.headers['x-oikos-change'] as string | undefined) ?? null
+    if (runningAction && res.config.headers.get('X-Oikos-Action') === runningAction.id) runningAction.notice = notice
+    else sayChanged(notice)
+  }
+  return res
+})
+
 // On session expiry/invalidation, redirect to /login — except for the /auth/me
 // probe's own 401 (that's the expected "not logged in yet" response RequireAuth
 // checks for, not a session that just expired), which would otherwise loop.

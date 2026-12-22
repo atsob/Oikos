@@ -4,6 +4,8 @@ import { useState, useCallback } from 'react'
 import { getSplits, upsertSplits, createTransaction, updateTransaction, deleteTransaction, createTransfer, createRecurringTemplate } from '@/lib/api'
 import { fmtEur, todayLocal, toLocalISODate } from '@/lib/utils'
 import { useRole } from '@/lib/auth'
+import { asOneAction } from '@/lib/api'
+import { confirmDelete } from '@/lib/changes'
 
 // Must match Recurring.tsx's own PERIODICITIES (minus 'Once', which only makes sense
 // when creating a template directly, not "save this transaction as recurring") and the
@@ -143,7 +145,8 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
 
   const close = useCallback(() => setModalOpen(false), [])
 
-  const handleSave = useCallback(async () => {
+  // The transaction and its splits (or all the instalments) are several requests, but one change to undo
+  const handleSave = useCallback(() => asOneAction(async () => {
     if (!form) return
 
     if (useSplits && !form.is_transfer) {
@@ -323,10 +326,10 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
     } finally {
       setSaving(false)
     }
-  }, [form, splits, useSplits, installmentEnabled, installmentCount, installmentFreq, recurringEnabled, recurringName, recurringFreq, recurringNextDue, onSaved])
+  }), [form, splits, useSplits, installmentEnabled, installmentCount, installmentFreq, recurringEnabled, recurringName, recurringFreq, recurringNextDue, onSaved])
 
   const handleDelete = useCallback(async () => {
-    if (!form?.id || !confirm('Delete this transaction?')) return
+    if (!form?.id || !await confirmDelete('transactions', [form.id])) return
     setSaving(true)
     try {
       await deleteTransaction(form.id)

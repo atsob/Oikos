@@ -133,6 +133,7 @@ def resync_all(conn=None) -> dict:
     try:
         ensure_schema()
         cur = conn.cursor()
+        cur.execute("SELECT set_config('oikos.derived', '1', true)")     # the change history marks these rows as following from the trades (for this transaction)
         types = list(MARGIN_TYPES)
         cur.execute("""
             SELECT i.Investments_Id, i.Accounts_Id, i.Securities_Id, s.Ticker, i.Date, i.Action, i.Quantity, i.Price_Per_Share, COALESCE(i.Commission, 0),
@@ -212,6 +213,7 @@ def resync_all(conn=None) -> dict:
             from database.crud import refresh_account_balance
             refresh_account_balance(cur, *sorted(a for a in touched if a))
             result["accounts"] = sorted(a for a in touched if a)
+        cur.execute("SELECT set_config('oikos.derived', '', true)")      # the caller's own writes that follow are not
         if own:
             conn.commit()
     except Exception as e:                                                # a margin recompute never breaks the write it follows

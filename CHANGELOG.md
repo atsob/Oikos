@@ -4,7 +4,14 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ## 2026-12-22
 
+### Added
+- **Undo.** After you delete, change, move, clear or reconcile transactions, or delete or change investment transactions, a line at the bottom says what happened, with an **Undo** button (and **Redo** after it). It takes back the whole change: both sides of a transfer, the categories, the linked cash transaction, the balances and the holdings.
+- **Change History.** Tools → Database → Change History lists every change to transactions, their categories and investment transactions: when, by whom and from which screen, with the values before and after. Any of them can be undone, after seeing what that does to the balances. If a row was changed again since, Oikos says so and changes nothing. Changes made by imports, scheduled tasks and the SQL Interface are recorded too. A limited user sees and undoes only their own changes, from **Change History** in the menu.
+- **How long the history is kept** is up to you: Tools → System → App Settings → Change History, 90 days by default.
+- **Recover rows from a backup.** Tools → Database → Backup & Restore → **Recover Rows** compares a backup with your data and lists what was deleted or changed since. Tick the rows to bring back, check the balances before and after, and save; everything else stays as it is. Admins only.
+
 ### Improved
+- **Deleting says what goes with it.** The question before deleting names the other side of a transfer, or the linked cash transaction, and shows each account's balance after.
 - **Losses count from: type the whole year.** On Investment Tax (Tax Report and Crypto), the year a carried loss counts from is applied once it is complete (four digits), cleared, or on Enter, instead of recalculating the report on every digit.
 - **Cash Register buttons match Investments.** New Transaction, Clear, Reconcile, Bank Sync and Recalculate Balances now sit at the top right, in the same order as on Investments; the search across all accounts moved to the right end of the filter row.
 - **Clear and Reconcile close when done.** The window closes as soon as the transactions are marked, and the list shows the new status; it stays open only to show an error.

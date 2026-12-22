@@ -153,6 +153,7 @@ class DatabaseBackup:
                 '-p', self.db_config['port'],
                 '-U', self.db_config['user'],
                 '-d', self.db_config['dbname'],
+                '-N', 'oikos_recover',                 # a backup loaded for recovering rows (database/recover.py) is no part of the data
                 '-F', 'c',
                 '-f', backup_path,
                 '-v'
@@ -287,6 +288,7 @@ class DatabaseBackup:
                 'pg_dump',
                 '-U', self.db_config['user'],
                 '-d', self.db_config['dbname'],
+                '-N', 'oikos_recover',
                 '-F', 'c',
                 '-f', '/tmp/backup.dump'
             ]
@@ -355,7 +357,17 @@ class DatabaseBackup:
             }
         
     def restore_backup(self, backup_file_path, drop_existing=True):
-        """Restore database from a backup file"""
+        """Restore database from a backup file. One from before the change history existed brings its tables back without its triggers: they are made again."""
+        result = self._restore_backup(backup_file_path)
+        if result.get('success'):
+            try:
+                from database.change_log import ensure
+                ensure()
+            except Exception as e:
+                log.warning("change history not set up after the restore: %s", e)
+        return result
+
+    def _restore_backup(self, backup_file_path):
         try:
             os.environ['PGPASSWORD'] = self.db_config['password']
             

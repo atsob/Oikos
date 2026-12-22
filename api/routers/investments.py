@@ -523,6 +523,13 @@ def batch_update_investments(data: dict):
         conn.close()
 
 
+@router.post("/transactions/delete-preview")
+def preview_delete_investments(data: dict):
+    """What deleting these trades takes with it — their cash legs — and the balances after, for the question asked first."""
+    from database.change_log import delete_preview
+    return delete_preview("investments", [int(i) for i in (data.get("ids") or [])])
+
+
 @router.post("/transactions/batch-delete")
 def batch_delete_investments(data: dict):
     """Delete several Investments rows at once (Investments → Transactions row selection).

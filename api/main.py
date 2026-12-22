@@ -1,4 +1,5 @@
 """FastAPI backend for Oikos Personal Finance."""
+import json
 import sys
 import os
 import warnings
@@ -29,7 +30,7 @@ from api.routers import auth as auth_router
 from api.routers import dashboard, register, reports, static_data, market_data
 from api.routers import investments, recurring, ai_router, tools_router, importers_router
 from api.routers import stress, day_extremes, country_exposure, currency_exposure, market_watch, local_watch
-from api.routers import securities, bank_router, preferences, news, notify, plan, retirement, private_funds
+from api.routers import securities, bank_router, preferences, news, notify, plan, retirement, private_funds, history
 from config.settings import ENV_CONFIG
 from config.logfile import file_handler
 from database.queries import bootstrap_admin_user
@@ -90,6 +91,25 @@ app.include_router(securities.router,          prefix="/api/securities",   tags=
 app.include_router(bank_router.router,         prefix="/api/bank",         tags=["bank"],          dependencies=_auth)
 app.include_router(preferences.router,         prefix="/api/preferences",  tags=["preferences"],  dependencies=_auth)
 app.include_router(news.router,                prefix="/api/news",        tags=["news"],          dependencies=_auth)
+app.include_router(history.router,             prefix="/api/history",     tags=["history"],       dependencies=_auth)
+
+
+# After a request that changed transactions, a header says what it changed and under which id, for the notice with its Undo button (database/change_log.py).
+@app.middleware("http")
+async def change_notice(request, call_next):
+    request.state.change_action = None
+    response = await call_next(request)
+    action = request.state.change_action
+    if action and response.status_code < 400:
+        from starlette.concurrency import run_in_threadpool
+        from database.change_log import notice
+        try:
+            n = await run_in_threadpool(notice, action)
+            if n:
+                response.headers["X-Oikos-Change"] = json.dumps(n)
+        except Exception:
+            logging.getLogger(__name__).exception("change notice failed")
+    return response
 
 
 @app.middleware("http")

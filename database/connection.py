@@ -43,6 +43,18 @@ def _apply_tz(conn) -> None:
         log.debug("_apply_tz failed: %s", exc)
 
 
+def _identify(conn) -> None:
+    """Whose request the connection serves, for the change history (database/change_log.py). Never in the way of the work itself."""
+    try:
+        from database.change_log import identify
+        with conn.cursor() as cur:
+            identify(cur)
+        conn.commit()
+    except Exception as exc:
+        log.warning("change history: connection not identified: %s", exc)
+        conn.rollback()
+
+
 # ── a restricted user's reads ─────────────────────────────────────────────────────────────────────
 # For a limited / read-only user's *read* requests (api/access.py binds the accounts to the request) the tables that hold account data are shadowed, on that
 # connection only, by temporary views showing nothing but the user's accounts. A temp schema is searched before `public`, so every unqualified query — the
@@ -172,6 +184,7 @@ def get_db():
     # Enforce local timezone on every checkout (handles pool connections that
     # were created before the DB_CONFIG `options` setting was in place).
     _apply_tz(conn)
+    _identify(conn)
     try:
         scoped = _apply_scope(conn)
     except Exception:
@@ -1183,7 +1196,8 @@ def _run_startup_migrations():
                 conn.rollback()
                 log.warning("Reference data seeding failed: %s", seed_exc)
         mig_cur  = conn.cursor()
-        for stmt in _STMTS:
+        from database.change_log import SCHEMA as _CHANGE_LOG
+        for stmt in _STMTS + _CHANGE_LOG:
             try:
                 mig_cur.execute(stmt)
                 conn.commit()
@@ -1207,6 +1221,7 @@ def get_connection() -> extensions.connection:
     """
     conn = _retry(lambda: psycopg2.connect(**DB_CONFIG), "get_connection")
     _apply_tz(conn)
+    _identify(conn)
     try:
         _apply_scope(conn)                  # the connection is the caller's to close, and the views go with it
     except Exception:

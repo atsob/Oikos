@@ -2330,9 +2330,24 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
       <>
         <H2>Tools</H2>
         <P>Admin/maintenance utilities, organized into four categories:</P>
+        <Note>
+          <b>Undo, Change History and Recover Rows</b> — three ways back from a mistake, from the quickest to the furthest:
+          <ul className="list-disc ml-5 mt-1 space-y-0.5">
+            <li><b>Undo</b>: right after you delete, change, move, clear or reconcile transactions, a line at the bottom says what happened. <b>Undo</b> takes
+              the whole change back: both sides of a transfer, the categories, the linked cash transaction, the balances and the holdings. <b>Redo</b> brings it back again.</li>
+            <li><b>Change History</b> (Tools → Database; for a limited user, in the menu): every change to transactions, their categories and investment transactions, with
+              who made it, from where, and the values before and after. Open one to see what undoing it does to the balances, then <b>Undo this change</b>. If a row was
+              changed again since, nothing is changed and Oikos says which row it is: undo the later change first. Imports, scheduled tasks and the SQL Interface
+              are recorded too. A limited user sees and undoes only their own changes. It keeps 90 days by default: Tools → System → App Settings → <b>Change History</b>.</li>
+            <li><b>Recover Rows</b> (Tools → Database → Backup &amp; Restore; admins only): for anything older. Choose a backup and press <b>Load</b>: it is read into a separate
+              area, not into your data. The list shows what was deleted or changed since, by account, dates and text. Tick the rows, press <b>Preview</b> to
+              see every row that comes back (the other side of a transfer and a trade's cash transaction come along) and the balances before and after, then save. Everything else
+              stays as it is, unlike <b>Restore</b>, which replaces the whole database. <b>Close backup</b> removes the separate area; the daily backup does so too.</li>
+          </ul>
+        </Note>
         <Ul>
           <li>
-            <b>💾 Database</b> — Backup &amp; Restore, Replication, DB Maintenance (table health, recalculate balances,
+            <b>💾 Database</b> — Backup &amp; Restore, Change History, Replication, DB Maintenance (table health, recalculate balances,
             referential integrity), SQL Interface (raw queries), Data Export, and several targeted "Fix …"
             tools for transfer mirrors, sign mismatches, investment cash links, and Split/Reverse Split
             corporate actions recorded but never applied to holdings.

@@ -37,6 +37,8 @@ import { Card, CardBody, Input, Select, Spinner, Button, Tooltip, ColHeader, Mob
 import { useSortTable, useSortTablePersisted, ACCOUNT_TYPE_ORDER, AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { fmtEur, fmtPct, fmtNum, fmtDate, fmtDateOrMonth, plotLayout, todayLocal, toLocalISODate, daysAgoLocal } from '@/lib/utils'
+import { confirmDelete } from '@/lib/changes'
+import { asOneAction } from '@/lib/api'
 import { getCurrencySymbol } from '@/lib/settings'
 import { GridExportRegistry, exportReport, type GridEntry } from '@/lib/exportTable'
 import { LINKABLE_ACCOUNT_TYPES } from '@/lib/accountTypes'
@@ -7052,7 +7054,7 @@ function IncomeExpenseSection() {
   }
 
   const handleModalDelete = async () => {
-    if (!modalForm?.id || !confirm('Delete this transaction?')) return
+    if (!modalForm?.id || !await confirmDelete('transactions', [modalForm.id])) return
     await deleteTransaction(modalForm.id)
     await qc.refetchQueries({ queryKey: ['ie-full'], type: 'active' })
     setModalOpen(false)
@@ -7768,7 +7770,7 @@ function IncomeExpenseSection() {
           payees={payees}
           categories={categories}
           accounts={accounts}
-          onSave={handleModalSave}
+          onSave={() => asOneAction(handleModalSave)}
           onDelete={handleModalDelete}
           onClose={() => setModalOpen(false)}
           onPayeeCreated={p => qc.setQueryData(['payees'], (old: Record<string,unknown>[]) => [...(old ?? []), { id: p.id, name: p.name }])}

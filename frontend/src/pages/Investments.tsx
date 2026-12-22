@@ -17,6 +17,7 @@ import { PageHeader, Input, Button, Spinner, Card, ColHeader, SyncBalancesButton
 import { useSortTablePersisted, AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { fmtEur, fmtCur, fmtDate, fmtNum, fmtQty, todayLocal, toLocalISODate, transferLabel, transferTooltip } from '@/lib/utils'
+import { confirmDelete } from '@/lib/changes'
 import { TransferCell } from '@/components/TransferCell'
 import { Plus, Save, RefreshCw, ArrowLeftRight, ArrowLeft, Search, X, Download } from 'lucide-react'
 import { InvTransferModal } from '@/components/InvTransferModal'
@@ -418,6 +419,7 @@ export default function Investments() {
     txGridRef.current?.api?.refreshInfiniteCache()
     qc.invalidateQueries({ queryKey: ['inv-cards'] })      // the phone's list
   }, [qc])
+  useEffect(() => { window.addEventListener('oikos-undone', refreshTxGrid); return () => window.removeEventListener('oikos-undone', refreshTxGrid) }, [refreshTxGrid])
 
   // Transaction count for the "N transactions" label — updated from whatever the
   // datasource's most recent response said; reset on any filter change so a stale
@@ -577,7 +579,7 @@ export default function Investments() {
   }
 
   const handleInvDelete = async () => {
-    if (!editId || !confirm('Delete this investment transaction?')) return
+    if (!editId || !await confirmDelete('investments', [Number(editId)])) return
     setSaving(true); setSaveError(null)
     try {
       await deleteInvestment(editId)
@@ -609,7 +611,7 @@ export default function Investments() {
   }
 
   const handleBatchDelete = async () => {
-    if (!confirm(`Delete ${selectedTxIds.length} investment transaction${selectedTxIds.length === 1 ? '' : 's'}? This cannot be undone.`)) return
+    if (!await confirmDelete('investments', selectedTxIds)) return
     setBatchSaving(true); setBatchMsg(null)
     try {
       const res = await batchDeleteInvestments(selectedTxIds)
@@ -647,7 +649,7 @@ export default function Investments() {
   }
 
   const handleCashBatchDelete = async () => {
-    if (!confirm(`Delete ${selectedCashIds.length} transaction${selectedCashIds.length === 1 ? '' : 's'}? This cannot be undone.`)) return
+    if (!await confirmDelete('transactions', selectedCashIds)) return
     setCashBatchSaving(true); setCashBatchMsg(null)
     try {
       const res = await batchDeleteTransactions(selectedCashIds)

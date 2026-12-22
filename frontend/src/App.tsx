@@ -43,6 +43,7 @@ import SecurityDetail from '@/pages/SecurityDetail'
 import CurrencyDetail from '@/pages/CurrencyDetail'
 import Alerts from '@/pages/Alerts'
 import Plan from '@/pages/Plan'
+import Changes from '@/pages/Changes'
 import Help from '@/pages/Help'
 import Releases from '@/pages/Releases'
 
@@ -100,6 +101,7 @@ export default function App() {
               <Route path="currencies/:id" element={<ErrorBoundary><CurrencyDetail /></ErrorBoundary>} />
               <Route path="alerts" element={<ErrorBoundary><Alerts /></ErrorBoundary>} />
               <Route path="plan" element={<ErrorBoundary><Plan /></ErrorBoundary>} />
+              <Route path="changes" element={<ErrorBoundary><Changes /></ErrorBoundary>} />
               <Route element={<AdminOnly />}>
                 <Route path="importers" element={<ErrorBoundary><Importers /></ErrorBoundary>} />
                 <Route path="tools" element={<ErrorBoundary><Tools /></ErrorBoundary>} />

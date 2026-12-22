@@ -143,7 +143,7 @@ RULES: list[Rule] = [
     _r("PUT", r"^/api/register/transactions/(?P<id>\d+)$", write=True, body_accounts=True, rows="tx_path"),
     _r("PUT", r"^/api/register/transactions/(?P<id>\d+)/splits$", write=True, rows="tx_path"),
     _r("DELETE", r"^/api/register/transactions/(?P<id>\d+)$", write=True, rows="tx_path"),
-    _r("POST", r"^/api/register/transactions/batch-delete$", write=True, rows="tx_ids"),
+    _r("POST", r"^/api/register/transactions/(batch-delete|delete-preview)$", write=True, rows="tx_ids"),
     _r("POST", r"^/api/register/transactions/batch-move$", write=True, body_accounts=True, rows="tx_ids"),
     _r("POST", r"^/api/register/transfers$", write=True, body_accounts=True),
     _r("POST", r"^/api/register/(clear|reconcile)$", write=True, body_accounts=True),
@@ -154,6 +154,10 @@ RULES: list[Rule] = [
     _r("POST", r"^/api/investments/transactions$", write=True, body_accounts=True),
     _r("PUT", r"^/api/investments/transactions/(?P<id>\d+)$", write=True, body_accounts=True, rows="inv_path"),
     _r("DELETE", r"^/api/investments/transactions/(?P<id>\d+)$", write=True, rows="inv_path"),
+    _r("POST", r"^/api/investments/transactions/delete-preview$", write=True, rows="inv_ids"),
+    # The change history: a limited user's own changes, on their own accounts (database/change_log.py checks both). Recovering from a backup stays closed.
+    _r("GET", r"^/api/history/actions(/[\w-]+)?$", write=True),
+    _r("POST", r"^/api/history/actions/[\w-]+/undo$", write=True),
     _r("POST", r"^/api/investments/transactions/batch-(update|delete)$", write=True, body_accounts=True, rows="inv_ids"),
     _r("PUT", r"^/api/investments/holdings/(?P<id>\d+)$", write=True, rows="holding_path"),
 ]

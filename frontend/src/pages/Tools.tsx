@@ -2,6 +2,8 @@ import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePersist, useSettings } from '@/lib/hooks'
 import { SETTINGS_DEFAULTS } from '@/lib/settings'
+import ChangeHistory from '@/components/ChangeHistory'
+import RecoverRows from '@/components/RecoverRows'
 import type { AppSettings } from '@/lib/settings'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -352,7 +354,7 @@ type DbInfo = { db_name: string; db_user: string; db_host: string; db_port: stri
 
 function BackupRestore() {
   const qc = useQueryClient()
-  const [subtab, setSubtab] = useState<'create' | 'restore'>('create')
+  const [subtab, setSubtab] = useState<'create' | 'recover' | 'restore'>('create')
   const [customName, setCustomName] = useState('')
   const [excludeBlobs, setExcludeBlobs] = useState(false)
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -414,8 +416,11 @@ function BackupRestore() {
 
       <div className="flex gap-1 border-b border-slate-200">
         <button className={tabCls('create')} onClick={() => setSubtab('create')}>📤 Create Backup</button>
+        <button className={tabCls('recover')} onClick={() => setSubtab('recover')}>🩹 Recover Rows</button>
         <button className={tabCls('restore')} onClick={() => setSubtab('restore')}>📥 Restore</button>
       </div>
+
+      {subtab === 'recover' && <RecoverRows backups={backups} />}
 
       {/* ── Create tab ── */}
       {subtab === 'create' && (
@@ -550,7 +555,7 @@ function BackupRestore() {
       {/* ── Restore tab ── */}
       {subtab === 'restore' && (
         <div className="space-y-4">
-          <Alert type="warning">⚠️ Restoring will overwrite the current database. This action cannot be undone.</Alert>
+          <Alert type="warning">⚠️ Restoring will overwrite the current database. This action cannot be undone. To bring back only some transactions, use Recover Rows.</Alert>
 
           <Card>
             <CardHeader><CardTitle>📥 Restore from Existing Backup</CardTitle></CardHeader>
@@ -2447,6 +2452,19 @@ function AppSettingsPanel() {
             </p>
           </div>
 
+          {/* Change history */}
+          <div>
+            <h3 className="text-sm font-semibold text-slate-700 mb-3">Change History</h3>
+            <label className="text-xs font-medium text-slate-500 block mb-1" htmlFor="change-history-days">Days of history to keep</label>
+            <input id="change-history-days" type="number" min={1} max={3650} className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm max-w-xs"
+              value={form.changeHistoryDays || ''} onChange={e => set('changeHistoryDays', Math.min(3650, Math.max(0, Math.floor(Number(e.target.value) || 0))))}
+              onBlur={() => { if (!form.changeHistoryDays) set('changeHistoryDays', SETTINGS_DEFAULTS.changeHistoryDays) }} />
+            <p className="mt-2 text-xs text-slate-400">
+              How long changes to transactions can be looked up and undone in Tools → Database → Change History. Older ones are removed before the daily backup, so a shorter
+              time cannot be taken back.
+            </p>
+          </div>
+
           {/* Risk-free rate */}
           <div>
             <h3 className="text-sm font-semibold text-slate-700 mb-3">Risk-Free Rate</h3>
@@ -3080,6 +3098,7 @@ function Replication() {
 const CATEGORIES: Record<string, string[]> = {
   '💾 Database': [
     '💾 Backup & Restore',
+    '🕘 Change History',
     '🔁 Replication',
     '🔧 DB Maintenance',
     '🛢 SQL Interface',
@@ -3107,6 +3126,7 @@ const CATEGORIES: Record<string, string[]> = {
 
 const TOOL_COMPONENTS: Record<string, React.ComponentType> = {
   '💾 Backup & Restore': BackupRestore,
+  '🕘 Change History': ChangeHistory,
   '🔁 Replication': Replication,
   '🔧 DB Maintenance': DbMaintenance,
   '🛢 SQL Interface': SqlInterface,

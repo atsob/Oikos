@@ -13,6 +13,7 @@ import {
 import { PageHeader, Select, Input, Button, Spinner, Card, SyncBalancesButton, ColumnsMenu, CopyToExcelButton, AccountOptions, BatchAccountPicker } from '@/components/ui'
 import { useEscapeKey } from '@/lib/uiHooks'
 import { fmtCur, fmtDate, toLocalISODate, transferLabel, transferTooltip } from '@/lib/utils'
+import { confirmDelete } from '@/lib/changes'
 import { useBankBalances, bankBalanceLine } from '@/lib/bankBalance'
 import { Plus, Search, X, CheckCheck, ArrowLeft, Download } from 'lucide-react'
 import { TxModal } from '@/components/TxModal'
@@ -175,6 +176,8 @@ export default function Register() {
     qc.invalidateQueries({ queryKey: ['register-cards'] })      // the phone's list
   }, [qc])
 
+  useEffect(() => { window.addEventListener('oikos-undone', refreshGrid); return () => window.removeEventListener('oikos-undone', refreshGrid) }, [refreshGrid])
+
   const tx = useTxModal({
     onSaved: () => {
       refreshGrid()
@@ -237,7 +240,7 @@ export default function Register() {
   }
 
   const handleBatchDelete = async () => {
-    if (!confirm(`Delete ${selectedIds.length} transaction${selectedIds.length === 1 ? '' : 's'}? This cannot be undone.`)) return
+    if (!await confirmDelete('transactions', selectedIds)) return
     setBatchSaving(true); setBatchMsg(null)
     try {
       const res = await batchDeleteTransactions(selectedIds)

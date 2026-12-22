@@ -551,6 +551,13 @@ def _shiller_cape_job():
 
 def _backup_job():
     """Create a daily database backup and purge files older than BACKUP_RETENTION_DAYS."""
+    # First, so that neither goes into the backup: the change history past its days, and a backup left loaded for recovering rows
+    try:
+        from database import change_log, recover
+        logging.info(f"Change history: {change_log.purge()} old row(s) removed")
+        recover.close()
+    except Exception as e:
+        logging.warning(f"Change history purge failed: {e}")
     logging.info("Running daily database backup…")
     bm = DatabaseBackup()
     try:

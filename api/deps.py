@@ -7,6 +7,7 @@ only its SHA-256 hash is ever stored (see database/queries.py's Sessions
 functions), so a leaked DB backup doesn't hand over live sessions directly.
 """
 import hashlib
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -29,6 +30,21 @@ def hash_token(token: str) -> str:
 
 def session_expiry() -> datetime:
     return datetime.now(timezone.utc) + timedelta(days=SESSION_TTL_DAYS)
+
+
+def _bind_action(request: Request, session: dict) -> None:
+    """A request that may change something gets an id its changes are recorded under (database/change_log.py). The screens send their own (X-Oikos-Action)
+    when one action takes several requests; the user's id goes in front, so nobody can add to somebody else's."""
+    from database.change_log import bind_action
+    if request.method in ("GET", "HEAD", "OPTIONS") or session.get("role") == "readonly":
+        bind_action(None)
+        return
+    sent = request.headers.get("x-oikos-action") or ""
+    if not re.fullmatch(r"[0-9a-f-]{16,40}", sent):
+        sent = secrets.token_hex(12)
+    action = f"u{session.get('users_id')}-{sent}"
+    request.state.change_action = action
+    bind_action(action, f"{request.method} {request.url.path}")
 
 
 async def require_auth(request: Request) -> dict:
@@ -69,4 +85,5 @@ async def require_auth(request: Request) -> dict:
         from api.access import bind_user
         bind_user(session)           # an admin has no restriction, but is still somebody: their own settings are kept under their id
     request.state.user = session
+    _bind_action(request, session)
     return session
