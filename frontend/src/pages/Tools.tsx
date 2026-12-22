@@ -4,6 +4,8 @@ import { usePersist, useSettings } from '@/lib/hooks'
 import { SETTINGS_DEFAULTS } from '@/lib/settings'
 import ChangeHistory from '@/components/ChangeHistory'
 import RecoverRows from '@/components/RecoverRows'
+import { orderedAlertGroups } from '@/lib/alerts'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { AppSettings } from '@/lib/settings'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -2216,10 +2218,17 @@ function AppSettingsPanel() {
   const [dirty, setDirty] = useState(false)
   const [saved_, setSaved_] = useState(false)
 
-  const set = (k: keyof AppSettings, v: string | number | boolean | Record<string, boolean>) => {
+  const set = (k: keyof AppSettings, v: string | number | boolean | string[] | Record<string, boolean>) => {
     setForm(f => ({ ...f, [k]: v }))
     setDirty(true)
     setSaved_(false)
+  }
+
+  const alertGroups = orderedAlertGroups(form.alertGroupOrder)
+  const moveAlertGroup = (i: number, by: number) => {
+    const ids = alertGroups.map(g => g.id)
+    ;[ids[i], ids[i + by]] = [ids[i + by], ids[i]]
+    set('alertGroupOrder', ids)
   }
 
   const handleSave = () => {
@@ -2330,19 +2339,26 @@ function AppSettingsPanel() {
           {/* Dashboard alerts */}
           <div>
             <h3 className="text-sm font-semibold text-slate-700 mb-3">Dashboard Alerts</h3>
-            <p className="text-xs font-medium text-slate-500">Show these alert groups on the Dashboard:</p>
-            <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 max-w-md">
-              {([['price', 'Price Alerts'], ['events', 'Upcoming Events'], ['sr', 'Support / Resistance'], ['signals', 'Signals'], ['action', 'Action'],
-                ['corporate', 'Corporate Actions & Data'], ['portfolio', 'Portfolio'], ['system', 'System']] as const).map(([g, label]) => (
-                <label key={g} className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input type="checkbox" className="rounded"
-                    checked={form.dashboardAlertGroups?.[g] !== false}
-                    onChange={e => set('dashboardAlertGroups', { ...(form.dashboardAlertGroups ?? {}), [g]: e.target.checked })} />
-                  {label}
-                </label>
+            <p className="text-xs font-medium text-slate-500">Show these alert groups on the Dashboard, in this order:</p>
+            <ol className="mt-1 max-w-xs">
+              {alertGroups.map((g, i) => (
+                <li key={g.id} className="flex items-center gap-1 text-sm">
+                  <label className="flex-1 flex items-center gap-2 cursor-pointer py-1">
+                    <input type="checkbox" className="rounded"
+                      checked={form.dashboardAlertGroups?.[g.id] !== false}
+                      onChange={e => set('dashboardAlertGroups', { ...(form.dashboardAlertGroups ?? {}), [g.id]: e.target.checked })} />
+                    {g.label}
+                  </label>
+                  <button type="button" className="p-1.5 rounded text-slate-500 hover:bg-slate-100 disabled:opacity-25" disabled={i === 0} onClick={() => moveAlertGroup(i, -1)}
+                    title="Move up" aria-label={`Move ${g.label} up`}><ChevronUp size={16} /></button>
+                  <button type="button" className="p-1.5 rounded text-slate-500 hover:bg-slate-100 disabled:opacity-25" disabled={i === alertGroups.length - 1} onClick={() => moveAlertGroup(i, 1)}
+                    title="Move down" aria-label={`Move ${g.label} down`}><ChevronDown size={16} /></button>
+                </li>
               ))}
-            </div>
+            </ol>
+            {!!form.alertGroupOrder?.length && <button type="button" className="mt-1 text-xs text-blue-600 hover:underline" onClick={() => set('alertGroupOrder', [])}>Back to the default order</button>}
             <p className="mt-2 text-xs text-slate-400">
+              The Alerts page and the Telegram messages follow the same order.
               All groups are shown by default. A group you untick is hidden from the Dashboard's alert panel only — the alerts are
               still raised, so Telegram (below) is unaffected, the Alerts page (sidebar) still lists every group, and ticking it again brings them back.
             </p>
@@ -2357,8 +2373,7 @@ function AppSettingsPanel() {
             </label>
             <p className="mt-3 text-xs font-medium text-slate-500">Also send new Dashboard alerts from these groups (each alert once):</p>
             <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 max-w-md">
-              {([['price', 'Price Alerts'], ['events', 'Upcoming Events'], ['sr', 'Support / Resistance'], ['signals', 'Signals'], ['action', 'Action'],
-                ['corporate', 'Corporate Actions & Data'], ['portfolio', 'Portfolio'], ['system', 'System']] as const).map(([g, label]) => (
+              {alertGroups.map(({ id: g, label }) => (
                 <label key={g} className="flex items-center gap-2 text-sm cursor-pointer">
                   <input type="checkbox" className="rounded" disabled={!form.telegramAlerts}
                     checked={!!form.telegramAlertGroups?.[g]}

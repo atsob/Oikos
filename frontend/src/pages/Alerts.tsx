@@ -4,7 +4,7 @@ import { PageHeader, Button, Spinner } from '@/components/ui'
 import { usePersist, useSettings } from '@/lib/hooks'
 import { useRole } from '@/lib/auth'
 import { AlertItem } from '@/components/alerts'
-import { ALERT_GROUPS, groupAlerts, levelDot, useTriggeredAlerts, worstLevel } from '@/lib/alerts'
+import { ALERT_GROUPS, groupAlerts, levelDot, orderedAlertGroups, useTriggeredAlerts, worstLevel } from '@/lib/alerts'
 
 // Every triggered alert, a tab per group — whatever the Dashboard is set to show (Tools → App Settings → Dashboard Alerts).
 // Dismissing here is the same as on the Dashboard.
@@ -16,10 +16,11 @@ export default function Alerts() {
   const [tab, setTab] = usePersist('alerts_tab', 'all')
   const byGroup = useMemo(() => groupAlerts(alerts), [alerts])
 
+  const groups = orderedAlertGroups(settings.alertGroupOrder)
   const hiddenOnDashboard = (id: string) => settings.dashboardAlertGroups?.[id] === false
   const active = tab === 'all' || ALERT_GROUPS.some(g => g.id === tab) ? tab : 'all'
   const tabs = [{ id: 'all', label: 'All', count: alerts.length, rank: worstLevel(alerts) },
-    ...ALERT_GROUPS.map(g => ({ id: g.id, label: g.label, count: byGroup.get(g.id)?.length ?? 0, rank: worstLevel(byGroup.get(g.id) ?? []) }))]
+    ...groups.map(g => ({ id: g.id, label: g.label, count: byGroup.get(g.id)?.length ?? 0, rank: worstLevel(byGroup.get(g.id) ?? []) }))]
 
   const section = (id: string, withHeader: boolean) => {
     const g = ALERT_GROUPS.find(x => x.id === id)!
@@ -73,7 +74,7 @@ export default function Alerts() {
         ) : active === 'all' ? (
           alerts.length === 0
             ? <p className="text-sm text-slate-400 py-6 text-center">No triggered alerts right now.</p>
-            : <div className="space-y-5">{ALERT_GROUPS.map(g => section(g.id, true))}</div>
+            : <div className="space-y-5">{groups.map(g => section(g.id, true))}</div>
         ) : section(active, false)}
       </div>
     </div>

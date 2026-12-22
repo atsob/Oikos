@@ -283,11 +283,11 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         </Note>
         <Note>
           Triggered alerts are shown in <b>groups</b>, each with its own header, count, collapse state and{' '}
-          <b>Dismiss</b> / <b>Dismiss all N</b> button that leaves the other groups alone, in this order: <b>Price Alerts</b>,{' '}
-          <b>Upcoming Events</b> (bond maturities/coupons, dividend and loan payments), <b>Support / Resistance</b>, <b>Signals</b> (Signal Change, Golden/Death Cross, Trailing Stop, Financial Health
-          Change), <b>Action</b> (a held security's Action verdict moving between Reduce / Sell, Hold and Add), <b>Corporate Actions
-          &amp; Data</b> (stock splits, split mismatches), <b>Portfolio</b> (allocation drift) and <b>System</b> (database
-          replication to a standby that stopped or fell behind). Within a group the most
+          <b>Dismiss</b> / <b>Dismiss all N</b> button that leaves the other groups alone, by default in this order: <b>Price Alerts</b>,{' '}
+          <b>Upcoming Events</b> (bond maturities/coupons, dividend and loan payments), <b>Action</b> (a held security's Action verdict moving between Reduce / Sell, Hold and Add), <b>Signals</b> (Signal Change, Golden/Death Cross, Trailing Stop,
+          Financial Health Change), <b>Support / Resistance</b>, <b>Portfolio</b> (allocation drift), <b>Corporate Actions &amp; Data</b> (stock splits, split
+          mismatches) and <b>System</b> (database replication to a standby that stopped or fell behind). To put them in your own order, use the arrows in
+          Tools → System → App Settings → <b>Dashboard Alerts</b>, then save; the Alerts page and Telegram follow it. Within a group the most
           serious alerts come first. Every alert has a <b>Dismiss</b> button, and what it does depends on the kind:
           Signal Change, Stock Split and Financial Health Change are acknowledged until the next real change; a Cross or
           Trailing Stop is silenced while its condition stays true; everything else — price alerts included — is
@@ -309,7 +309,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           up suggests taking profit or rebalancing. A Watchlist security gets entry wording (near support — a possible
           entry; a breakout above resistance), a currency the euro value of your exposure. Holdings and currency
           exposures below Tools → App Settings → Support / Resistance Alerts → minimum (€500 by default) are left out.
-          Under Tools → App Settings → <b>Dashboard Alerts</b> you choose which groups the Dashboard shows (all by default); a group you untick is only hidden there — it is still raised, so Telegram is unaffected, and the <b>Alerts</b> page (sidebar, or <i>All alerts →</i> on the panel) still lists every group, a tab each, marking the ones hidden on the Dashboard. Dismissing works the same there.
+          Under Tools → App Settings → <b>Dashboard Alerts</b> you choose which groups the Dashboard shows (all by default) and their order; a group you untick is only hidden there — it is still raised, so Telegram is unaffected, and the <b>Alerts</b> page (sidebar, or <i>All alerts →</i> on the panel) still lists every group, a tab each, marking the ones hidden on the Dashboard. Dismissing works the same there.
           New alerts of any group can also go to <b>Telegram</b> — see <i>Telegram alerts</i> below.
         </Note>
         <Note>

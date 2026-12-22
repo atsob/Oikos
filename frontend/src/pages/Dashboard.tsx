@@ -22,7 +22,7 @@ import { useTheme } from '@/lib/themeContext'
 import { useRole } from '@/lib/auth'
 import { usePersist, useLiveRefetchInterval, useScrollRestore, useSettings } from '@/lib/hooks'
 import { AlertItem } from '@/components/alerts'
-import { ALERT_GROUPS, alertGroupOf, groupAlerts, levelDot, useTriggeredAlerts, worstLevel } from '@/lib/alerts'
+import { alertGroupOf, groupAlerts, levelDot, orderedAlertGroups, useTriggeredAlerts, worstLevel } from '@/lib/alerts'
 import { DashboardCustomizer } from '@/components/DashboardCustomizer'
 import { DEFAULT_LAYOUT, layoutRows, resolveLayout, type DashLayout } from '@/lib/dashboardLayout'
 import { PlanPanel } from '@/components/PlanBlock'
@@ -199,6 +199,7 @@ function SecuritiesAlertsPanel() {
   // the Alerts page lists them all.
   const rows = alerts.filter(a => appSettings.dashboardAlertGroups?.[alertGroupOf(a)] !== false)
   const byGroup = React.useMemo(() => groupAlerts(rows), [rows])
+  const groups = orderedAlertGroups(appSettings.alertGroupOrder)
 
   // /dashboard/alerts recomputes several live checks and can take a few seconds,
   // during which `alerts` is still just its `[]` default — without this, the whole
@@ -221,7 +222,7 @@ function SecuritiesAlertsPanel() {
         <span className="text-sm font-semibold text-orange-700">
           🔔 {rows.length} triggered alert{rows.length !== 1 ? 's' : ''}
         </span>
-        {ALERT_GROUPS.filter(g => byGroup.has(g.id)).map(g => (
+        {groups.filter(g => byGroup.has(g.id)).map(g => (
           <span key={g.id} className="inline-flex items-center gap-1 text-xs text-slate-500 bg-slate-100 rounded-full px-2 py-0.5">
             <span className={`w-1.5 h-1.5 rounded-full ${levelDot(worstLevel(byGroup.get(g.id)!))}`} />{g.label} {byGroup.get(g.id)!.length}
           </span>
@@ -234,7 +235,7 @@ function SecuritiesAlertsPanel() {
       </button>
       {open && (
         <CardBody className="pt-0 space-y-3">
-          {ALERT_GROUPS.filter(g => byGroup.has(g.id)).map(g => {
+          {groups.filter(g => byGroup.has(g.id)).map(g => {
             const list = byGroup.get(g.id)!
             const isOpen = groupOpen[g.id] ?? true
             return (

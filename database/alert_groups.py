@@ -32,13 +32,20 @@ log = logging.getLogger(__name__)
 GROUPS = [
     ("price", "Price Alerts"),
     ("events", "Upcoming Events"),
-    ("sr", "Support / Resistance"),
-    ("signals", "Signals"),
     ("action", "Action"),
-    ("corporate", "Corporate Actions & Data"),
+    ("signals", "Signals"),
+    ("sr", "Support / Resistance"),
     ("portfolio", "Portfolio"),
+    ("corporate", "Corporate Actions & Data"),
     ("system", "System"),
 ]
+
+
+def ordered_groups(order) -> list[tuple[str, str]]:
+    """GROUPS in the user's own order (`alertGroupOrder`, Tools → App Settings → Dashboard Alerts); a group it does not name goes to the end."""
+    order = order if isinstance(order, list) else []
+    return sorted(GROUPS, key=lambda g: order.index(g[0]) if g[0] in order else len(GROUPS))
+
 
 TYPE_GROUP = {
     "price_alert": "price", "fx_alert": "price",
@@ -242,7 +249,7 @@ def send_new_alert_telegrams() -> int:
     if not new:
         return 0
     lines = [f"Oikos — {len(new)} new alert{'s' if len(new) != 1 else ''}"]
-    for g, label in GROUPS:
+    for g, label in ordered_groups(settings.get("alertGroupOrder")):
         items = [a for a in new if a.get("group") == g]
         if not items:
             continue
