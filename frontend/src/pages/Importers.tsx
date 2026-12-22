@@ -9,7 +9,7 @@ import logoCapitalcom from '../assets/brokers/capitalcom.png'
 import logoFxpro from '../assets/brokers/fxpro.png'
 import logoEnableBanking from '../assets/brokers/enablebanking.png'
 import { usePersist } from '@/lib/hooks'
-import { useSearchParams, useNavigate } from 'react-router-dom'
+import { useLocation, useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageHeader, Card, CardHeader, CardTitle, CardBody, Button, Select, Spinner, ColHeader, AccountOptions, DateInput } from '@/components/ui'
 import { useSortTable } from '@/lib/uiHooks'
@@ -5097,7 +5097,9 @@ export default function Importers() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [opening, setOpening] = useState(() => !!searchParams.get('account'))
   // Opened from a register's Import button: a Back button returns to it (the register keeps its account and dates)
-  const [cameFrom] = useState(() => searchParams.get('account') ? (searchParams.get('kind') === 'investment' ? 'Investments' : 'Cash Register') : null)
+  // Kept in the history entry too, so the button is still there after going on to Change History and back
+  const { state: navState } = useLocation()
+  const [cameFrom] = useState<string | null>(() => searchParams.get('account') ? (searchParams.get('kind') === 'investment' ? 'Investments' : 'Cash Register') : (navState as { cameFrom?: string } | null)?.cameFrom ?? null)
   const navigate = useNavigate()
   const [brokerTab, setBrokerTab] = usePersist('importers_broker_tab', BROKERAGE_TABS[0])
   const [qifTab, setQifTab] = usePersist('importers_qif_tab', QIF_TABS[0])
@@ -5121,7 +5123,7 @@ export default function Importers() {
       } else setSection('brokerage')
     }).finally(() => {
       setOpening(false)
-      setSearchParams(p => { p.delete('account'); p.delete('kind'); return p }, { replace: true })
+      setSearchParams(p => { p.delete('account'); p.delete('kind'); return p }, { replace: true, state: { cameFrom } })
     })
   }, [])  // eslint-disable-line react-hooks/exhaustive-deps
 

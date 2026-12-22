@@ -494,7 +494,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <Note>
           <b>Deleted or changed something by mistake?</b> The question before a delete names what goes with it (the other side of a transfer) and each
           account's balance after. Afterwards a line at the bottom offers <b>Undo</b> for 15 seconds: it takes back the whole change, whether you deleted, edited, moved, cleared
-          or reconciled. <b>History</b> next to it opens the <b>Change History</b>, where any change of the last 90 days (by default) can still be undone. For
+          or reconciled. <b>History</b> next to it opens the <b>Change History</b>, where any change of the last 90 days (by default) can still be undone; <b>Back</b> there returns to where you were. For
           anything older, an admin can bring single rows back from a backup. See the <b>Tools</b> section.
         </Note>
       </>
