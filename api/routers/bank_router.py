@@ -414,7 +414,7 @@ def broker_reconcile(data: dict):
     broker = data.get("broker")
     recs = [r for r in (data.get("records") or []) if r.get("desc")]
     acc_ids = [int(a) for a in (data.get("inv_account_ids") or []) if a]
-    if broker not in ("saxo", "ib", "revolut") or not acc_ids:
+    if broker not in ("saxo", "ib", "revolut", "alpha") or not acc_ids:
         raise HTTPException(400, "broker and inv_account_ids are required")
     dates = sorted(str(r.get("date"))[:10] for r in recs if r.get("date"))
     d_from = data.get("date_from") or (dates[0] if dates else None)
@@ -425,6 +425,8 @@ def broker_reconcile(data: dict):
         d_to = max(d_to or st_end, st_end)
     # Oikos trades after that day cannot be in the statement: listed as such ("oikos_later"), for a recent statement whose end is not filtered away
     later_from = st_end if st_end and d_to and d_to >= st_end and (_d.today() - _d.fromisoformat(st_end)).days <= 14 else None
+    corrects = broker in ("ib", "alpha")        # a trade typed in by hand is recognised by what was traded, and takes the broker's commission, price and total
+    at = "on the confirmation" if broker == "alpha" else "at IB"
     rows: list = []
     with get_db() as conn:
         cur = conn.cursor()
@@ -468,7 +470,7 @@ def broker_reconcile(data: dict):
                     if not tx_rec.get(h[1]):
                         reconcile[h[1]] = f"{str(r0.get('date'))[:10]} {r0.get('action')} {r0.get('symbol') or ''}"
                 continue
-            fixes = [_fix(r, in_db[r["desc"]][0], in_db[r["desc"]][1]) for r in grp] if broker == "ib" else None
+            fixes = [_fix(r, in_db[r["desc"]][0], in_db[r["desc"]][1]) for r in grp] if corrects else None
             o_comm, b_comm = sum(inv_comm[r["desc"]] for r in grp), sum(float(r.get("commission") or 0) for r in grp)
             rows.append({
                 "kind": "amount_diff", "desc": key, "descs": [r["desc"] for r in grp], "date": str(r0.get("date"))[:10], "action": r0.get("action"),
@@ -476,7 +478,7 @@ def broker_reconcile(data: dict):
                 "oikos_amount": oikos_amt, "broker_amount": broker_amt,
                 "inv_id": have[0][0], "tx_id": have[0][1],
                 "can_update": len(grp) == 1 or bool(fixes), "fixes": fixes,
-                "why": (f"commission {o_comm:.2f} in Oikos, {b_comm:.4g} at IB" if broker == "ib" and abs(o_comm - b_comm) >= 0.005
+                "why": (f"commission {o_comm:.2f} in Oikos, {b_comm:.4g} {at}" if corrects and abs(o_comm - b_comm) >= 0.005
                         else "IB keeps fractions of a cent" if fixes and abs(broker_amt - oikos_amt) < 0.01
                         else "" if len(grp) == 1 or fixes else "a commission split over several rows: edit them in Investments"),
             })
@@ -496,6 +498,9 @@ def broker_reconcile(data: dict):
             free = [r for r in recs if r["desc"] not in in_db]      # broker records not imported yet
             taken: set = set()
             oikos_rows = [r_ for r_ in cur.fetchall() if r_[4] not in known]
+            if broker == "alpha":    # a confirmation covers one side of one day: only what it could have listed is missing from it
+                covered = {(str(r["date"])[:10], r["action"]) for r in recs}
+                oikos_rows = [r_ for r_ in oikos_rows if (r_[2], r_[3]) in covered]
             if later_from:           # one that already has the broker's reference came with another statement
                 prefix = {"ib": "IB|", "saxo": "SAXO|", "revolut": "REV"}[broker]
                 oikos_rows = [r_ for r_ in oikos_rows if r_[2] <= later_from or not r_[4].upper().startswith(prefix)]
@@ -511,7 +516,7 @@ def broker_reconcile(data: dict):
             # by amount first (any record), then by what was traded (IB) — so an exact match is never taken by a near one
             links: dict = {}
             for by in ("amount", "trade"):
-                if by == "trade" and broker != "ib":
+                if by == "trade" and not corrects:
                     break
                 for iid, acc, dt, action, desc, tot, tid, cash, ticker, sname, qty, price, comm, isin, rec in oikos_rows:
                     if iid in links:
@@ -536,7 +541,7 @@ def broker_reconcile(data: dict):
                 link, by = links.get(iid, (None, None))
                 bc = _broker_cash(link) if link else None
                 differs = link is not None and bc is not None and amount is not None and abs(bc - amount) >= 0.005
-                fix = _fix(link, iid, tid) if differs and broker == "ib" and float(link.get("fx_rate") or 1) == 1 and tid else None
+                fix = _fix(link, iid, tid) if differs and corrects and float(link.get("fx_rate") or 1) == 1 and tid else None
                 if link and not differs and tid and not rec:
                     reconcile[tid] = f"{dt} {action} {ticker}"
                 why = ""
@@ -544,9 +549,9 @@ def broker_reconcile(data: dict):
                     o_comm, b_comm = float(comm or 0), float(link.get("commission") or 0)
                     parts = []
                     if abs(o_comm - b_comm) >= 0.005:
-                        parts.append(f"commission {o_comm:.2f} in Oikos, {b_comm:.4g} at IB")
+                        parts.append(f"commission {o_comm:.2f} in Oikos, {b_comm:.4g} {at}")
                     if price is not None and link.get("price") is not None and abs(float(price) - float(link["price"])) >= 0.00005:
-                        parts.append(f"price {float(price):g} in Oikos, {float(link['price']):g} at IB")
+                        parts.append(f"price {float(price):g} in Oikos, {float(link['price']):g} {at}")
                     why = "; ".join(parts) or "the cash differs"
                 rows.append({
                     "kind": "oikos_link" if link else "oikos_later" if later_from and dt > later_from else "oikos_only", "inv_id": iid, "tx_id": tid, "date": dt,
@@ -565,7 +570,7 @@ def broker_reconcile(data: dict):
             r = cur.fetchone()
             cash_acc = r[0] if r else None
         cash = None
-        if cash_acc:
+        if cash_acc and broker != "alpha":           # a confirmation says nothing about the cash balance
             on = d_to or str(_d.today())
             bcash = data.get("broker_cash") or {}
             if broker == "ib" and bcash and on not in bcash:
@@ -2425,6 +2430,44 @@ async def revolut_trading_import(
             replace_mode=replace_mode,
         )
         return counts
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+
+# ── Alpha Finance (ATHEX order confirmations, PDF) ────────────────────────────
+
+@router.post("/alpha-finance-parse")
+async def alpha_finance_parse(file: UploadFile = File(...), account_id: int = Query(...)):
+    """The trades of an Alpha Finance confirmation, each with its share of the charges, its security and whether it is in Oikos."""
+    from data import alpha_finance_importer as af
+    try:
+        docs = af.parse_pdf(await file.read())
+        records = af.build_records(docs)
+        af.resolve_securities(records, account_id)
+        known = af.existing(records, account_id)
+        for r in records:
+            r["status"] = "exists" if r["desc"] in known else "new"
+            r["reconciled"] = known.get(r["desc"])
+        return {"inv_records": records, "confirmations": [
+            {"no": d["no"], "date": d["date"].isoformat(), "action": d["action"], "trades": len(d["trades"]), "gross": float(d["gross"]), "final": float(d["final"]),
+             "charges": {k: float(v) for k, v in d["charges"].items()}} for d in docs]}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(500, f"The PDF could not be read: {e}")
+
+
+@router.post("/alpha-finance-import")
+async def alpha_finance_import(file: UploadFile = File(...), account_id: int = Query(...), selected: str = Query(...), securities: str = Query("{}")):
+    """Import the selected trades ([desc]) on the securities chosen for their names ({name: securities_id})."""
+    import json
+    from data import alpha_finance_importer as af
+    try:
+        want = set(json.loads(selected))
+        records = [r for r in af.build_records(af.parse_pdf(await file.read())) if r["desc"] in want]
+        return af.run_import(records, account_id, {k: int(v) for k, v in json.loads(securities).items() if v})
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     except Exception as e:
         raise HTTPException(500, str(e))
 

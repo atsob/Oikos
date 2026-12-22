@@ -52,7 +52,8 @@ This page is the fast path.
 - **Open banking (PSD2)** through [Enable Banking](https://enablebanking.com):
   balances and booked transactions from most European banks.
 - **Brokers and exchanges**: Interactive Brokers (Flex), Saxo Bank, Revolut
-  (Personal, Savings, Trading), Coinbase, Crypto.com, Capital.com, FXPro.
+  (Personal, Savings, Trading), Coinbase, Crypto.com, Capital.com, FXPro,
+  Alpha Finance (Athens order confirmations, PDF).
 - **QIF** import from Quicken and similar apps.
 
 **Investments**

@@ -944,6 +944,18 @@ export const revtImport = (file: File, accountId: number, replaceMode: boolean, 
   }).then(r => r.data)
 }
 
+export const alphaFinanceParse = (file: File, accountId: number) => {
+  const fd = new FormData(); fd.append('file', file)
+  return api.post('/bank/alpha-finance-parse', fd, { params: { account_id: accountId }, headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
+}
+export const alphaFinanceImport = (file: File, accountId: number, selected: string[], securities: Record<string, number>) => {
+  const fd = new FormData(); fd.append('file', file)
+  return api.post('/bank/alpha-finance-import', fd, {
+    params: { account_id: accountId, selected: JSON.stringify(selected), securities: JSON.stringify(securities) },
+    headers: { 'Content-Type': 'multipart/form-data' },
+  }).then(r => r.data)
+}
+
 export const revsParse = (file: File, accountId: number, mode: 'inv' | 'tx') => {
   const fd = new FormData(); fd.append('file', file)
   return api.post('/bank/revolut-savings-parse', fd, { params: { account_id: accountId, mode }, headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)

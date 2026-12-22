@@ -515,7 +515,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <P>
           <b>Broker Sync</b> (top-right, admin only; under ⋯ on a phone) brings in the account's trades and cash from the
           broker, or from a statement file. It opens the importer that uses the selected account —
-          Interactive Brokers, Revolut Trading, Saxo (from its account mapping), Coinbase, Crypto.com, Capital.com, FXPro or
+          Interactive Brokers, Revolut Trading, Saxo (from its account mapping), Coinbase, Crypto.com, Capital.com, FXPro, Alpha Finance or
           Revolut Savings — or the Brokerage section when none uses it yet. <b>Back to Investments</b> at the top of Importers returns to it.
         </P>
         <Note>
@@ -2127,7 +2127,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           </li>
           <li>
             <b>Brokerage</b> — Interactive Brokers (Flex), Revolut Trading, Saxo Bank, Coinbase, Crypto.com,
-            Capital.com, FXPro.
+            Capital.com, FXPro, Alpha Finance (ATHEX order confirmations).
           </li>
           <li><b>QIF</b> — bulk import from a Quicken/QIF file, plus a Transfer Issues tool for fixing unmatched transfer pairs.</li>
         </Ul>
@@ -2265,6 +2265,16 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Saxo's side), or that the AppKey was actually created for Simulation and needs the "Use Simulation
           environment" checkbox ticked. The error banner shows Saxo's own error message, not just the HTTP status,
           to help tell these apart.
+        </Note>
+        <Note>
+          <b>Alpha Finance</b> reads the order confirmation sent after each trading day in Athens (<i>Συγκεντρωτική Επιβεβαίωση
+          Εκτέλεσης Εντολών</i>, PDF). The confirmation gives the charges once for all the buys, or all the sales, of the day: exchange
+          (Έξοδα Χρηματιστηρίου), clearing and transfer (Έξοδα Εκκαθαρίσεως/Μεταβιβαστικά), commission (Προμήθεια) and tax on sales
+          (Φόρος). Each is split over those trades in proportion to their value, to the cent, and the parts add up to the confirmation.
+          Together they become the trade's <b>Commission</b>, so its total is what you paid or received. A trade you already typed in is
+          recognised (same day, quantity and security or price) and <b>Link &amp; correct</b> gives it the charges and the exact price
+          instead of adding it again. The PDF names securities without a ticker or ISIN: Oikos finds them by your entry of that day or by
+          name (<i>please check</i>), or you choose one, and it remembers the choice. A PDF whose own totals do not add up is refused.
         </Note>
         <Note>
           <b>Security Mapping</b>: on Interactive Brokers, Coinbase, Saxo Bank, Revolut Trading, Capital.com, and
