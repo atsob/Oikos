@@ -672,6 +672,13 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           their installment grouping — you'll be warned first if any are still pending.
         </Note>
         <Note>
+          <b>Installments for one draft only</b>: while editing a pending draft, tick or untick <b>Pay in installments</b> to
+          turn a plain draft into a series, or a series into a single transaction. The template keeps its own setting for next
+          time. Set the number and frequency, and say whether the amount shown is <i>each installment</i> or <i>the total, to
+          split</i>; a line below tells what confirming will add. When you switch a series off, the amount is still that of one
+          installment: a link puts in the total of all of them. Save keeps the choice for later. Not available for transfers.
+        </Note>
+        <Note>
           The Templates tab has a search box, filtering by template name, account, payee, or frequency.
         </Note>
       </>

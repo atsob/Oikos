@@ -371,6 +371,12 @@ def get_drafts():
                    t.templates_id AS template_id,
                    t.Accounts_Id_Target AS accounts_id_target,
                    rt.total_occurrences AS template_total_occurrences,
+                   rt.installment_frequency AS template_installment_frequency,
+                   -- What confirming this draft makes: the draft's own choice, else the template's; NULL = one transaction
+                   CASE WHEN COALESCE(t.Draft_Installments, rt.total_occurrences) >= 2
+                        THEN COALESCE(t.Draft_Installments, rt.total_occurrences) END AS installments,
+                   COALESCE(t.Draft_Installment_Frequency, rt.installment_frequency) AS installment_frequency,
+                   (t.Installment_Group_Id IS NOT NULL) AS in_series,
                    -- Installment_Seq is set once this row's series is actually expanded (see
                    -- database/queries.py::_maybe_expand_installment_series); an unconfirmed
                    -- starter draft hasn't been expanded yet, so it's still NULL -- COALESCE to
@@ -583,9 +589,22 @@ def generate_drafts():
         conn.close()
 
 
+_INSTALLMENT_FREQUENCIES = ("Daily", "Weekly", "Bi-Weekly", "Monthly", "Bi-Monthly", "Quarterly", "Semi-Annual", "Annual")
+
+
 @router.put("/drafts/{tx_id}")
 def update_draft(tx_id: int, data: dict):
-    """Update editable fields of a pending draft, including splits."""
+    """Update editable fields of a pending draft, including splits. `installments` (with `installment_frequency`), when
+    given, decides what confirming this draft makes, whatever its template says: 1 = a single transaction, 2+ = a series
+    of that many, null = as the template."""
+    installments = data.get("installments")
+    if installments is not None:
+        if isinstance(installments, bool) or not isinstance(installments, int) or not 1 <= installments <= 600:
+            raise HTTPException(400, "Number of installments must be a whole number from 2 to 600")
+        if installments >= 2 and data.get("installment_frequency") not in _INSTALLMENT_FREQUENCIES:
+            raise HTTPException(400, "Choose how often the installments are paid")
+        if installments >= 2 and data.get("accounts_id_target"):
+            raise HTTPException(400, "A transfer can't be turned into installments")
     conn = get_connection()
     try:
         cur = conn.cursor()
@@ -604,6 +623,10 @@ def update_draft(tx_id: int, data: dict):
         ))
         if cur.rowcount == 0:
             raise HTTPException(404, "Draft not found")
+        if "installments" in data:
+            cur.execute("""UPDATE Transactions SET Draft_Installments = %s, Draft_Installment_Frequency = %s
+                           WHERE Transactions_Id = %s AND Installment_Group_Id IS NULL""",
+                        (installments, data.get("installment_frequency") if installments and installments >= 2 else None, tx_id))
         splits = data.get("splits")
         if splits is not None:
             cur.execute("DELETE FROM Splits WHERE Transactions_Id = %s", (tx_id,))

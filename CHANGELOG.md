@@ -4,6 +4,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ## 2026-12-23
 
+### Added
+- **Recurring drafts: switch between a single transaction and installments.** While editing a pending draft, **Pay in installments** turns it into a series, or a series into a single transaction, for this time only; the template stays as it is. Set how many and how often, and whether the amount is each installment or the total to split. A line shows what confirming will add.
+
 ### Improved
 - **Reports: Export to Excel includes the figures.** The figures shown in boxes, such as Scheduled In, Recurring Out and Total Net on Cash Flow Forecast, were left out; only the tables were exported. Every report now starts its Excel file with a **Key Figures** sheet: section, figure, value and note, as real numbers.
 - **Reports: Export to Excel no longer needs anything expanded.** Collapsed sections, closed rows and lists cut to their first rows are now exported in full, in every report. Transactions that open under a row go on their own sheet, whose name ends in "detail", each line with the security and account it belongs to. Tables with groups inside groups, such as Country Exposure and Costs by Broker, get a **Level** column, so you can filter to one level before adding up.

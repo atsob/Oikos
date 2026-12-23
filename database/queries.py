@@ -2840,11 +2840,28 @@ def _fit_splits(cur, tx_id: int, amount: float) -> None:
         cur.execute("UPDATE Splits SET Amount = Amount + %s WHERE Splits_Id = %s", (diff, rows[0][0]))
 
 
+def _draft_series(cur, tx_id: int):
+    """(number of installments, frequency) of the series confirming this transaction starts, or None for a single one.
+    The draft's own choice (Draft_Installments, set in the draft window) wins over its template's Total_Occurrences.
+    None too for a row already in a series: only a draft never expanded is a trigger."""
+    cur.execute("""
+        SELECT t.Installment_Group_Id, t.Draft_Installments, t.Draft_Installment_Frequency,
+               rt.Total_Occurrences, rt.Installment_Frequency
+        FROM Transactions t LEFT JOIN Recurring_Templates rt ON rt.Templates_Id = t.Templates_Id
+        WHERE t.Transactions_Id = %s
+    """, (tx_id,))
+    row = cur.fetchone()
+    if row is None or row[0] is not None:
+        return None
+    n, freq = (row[1], row[2] or row[4]) if row[1] is not None else (row[3], row[4])
+    return (int(n), freq or "Monthly") if n and int(n) >= 2 else None
+
+
 def _confirm_draft_row(cur, tx_id: int) -> None:
     """Confirm one draft transaction, creating its transfer mirror leg if needed.
 
-    If this row belongs to an installment-series template (Recurring_Templates.
-    Total_Occurrences set) and hasn't already been expanded, confirming it generates the
+    If this row is to become an installment series (its own Draft_Installments, else its template's
+    Total_Occurrences — see _draft_series) and hasn't already been expanded, confirming it generates the
     remaining N-1 occurrences of its series as new drafts — see
     _maybe_expand_installment_series below. The template itself is untouched by this; it
     keeps recurring on its own Periodicity/Next_Due_Date/End_Date and will spawn a fresh
@@ -2861,18 +2878,15 @@ def _confirm_draft_row(cur, tx_id: int) -> None:
 
     # The first draft of an instalment series not yet expanded: its amount becomes the series' first instalment in
     # whole cents (the series total is kept, see _instalment_cents), before anything is booked from it.
+    series = _draft_series(cur, tx_id)
     series_amount = None
-    if templates_id is not None and amount is not None:
-        cur.execute("""SELECT rt.Total_Occurrences FROM Recurring_Templates rt JOIN Transactions t ON t.Transactions_Id = %s
-                       WHERE rt.Templates_Id = %s AND t.Installment_Group_Id IS NULL""", (tx_id, templates_id))
-        tmpl = cur.fetchone()
-        if tmpl and tmpl[0]:
-            series_amount = float(amount)
-            first = _instalment_cents(series_amount, int(tmpl[0]))[0]
-            if first != series_amount:
-                cur.execute("UPDATE Transactions SET Total_Amount = %s WHERE Transactions_Id = %s", (first, tx_id))
-                _fit_splits(cur, tx_id, first)
-                amount = first
+    if series and amount is not None:
+        series_amount = float(amount)
+        first = _instalment_cents(series_amount, series[0])[0]
+        if first != series_amount:
+            cur.execute("UPDATE Transactions SET Total_Amount = %s WHERE Transactions_Id = %s", (first, tx_id))
+            _fit_splits(cur, tx_id, first)
+            amount = first
 
     cur.execute("UPDATE Transactions SET Is_Draft = FALSE WHERE Transactions_Id = %s", (tx_id,))
 
@@ -2903,14 +2917,14 @@ def _confirm_draft_row(cur, tx_id: int) -> None:
         # excludes it until it's confirmed too.
         _refresh(target_account)
 
-    if templates_id is not None:
-        _maybe_expand_installment_series(cur, templates_id, tx_id, date, series_amount)
+    if series:
+        _maybe_expand_installment_series(cur, templates_id, tx_id, date, series, series_amount)
 
 
-def _maybe_expand_installment_series(cur, templates_id: int, tx_id: int, confirmed_date, series_amount=None) -> None:
-    """If `templates_id` is an installment-series template (Total_Occurrences set) and the
-    row just confirmed (`tx_id`) hasn't already been expanded, generate the remaining N-1
-    occurrences (dates stepped from `confirmed_date` by the template's Installment_Frequency —
+def _maybe_expand_installment_series(cur, templates_id: int | None, tx_id: int, confirmed_date, series: tuple, series_amount=None) -> None:
+    """The row just confirmed (`tx_id`) is the first of a series (`series` = count and frequency, from
+    _draft_series, which is None for anything else): generate the remaining N-1
+    occurrences (dates stepped from `confirmed_date` by the installment frequency —
     independent of Periodicity, which only governs when the template itself fires its next
     draft — splits copied from Recurring_Template_Splits) and immediately confirm each one as
     a real transaction too, via the same `_confirm_draft_row` used for a normal draft (so
@@ -2924,26 +2938,19 @@ def _maybe_expand_installment_series(cur, templates_id: int, tx_id: int, confirm
     The remaining occurrences copy the draft that was just confirmed — its amount, description,
     payee, account, transfer target and splits as they are NOW — not the template: the draft is
     routinely edited before it is confirmed (a different amount this time, say), and every
-    installment of the series has to follow that edit. Only the count and spacing come from the
-    template.
+    installment of the series has to follow that edit. The count and spacing come from the
+    template too, unless they were set on the draft itself.
 
     The template itself is never touched here — it keeps recurring on its own schedule and
     will produce another draft, with its own fresh series, whenever it next comes due.
 
-    No-ops for a normal (Total_Occurrences NULL) template, or if `tx_id` already has an
-    Installment_Group_Id (this series was already expanded by an earlier confirm — only a
-    fresh, never-expanded draft is a trigger). Checking the row itself rather than counting
+    No-ops if `tx_id` already has an Installment_Group_Id (this series was already expanded by an
+    earlier confirm — only a fresh, never-expanded draft is a trigger). Checking the row itself rather than counting
     every Transactions row ever linked to the template is what lets a template recur past its
     first cycle: a naive "only one row linked so far" check would misfire once a later cycle's
     draft shares the template with an earlier cycle's already-expanded installments.
     """
-    cur.execute("""
-        SELECT Total_Occurrences, Installment_Frequency FROM Recurring_Templates WHERE Templates_Id = %s
-    """, (templates_id,))
-    tmpl = cur.fetchone()
-    if tmpl is None or tmpl[0] is None:
-        return
-    total_occurrences, installment_frequency = tmpl
+    total_occurrences, installment_frequency = series
 
     cur.execute("""
         SELECT Installment_Group_Id, Accounts_Id, Payees_Id, Description, Total_Amount, Accounts_Id_Target

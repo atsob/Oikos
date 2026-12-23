@@ -453,6 +453,9 @@ CREATE TABLE Transactions (
                                                        -- actually confirmed.
     Installment_Seq         INTEGER,                  -- 1 on the starter, 2..N on the generated
                                                        -- rows within one Installment_Group_Id.
+    Draft_Installments      INTEGER,                  -- a pending draft's own choice: NULL = as its template,
+                                                       -- 1 = single, 2+ = that many installments on confirm
+    Draft_Installment_Frequency VARCHAR(20),          -- spacing when Draft_Installments is 2 or more
     embedding               vector(768)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_id       ON Transactions(Transactions_Id);

@@ -14,7 +14,8 @@ import { LinkedEntries, TwinHint } from '@/components/RecurringLinked'
 import type { RecurringTwin } from '@/lib/api'
 import { PageHeader, Card, CardBody, Button, Badge, Input, Spinner, ColHeader, AccountOptions, AmountCalculator } from '@/components/ui'
 import { useSortTable, useEscapeKey } from '@/lib/uiHooks'
-import { fmtEur, fmtDate } from '@/lib/utils'
+import { fmtEur, fmtDate, toLocalISODate } from '@/lib/utils'
+import { instalmentCents, fitSplits } from '@/lib/txSplits'
 import { Play, Plus, Pencil, Trash2, X, Save, RefreshCw, Check, List, Calendar, Copy, Search } from 'lucide-react'
 import { PayeeSelect, CategorySelect } from '@/components/TxModal'
 import Subscriptions from '@/components/Subscriptions'
@@ -334,6 +335,21 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
   )
 }
 
+/** Date of the last of n installments, stepped one by one from the first as the server does (31 Jan → 28 Feb → 28 Mar). */
+function lastInstallmentDate(first: string, freq: string, n: number): string {
+  let [y, m, d] = first.split('-').map(Number)
+  if (!y || !m || !d) return first
+  const days = { Daily: 1, Weekly: 7, 'Bi-Weekly': 14 }[freq]
+  if (days) return toLocalISODate(new Date(y, m - 1, d + days * (n - 1)))
+  const months = { 'Bi-Monthly': 2, Quarterly: 3, 'Semi-Annual': 6, Annual: 12 }[freq] ?? 1
+  for (let i = 1; i < n; i++) {
+    const next = new Date(y, m - 1 + months, 1)
+    y = next.getFullYear(); m = next.getMonth() + 1
+    d = Math.min(d, new Date(y, m, 0).getDate())
+  }
+  return toLocalISODate(new Date(y, m - 1, d))
+}
+
 // ── Draft review modal ────────────────────────────────────────────────────────
 interface DraftSplit { categories_id: string; amount: string; memo: string }
 interface DraftForm {
@@ -358,6 +374,16 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
     payees_id: draft.payees_id != null ? String(draft.payees_id) : '',
     accounts_id_target: draft.accounts_id_target != null ? String(draft.accounts_id_target) : '',
   })
+  // Single transaction or installments: this draft only, the template keeps its own setting. Not for a transfer, nor
+  // for a draft that already belongs to a series.
+  const startCount = draft.installments != null ? Number(draft.installments) : 0
+  const [instOn, setInstOn] = useState(startCount > 0)
+  const [instCount, setInstCount] = useState(startCount > 0 ? String(startCount) : '')
+  const [instFreq, setInstFreq] = useState(String(draft.installment_frequency ?? 'Monthly'))
+  const [amountIsTotal, setAmountIsTotal] = useState(false)
+  const canSwitch = !draft.in_series && !form.accounts_id_target
+  const count = /^\d+$/.test(instCount.trim()) ? parseInt(instCount) : 0
+  const seriesCount = canSwitch ? (instOn && count >= 2 ? count : 0) : startCount
   const [splits, setSplits] = useState<DraftSplit[]>([])
   const [splitsLoaded, setSplitsLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -406,21 +432,41 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
   const setSplit = (i: number, k: keyof DraftSplit, v: string) =>
     setSplits(s => s.map((sp, j) => j === i ? { ...sp, [k]: v } : sp))
 
-  const buildPayload = () => ({
-    date: form.date || null,
-    description: form.description || null,
-    amount: form.amount ? parseFloat(form.amount) : null,
-    accounts_id: form.accounts_id ? Number(form.accounts_id) : null,
-    payees_id: form.payees_id ? Number(form.payees_id) : null,
-    accounts_id_target: form.accounts_id_target ? Number(form.accounts_id_target) : null,
-    splits: splits.filter(s => s.amount).map(s => ({
+  /** The draft as saved: with "the total, to be split", the amount and its splits become those of one installment. */
+  const savedAmounts = () => {
+    const rows = splits.filter(s => s.amount).map(s => ({
       categories_id: s.categories_id ? Number(s.categories_id) : null,
       amount: parseFloat(s.amount),
       memo: s.memo || null,
-    })),
+    }))
+    const amount = form.amount ? parseFloat(form.amount) : null
+    if (!amount || !seriesCount || !canSwitch || !amountIsTotal) return { amount, splits: rows }
+    // not rounded to cents, so that the installments add up to exactly this total once confirmed
+    const each = Number((amount / seriesCount).toFixed(10))
+    return { amount: each, splits: fitSplits(rows.map(s => ({ ...s, amount: Math.round(s.amount / seriesCount * 100) / 100 })), each) }
+  }
+
+  /** null = as the template, so a later change of the template still applies. */
+  const installmentChoice = () => {
+    if (draft.in_series) return {}
+    const tplCount = draft.template_total_occurrences != null ? Number(draft.template_total_occurrences) : 1
+    const n = seriesCount || 1
+    const asTemplate = !canSwitch || (n === tplCount && (n === 1 || instFreq === draft.template_installment_frequency))
+    return { installments: asTemplate ? null : n, installment_frequency: !asTemplate && n > 1 ? instFreq : null }
+  }
+
+  const buildPayload = () => ({
+    date: form.date || null,
+    description: form.description || null,
+    accounts_id: form.accounts_id ? Number(form.accounts_id) : null,
+    payees_id: form.payees_id ? Number(form.payees_id) : null,
+    accounts_id_target: form.accounts_id_target ? Number(form.accounts_id_target) : null,
+    ...savedAmounts(),
+    ...installmentChoice(),
   })
 
   const validateSplits = () => {
+    if (canSwitch && instOn && (count < 2 || count > 600)) throw new Error('Number of installments must be a whole number from 2 to 600')
     const validSplits = splits.filter(s => s.amount)
     if (!form.accounts_id_target && validSplits.length > 0 && draftTotal !== 0) {
       const total = validSplits.reduce((sum, s) => sum + parseFloat(s.amount), 0)
@@ -462,6 +508,19 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
 
   const amtNum = parseFloat(form.amount)
 
+  // What confirming makes, in whole cents like the server
+  const plan = seriesCount && amtNum ? instalmentCents(amountIsTotal ? amtNum / seriesCount : amtNum, seriesCount) : []
+  const planTotal = plan.reduce((sum, a) => sum + a, 0)
+  // A series switched off: the amount is still one installment's, so offer that of the whole
+  const wholeAmount = canSwitch && !instOn && startCount > 0 && draft.amount != null && Math.round(amtNum * 100) === Math.round(Number(draft.amount) * 100)
+    ? instalmentCents(Number(draft.amount), startCount).reduce((sum, a) => sum + a, 0) : 0
+  const useWholeAmount = () => {
+    const total = Math.round(wholeAmount * 100) / 100
+    set('amount', String(total))
+    const rows = splits.map(s => ({ ...s, amount: Math.round((parseFloat(s.amount) || 0) * startCount * 100) / 100 }))
+    setSplits(fitSplits(rows, total).map(s => ({ ...s, amount: String(s.amount) })))
+  }
+
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[92dvh] overflow-y-auto">
@@ -479,8 +538,7 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
             {form.amount && <><span className="text-slate-400">|</span>
               <span className={`font-semibold ${amtNum < 0 ? 'text-red-600' : 'text-green-600'}`}>{fmtEur(amtNum)}</span></>}
             {Boolean(draft.template_name) && <span className="text-slate-400 italic text-xs font-normal">(from: {String(draft.template_name)}{draft.template_periodicity ? ` · ${draft.template_periodicity}` : ''})</span>}
-            {draft.template_total_occurrences != null &&
-              <Badge label={`Installment ${String(draft.occurrence_number)}/${String(draft.template_total_occurrences)}`} variant="purple" />}
+            {seriesCount > 0 && <Badge label={`Installment ${String(draft.occurrence_number)}/${seriesCount}`} variant="purple" />}
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 ml-3 shrink-0"><X size={18} /></button>
         </div>
@@ -535,6 +593,49 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
                   {payees.map(p => <option key={String(p.id)} value={String(p.id)}>{String(p.name)}</option>)}
                 </select>
               </div>
+            </div>
+          )}
+
+          {/* Single transaction ⇄ installments */}
+          {canSwitch && (
+            <div className="border border-slate-200 rounded-lg px-3 py-2 space-y-2">
+              <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+                <input type="checkbox" className="rounded" checked={instOn} onChange={e => { setInstOn(e.target.checked); if (!e.target.checked) setAmountIsTotal(false) }} />
+                Pay in installments
+                {Boolean(draft.template_name) && <span className="text-xs text-slate-400">— this draft only, the template stays as it is</span>}
+              </label>
+              {instOn && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <label className="text-xs font-medium text-slate-500">Number of installments
+                      <Input className="mt-1" type="number" min="2" max="600" step="1" value={instCount} onChange={e => setInstCount(e.target.value)} placeholder="e.g. 6" />
+                    </label>
+                    <label className="text-xs font-medium text-slate-500">Frequency
+                      <select className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm font-normal text-slate-700" value={instFreq} onChange={e => setInstFreq(e.target.value)}>
+                        {INSTALLMENT_FREQUENCIES.map(p => <option key={p}>{p}</option>)}
+                      </select>
+                    </label>
+                    <label className="text-xs font-medium text-slate-500">The amount above is
+                      <select className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm font-normal text-slate-700" value={amountIsTotal ? 'total' : 'each'} onChange={e => setAmountIsTotal(e.target.value === 'total')}>
+                        <option value="each">each installment</option>
+                        <option value="total">the total, to split</option>
+                      </select>
+                    </label>
+                  </div>
+                  {plan.length > 0 && (
+                    <p className="text-xs text-slate-500">
+                      Confirming adds {seriesCount} × {fmtEur(plan[0])}{plan[plan.length - 1] !== plan[0] && <> (the last {fmtEur(plan[plan.length - 1])})</>} = <b>{fmtEur(planTotal)}</b>
+                      {form.date && <>, from {fmtDate(form.date)} to {fmtDate(lastInstallmentDate(form.date, instFreq, seriesCount))}</>}.
+                    </p>
+                  )}
+                </>
+              )}
+              {!instOn && startCount > 0 && (
+                <p className="text-xs text-slate-500">
+                  Confirming adds one transaction{amtNum ? <> of <b>{fmtEur(amtNum)}</b></> : null}.
+                  {wholeAmount !== 0 && <> <button type="button" className="text-blue-600 hover:underline" onClick={useWholeAmount}>Use the total of the {startCount} installments, {fmtEur(wholeAmount)}</button></>}
+                </p>
+              )}
             </div>
           )}
 
@@ -676,8 +777,8 @@ function DraftsTab() {
                   <div className="flex items-center gap-2 flex-wrap text-sm">
                     <span className="font-medium text-slate-800">{String(d.description || d.payee || '—')}</span>
                     {Boolean(d.template_name) && <Badge label={String(d.template_name)} variant="blue" />}
-                    {d.template_total_occurrences != null &&
-                      <Badge label={`Installment ${String(d.occurrence_number)}/${String(d.template_total_occurrences)}`} variant="purple" />}
+                    {d.installments != null &&
+                      <Badge label={`Installment ${String(d.occurrence_number)}/${String(d.installments)}`} variant="purple" />}
                   </div>
                   <div className="flex gap-4 text-xs text-slate-500">
                     <span>{fmtDate(String(d.date))}</span>

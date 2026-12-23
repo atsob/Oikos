@@ -25,7 +25,7 @@ SCHEMA = "oikos_recover"
 TABLES = ("transactions", "splits", "investments")
 MAX_ROWS = 500                       # listed at once
 MAX_RESTORE = 2000
-_IGNORED = {"templates_id", "installment_group_id", "installment_seq", "reconciliation_session_id"}      # bookkeeping links, not worth listing a row for
+_IGNORED = {"templates_id", "installment_group_id", "installment_seq", "draft_installments", "draft_installment_frequency", "reconciliation_session_id"}      # bookkeeping links, not worth listing a row for
 
 
 def backup_path(filename: str) -> str:

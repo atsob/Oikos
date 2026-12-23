@@ -119,7 +119,7 @@ def twins(cur, drafts: list[dict], today: date | None = None) -> dict:
         if tid not in cache:
             cache[tid] = _template(cur, int(tid))
         t = cache[tid]
-        if not _eligible(t):
+        if not _eligible(t) or d.get("installments"):
             continue
         when = d["date"] if isinstance(d["date"], date) else date.fromisoformat(str(d["date"])[:10])
         hits = candidates(cur, t, when, max(today, when), exclude_id=int(d["id"]))

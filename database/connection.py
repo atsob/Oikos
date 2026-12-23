@@ -920,6 +920,10 @@ def _run_startup_migrations():
            )""",
         "ALTER TABLE Transactions ADD COLUMN IF NOT EXISTS Installment_Group_Id INTEGER",
         "ALTER TABLE Transactions ADD COLUMN IF NOT EXISTS Installment_Seq INTEGER",
+        # A pending draft's own choice between a single transaction and a series, whatever its template says
+        # (database/queries.py::_draft_series). NULL = as the template, 1 = single, 2+ = that many installments.
+        "ALTER TABLE Transactions ADD COLUMN IF NOT EXISTS Draft_Installments INTEGER",
+        "ALTER TABLE Transactions ADD COLUMN IF NOT EXISTS Draft_Installment_Frequency VARCHAR(20)",
         """CREATE INDEX IF NOT EXISTS idx_transactions_installment_group
                ON Transactions(Installment_Group_Id) WHERE Installment_Group_Id IS NOT NULL""",
         # Cash Flow Forecast: opt-out flag for the statistically-detected "Projected
