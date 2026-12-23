@@ -40,7 +40,7 @@ import { fmtEur, fmtPct, fmtNum, fmtDate, fmtDateOrMonth, plotLayout, todayLocal
 import { confirmDelete } from '@/lib/changes'
 import { asOneAction } from '@/lib/api'
 import { getCurrencySymbol } from '@/lib/settings'
-import { GridExportRegistry, exportReport, type GridEntry } from '@/lib/exportTable'
+import { ExportingContext, GridExportRegistry, exportReport, useExporting, type GridEntry } from '@/lib/exportTable'
 import { LINKABLE_ACCOUNT_TYPES } from '@/lib/accountTypes'
 import { useTheme } from '@/lib/themeContext'
 import { Trash2, Plus, Pencil, RefreshCw, ChevronRight, ChevronDown, Printer, X } from 'lucide-react'
@@ -2093,6 +2093,7 @@ const COUNTRY_CAT_COLORS: Record<string, string> = {
 // Country -> category -> instrument. Direct holdings take their country from the security / issuer / ISIN;
 // a fund is spread over the country rows entered for it (api/routers/country_exposure.py).
 function XrayCountryExposureTab({ accountIds, mode = 'country' }: { accountIds?: number[]; mode?: 'country' | 'currency' }) {
+  const exporting = useExporting()
   const { isDark } = useTheme()
   const isCcy = mode === 'currency'
   const [liabilities, setLiabilities] = usePersist<boolean>('xray_currency_liabilities', false)
@@ -2193,10 +2194,10 @@ function XrayCountryExposureTab({ accountIds, mode = 'country' }: { accountIds?:
           <tbody>
             {countries.length === 0 && <tr><td colSpan={isCcy ? 6 : 4} className="px-3 py-6 text-center text-slate-400">Nothing matches.</td></tr>}
             {countries.map(c => {
-              const cOpen = open.has(c.code) || !!q
+              const cOpen = exporting || open.has(c.code) || !!q
               return (
                 <Fragment key={c.code}>
-                  <tr className="border-t border-slate-200 bg-slate-50/60 cursor-pointer hover:bg-slate-100" onClick={() => toggle(c.code)}>
+                  <tr data-level={1} className="border-t border-slate-200 bg-slate-50/60 cursor-pointer hover:bg-slate-100" onClick={() => toggle(c.code)}>
                     <td className="px-3 py-2 font-semibold">{cOpen ? '▾' : '▸'} {c.name}{c.special && <span className="ml-2 text-xs font-normal text-slate-400">not a {isCcy ? 'currency' : 'country'}</span>}</td>
                     {isCcy && <td className="px-3 py-2 text-right tabular-nums">{c.native_value != null ? <>{fmtNum(c.native_value, 2)} <CurrencyLink code={c.code} className="text-xs text-blue-600 hover:underline" /></> : ''}</td>}
                     <td className="px-3 py-2 text-right tabular-nums font-semibold">{fmtEur(c.value_eur)}</td>
@@ -2206,10 +2207,10 @@ function XrayCountryExposureTab({ accountIds, mode = 'country' }: { accountIds?:
                   </tr>
                   {cOpen && c.categories.map(k => {
                     const key = `${c.code}|${k.category}`
-                    const kOpen = open.has(key) || !!q
+                    const kOpen = exporting || open.has(key) || !!q
                     return (
                       <Fragment key={key}>
-                        <tr className="border-t border-slate-100 cursor-pointer hover:bg-slate-50" onClick={() => toggle(key)}>
+                        <tr data-level={2} className="border-t border-slate-100 cursor-pointer hover:bg-slate-50" onClick={() => toggle(key)}>
                           <td className="pl-8 pr-3 py-1.5">
                             <span className="inline-block w-2.5 h-2.5 rounded-sm mr-2 align-middle" style={{ background: COUNTRY_CAT_COLORS[k.category] ?? '#94a3b8' }} />
                             {kOpen ? '▾' : '▸'} {k.category}
@@ -2221,7 +2222,7 @@ function XrayCountryExposureTab({ accountIds, mode = 'country' }: { accountIds?:
                           {isCcy && <td className="px-3 py-1.5 text-right tabular-nums text-amber-600/80">{impact(c, k.value_eur) != null ? fmtEur(impact(c, k.value_eur)!) : ''}</td>}
                         </tr>
                         {kOpen && k.items.map(i => (
-                          <tr key={`${key}|${i.securities_id}`} className="border-t border-slate-100 text-slate-600">
+                          <tr key={`${key}|${i.securities_id}`} data-level={3} className="border-t border-slate-100 text-slate-600">
                             <td className="pl-16 pr-3 py-1">
                               {i.account_id
                                 ? <AccountLink id={i.account_id} name={i.name} type={i.ticker || 'Checking'} />
@@ -2420,6 +2421,7 @@ type CostByBrokerRow = {
   description: string | null; account_name: string; amount: number
 }
 function CostsByBrokerTab() {
+  const exporting = useExporting()
   const navigate = useNavigate()
   const [ytd, setYtd] = usePersist('costs_broker_ytd', false)
   const [lookback, setLookback] = usePersist('costs_broker_lookback', 36500)
@@ -2494,7 +2496,7 @@ function CostsByBrokerTab() {
               <tbody>
                 {byBroker.map(b => (
                   <React.Fragment key={b.broker}>
-                    <tr className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer font-medium" onClick={() => toggleBroker(b.broker)}>
+                    <tr data-level={1} className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer font-medium" onClick={() => toggleBroker(b.broker)}>
                       <td className="px-2 py-1.5">
                         <span className="inline-flex items-center gap-1">
                           {expandedBroker.has(b.broker) ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -2503,12 +2505,12 @@ function CostsByBrokerTab() {
                       </td>
                       <td className={`px-2 py-1.5 text-right tabular-nums ${Number(b.total) < 0 ? 'text-green-700' : 'text-red-600'}`}>{fmtEur(Number(b.total))}</td>
                     </tr>
-                    {expandedBroker.has(b.broker) && b.by_category.map(c => {
+                    {(exporting || expandedBroker.has(b.broker)) && b.by_category.map(c => {
                       const catKey = `${b.broker}::${c.category}`
                       const catTransactions = allTransactions.filter(t => t.broker === b.broker && t.category === c.category)
                       return (
                         <React.Fragment key={catKey}>
-                          <tr className="border-b border-slate-50 text-slate-500 hover:bg-slate-50 cursor-pointer" onClick={() => toggleCategory(catKey)}>
+                          <tr data-level={2} className="border-b border-slate-50 text-slate-500 hover:bg-slate-50 cursor-pointer" onClick={() => toggleCategory(catKey)}>
                             <td className="px-2 py-1 pl-7">
                               <span className="inline-flex items-center gap-1">
                                 {expandedCategory.has(catKey) ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
@@ -2517,8 +2519,8 @@ function CostsByBrokerTab() {
                             </td>
                             <td className={`px-2 py-1 text-right tabular-nums ${Number(c.amount) < 0 ? 'text-green-700' : ''}`}>{fmtEur(Number(c.amount))}</td>
                           </tr>
-                          {expandedCategory.has(catKey) && catTransactions.map(t => (
-                            <tr key={`${t.source}-${t.transaction_id}`}
+                          {(exporting || expandedCategory.has(catKey)) && catTransactions.map(t => (
+                            <tr key={`${t.source}-${t.transaction_id}`} data-level={3}
                               className="border-b border-slate-50 text-xs text-slate-400 hover:bg-blue-50 hover:text-slate-600 cursor-pointer"
                               onDoubleClick={() => openTransaction(t)}>
                               <td className="px-2 py-1 pl-12">
@@ -2753,6 +2755,7 @@ function RealPctCell({ pct }: { pct: number | null }) {
 }
 
 function PnlReport({ accountIds }: { accountIds?: number[] }) {
+  const exporting = useExporting()
   const qc = useQueryClient()
   const liveRefetchMs = useLiveRefetchInterval()
   const [win, setWin] = usePersist<PnlWindow>('pnl_win', 'ytd')
@@ -3148,7 +3151,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
               <tbody className="divide-y divide-slate-100">
                 {sortedSecs.map(sec => {
                   const multi = sec.children.length > 1
-                  const open = multi && !collapsedSecs.has(sec.key)
+                  const open = multi && (exporting || !collapsedSecs.has(sec.key))
                   const toggle = () => setCollapsedSecs(prev => { const n = new Set(prev); if (n.has(sec.key)) n.delete(sec.key); else n.add(sec.key); return n })
                   const cells = (r: Row, sub: boolean) => {
                     const pnlPct = r.pnl_pct != null ? Number(r.pnl_pct) : null
@@ -3174,7 +3177,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
                   const single = !multi ? sec.children[0] : null
                   return (
                     <Fragment key={sec.key}>
-                      <tr className={`bg-white hover:bg-slate-50 ${sec.children.every(isClosedPosition) ? 'opacity-60' : ''} ${multi ? 'font-semibold' : ''}`}>
+                      <tr data-level={1} className={`bg-white hover:bg-slate-50 ${sec.children.every(isClosedPosition) ? 'opacity-60' : ''} ${multi ? 'font-semibold' : ''}`}>
                         <td className="px-3 py-2 bg-inherit md:whitespace-nowrap md:sticky md:left-0 md:z-10 md:shadow-[1px_0_0_0_#e2e8f0] md:w-full md:max-w-0 md:min-w-[12rem]">
                           <div className="flex items-center gap-1 md:truncate" title={String(sec.securities_name)}>
                             {multi
@@ -3190,7 +3193,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
                         {cells(sec, false)}
                       </tr>
                       {open && sec.children.map(c => (
-                        <tr key={`${sec.key}-${String(c.accounts_id)}`} className={`bg-slate-50/60 hover:bg-slate-100 text-xs ${isClosedPosition(c) ? 'opacity-60' : ''}`}>
+                        <tr key={`${sec.key}-${String(c.accounts_id)}`} data-level={2} className={`bg-slate-50/60 hover:bg-slate-100 text-xs ${isClosedPosition(c) ? 'opacity-60' : ''}`}>
                           <td className="px-3 py-1.5 pl-9 bg-inherit md:whitespace-nowrap md:sticky md:left-0 md:z-10 md:shadow-[1px_0_0_0_#e2e8f0] md:w-full md:max-w-0">
                             <button onClick={() => setSelectedAccount(String(c.accounts_name))}
                               className="text-blue-700 hover:underline md:truncate text-left" title={`Open ${String(c.accounts_name)}`}>↳ {String(c.accounts_name)}</button>
@@ -3256,6 +3259,7 @@ const lookbackDaysOf = (l: number) => l === LB_YTD ? Math.floor((Date.now() - ne
 const lookbackLabel = (d: number) => d === LB_YTD ? 'YTD' : d === 91 ? '3M' : d === 182 ? '6M' : d === 365 ? '1Y' : d === 730 ? '2Y' : d === 1095 ? '3Y' : d === 1825 ? '5Y' : d === 3650 ? '10Y' : 'All'
 
 function TwrTab({ accountIds }: { accountIds?: number[] }) {
+  const exporting = useExporting()
   const { isDark } = useTheme()
   const liveRefetchMs = useLiveRefetchInterval()
   const [lookback, setLookback] = usePersist('twr_lookback', 730)
@@ -3403,8 +3407,8 @@ function TwrTab({ accountIds }: { accountIds?: number[] }) {
                   <span className="text-xs">{cfOpen ? '▼' : '▶'}</span>
                   <span>📋 Cash Flow Detail (MWR inputs)</span>
                 </button>
-                {cfOpen && (
-                  <div className="p-3 space-y-2">
+                {(exporting || cfOpen) && (
+                  <div data-sheet="Cash Flow Detail (MWR inputs)" className="p-3 space-y-2">
                     <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
                       <div className="flex gap-1">
                         {([['window', d.mwr_window_days != null ? `Selected window (${d.mwr_window_days} d)` : 'Selected window'], ['all', 'All time']] as const).map(([k, lbl]) => (
@@ -3597,6 +3601,7 @@ const DIV_PERIODS = ['YTD', 'Previous Year', '1 Year', '2 Years', '3 Years', '5 
 const PIE_COLORS = ['#6366f1', '#ef4444', '#10b981', '#a855f7', '#f59e0b', '#3b82f6', '#ec4899', '#84cc16']
 
 function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
+  const exporting = useExporting()
   const { isDark } = useTheme()
   const liveRefetchMs = useLiveRefetchInterval()
   const [divView, setDivView] = usePersist<'actual' | 'forecast' | 'recommendations'>('div_view', 'actual')
@@ -3855,8 +3860,8 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
                 <span className="text-xs">{upcomingOpen ? '▼' : '▶'}</span>
                 <span>📅 Upcoming payments (next 3 months)</span>
               </button>
-              {upcomingOpen && (
-                <div className="p-3">
+              {(exporting || upcomingOpen) && (
+                <div data-sheet="Upcoming payments" className="p-3">
                   {fcResult.upcoming.length === 0 ? (
                     <p className="text-slate-400 text-sm text-center py-4">No payments expected in the next 3 months.</p>
                   ) : (
@@ -4107,7 +4112,7 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
                   {divSorted.map((r, i) => {
                     const secId = Number(r.securities_id)
                     const txns = detailBySecId.get(secId) ?? []
-                    const isOpen = expandedSec.has(secId)
+                    const isOpen = !exporting && expandedSec.has(secId)      // exported once, as Full transaction detail
                     return (
                       <React.Fragment key={i}>
                         <tr className="hover:bg-slate-50 cursor-pointer" onClick={() => toggleSecExpand(secId)}>
@@ -4175,8 +4180,8 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
               <span className="text-xs">{detailOpen ? '▼' : '▶'}</span>
               <span>Full transaction detail</span>
             </button>
-            {detailOpen && (
-              <div className="p-3">
+            {(exporting || detailOpen) && (
+              <div data-sheet="Full transaction detail" className="p-3">
                 <WithCopy scrollKey="dividend-tracker-4">
                   <div className="overflow-x-auto overflow-y-auto max-h-96">
                     <table className="w-full text-sm">
@@ -4223,6 +4228,7 @@ const PERF_PERIOD_MAP: Record<string, [string, string, string | null]> = {
 }
 
 function PerformanceTab({ accountIds }: { accountIds?: number[] }) {
+  const exporting = useExporting()
   const { isDark } = useTheme()
   const liveRefetchMs = useLiveRefetchInterval()
   const { data = [], isLoading } = useQuery({ queryKey: ['pnl-all'], queryFn: () => getPnl(), refetchInterval: liveRefetchMs })
@@ -4458,8 +4464,8 @@ function PerformanceTab({ accountIds }: { accountIds?: number[] }) {
           <span className="text-xs">{rankedOpen ? '▼' : '▶'}</span>
           <span>📋 All Securities Ranked</span>
         </button>
-        {rankedOpen && (
-          <div className="p-3">
+        {(exporting || rankedOpen) && (
+          <div data-sheet="All Securities Ranked" className="p-3">
             <WithCopy>
               <div className="overflow-x-auto overflow-y-auto max-h-96">
                 <table className="w-full text-sm">
@@ -6911,6 +6917,7 @@ function categoryMatches(fullPath: string, selected: string): boolean {
 
 // Keeps its own periods (YTD, last year, …): the page's date range doesn't apply here.
 function IncomeExpenseSection() {
+  const exporting = useExporting()
   const { isDark } = useTheme()
   const qc = useQueryClient()
   const today = todayLocal()
@@ -7130,7 +7137,7 @@ function IncomeExpenseSection() {
       const node = catTree.nodes[path]
       if (!node) return
       out.push(node)
-      if (node.hasChildren && !collapsedCats.has(path)) {
+      if (node.hasChildren && (exporting || !collapsedCats.has(path))) {
         const kids = [...(catTree.childrenOf[path] ?? [])]
           .sort((a, b) => Math.abs(catTree.nodes[b].total) - Math.abs(catTree.nodes[a].total))
         kids.forEach(visit)
@@ -7139,7 +7146,7 @@ function IncomeExpenseSection() {
     const sortedRoots = [...catTree.roots].sort((a, b) => Math.abs(catTree.nodes[b].total) - Math.abs(catTree.nodes[a].total))
     sortedRoots.forEach(visit)
     return out
-  }, [catTree, collapsedCats])
+  }, [catTree, collapsedCats, exporting])
 
   const allPeriods = useMemo(() => {
     const s = new Set<string>()
@@ -7405,7 +7412,7 @@ function IncomeExpenseSection() {
               </thead>
               <tbody>
                 {treeRows.map((r) => (
-                  <tr key={r.path} className={`border-b border-slate-100 hover:bg-slate-50 ${r.hasChildren ? 'bg-slate-50 font-semibold' : ''}`}>
+                  <tr key={r.path} data-level={r.depth + 1} className={`border-b border-slate-100 hover:bg-slate-50 ${r.hasChildren ? 'bg-slate-50 font-semibold' : ''}`}>
                     <td className={`px-2 py-1 sticky left-0 font-medium ${r.hasChildren ? 'bg-slate-50' : 'bg-white'}`}>
                       <span style={{ paddingLeft: r.depth * 16 }} className="inline-flex items-center gap-1">
                         {r.hasChildren ? (
@@ -7848,6 +7855,7 @@ type CfAlerts = { min_balance: number; accounts: CfAccountRow[]; alerts: CfAlert
 // Account-level cash-flow alerts: which day-to-day accounts are projected to run short within the
 // horizon, why, and which other account could cover it (computed by api/routers/cash_alerts.py).
 function CashFlowAlerts({ data, isDark }: { data: CfAlerts; isDark: boolean }) {
+  const exporting = useExporting()
   const [chartFor, setChartFor] = useState<number | null>(null)
   const [showAll, setShowAll] = usePersist<boolean>('cf_alert_accounts_open', false)
   const critical = data.alerts.filter(a => a.severity === 'critical').length
@@ -7937,8 +7945,8 @@ function CashFlowAlerts({ data, isDark }: { data: CfAlerts; isDark: boolean }) {
           <button type="button" className="text-xs text-blue-600 hover:underline" onClick={() => setShowCards(!showCards)}>
             {showCards ? 'Hide' : 'Show'} projected credit-card payments ({data.card_payments.length})
           </button>
-          {showCards && (
-            <div className="mt-2">
+          {(exporting || showCards) && (
+            <div data-sheet="Card payments" className="mt-2">
               <p className="text-xs text-slate-400 mb-1">Each payment is what the card owes on the statement it settles — its balance at the latest statement date on or before the due date, less payments made since — projected from the card's own spending.</p>
               <WithCopy>
                 <div className="overflow-x-auto overflow-y-auto max-h-72 border border-slate-200 rounded-lg">
@@ -7976,8 +7984,8 @@ function CashFlowAlerts({ data, isDark }: { data: CfAlerts; isDark: boolean }) {
           <button type="button" className="text-xs text-blue-600 hover:underline" onClick={() => setShowAll(!showAll)}>
             {showAll ? 'Hide' : 'Show'} all monitored accounts ({data.accounts.length})
           </button>
-          {showAll && (
-            <div className="mt-2">
+          {(exporting || showAll) && (
+            <div data-sheet="Monitored accounts" className="mt-2">
               <WithCopy>
                 <div className="overflow-x-auto overflow-y-auto max-h-72 border border-slate-200 rounded-lg">
                   <table data-cards className="w-full text-sm">
@@ -8022,6 +8030,7 @@ function CashFlowAlerts({ data, isDark }: { data: CfAlerts; isDark: boolean }) {
 const mostMonthsMin = (mb: number) => Math.max(2, Math.min(mb - 1, Math.ceil(mb * 0.75)))
 
 function CashFlowSection() {
+  const exporting = useExporting()
   const { isDark } = useTheme()
   const [days, setDays] = usePersist<number>('cf_days', 60)
   // EOY is a mode, not a fixed day-count — persisting only a snapshotted "days
@@ -8444,7 +8453,7 @@ function CashFlowSection() {
                   <tr key={`${r.month}|${r.category}`} className="hover:bg-slate-50">
                     <td className="px-3 py-2 tabular-nums text-slate-600">{fmtDateOrMonth(r.month)}</td>
                     <td className="px-3 py-2 text-slate-600 text-xs">{r.category}</td>
-                    <td className="px-3 py-2 text-slate-500 text-xs">{[...r.payees].slice(0, 3).join(', ')}{r.payees.size > 3 ? ` +${r.payees.size - 3}` : ''}</td>
+                    <td className="px-3 py-2 text-slate-500 text-xs">{[...r.payees].slice(0, exporting ? undefined : 3).join(', ')}{!exporting && r.payees.size > 3 ? ` +${r.payees.size - 3}` : ''}</td>
                     <td className={`px-3 py-2 text-right tabular-nums font-semibold ${r.amount < 0 ? 'text-red-600' : 'text-green-700'}`}>{fmtEur(r.amount)}</td>
                   </tr>
                 ))}
@@ -9093,6 +9102,7 @@ function BudgetSection() {
 const PRINT_MAX_GROUP_ROWS = 20
 
 function CgTable({ rows, method, forceExpandAll }: { rows: Row[]; method: string; forceExpandAll?: boolean }) {
+  const exporting = useExporting()
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set())
   const costLabel = method === 'WAC' ? 'WAC Cost (€)' : method === 'FIFO' ? 'FIFO Cost (€)' : 'LIFO Cost (€)'
 
@@ -9130,8 +9140,8 @@ function CgTable({ rows, method, forceExpandAll }: { rows: Row[]; method: string
           <th className="px-2 py-1.5 text-right">Gain / Loss (€)</th>
         </tr></thead>
         {groups.map(g => {
-          const tooManyForPrint = forceExpandAll && g.rows.length > PRINT_MAX_GROUP_ROWS
-          const isOpen = (forceExpandAll && !tooManyForPrint) || expanded.has(g.key)
+          const tooManyForPrint = forceExpandAll && !exporting && g.rows.length > PRINT_MAX_GROUP_ROWS
+          const isOpen = exporting || (forceExpandAll && !tooManyForPrint) || expanded.has(g.key)
           return (
             // One <tbody> per group (summary row + its detail sub-table), rather
             // than one shared <tbody> for the whole table — gives print pagination
@@ -9364,7 +9374,7 @@ function CapitalGainsReport({ year, method, setMethod, forceExpandAll = false, a
                     </div>
                   ))}
                 </div>
-                <CgTable rows={catRows} method={method} forceExpandAll={forceExpandAll} />
+                <div data-sheet={`Gains – ${cat}`}><CgTable rows={catRows} method={method} forceExpandAll={forceExpandAll} /></div>
                 <hr className="border-slate-200" />
               </div>
             )
@@ -9402,7 +9412,7 @@ function CapitalGainsReport({ year, method, setMethod, forceExpandAll = false, a
                     <p className="text-xs text-slate-500">
                       Categories with <strong>Gains Taxable = No</strong> (e.g. Local Listed, Foreign Listed, UCITS) or securities marked Tax Exempt. Not included in any taxable total above.
                     </p>
-                    <CgTable rows={dExempt} method={method} forceExpandAll={forceExpandAll} />
+                    <div data-sheet="Gains – tax-exempt"><CgTable rows={dExempt} method={method} forceExpandAll={forceExpandAll} /></div>
                   </div>
                 )}
               </div>
@@ -9463,7 +9473,7 @@ function TaxLossHarvestingTab({ year, method, forceExpandAll = false, accountIds
 
   const positions = (rs: Row[]) => (
     <WithCopy>
-      <div className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-420px)] text-xs">
+      <div data-sheet={rs === exemptRows ? 'Harvesting – no tax value' : 'Harvesting – positions'} className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-420px)] text-xs">
         <table className="w-full border-collapse">
           <thead className="sticky top-0 z-10"><tr className="bg-slate-50">
             <th className="text-left px-2 py-1.5 border-b border-slate-200 font-semibold">Security</th>
@@ -9509,7 +9519,7 @@ function TaxLossHarvestingTab({ year, method, forceExpandAll = false, accountIds
           <p className="text-sm font-semibold text-slate-700 mb-2">By taxable category <span className="font-normal text-xs text-slate-400">— click one to list its positions</span></p>
           <WithCopy>
             <div className="overflow-x-auto text-xs">
-              <table className="w-full border-collapse">
+              <table data-sheet="Harvesting – by category" className="w-full border-collapse">
                 <thead><tr className="bg-slate-50">
                   <th className="text-left px-2 py-1.5 border-b border-slate-200 font-semibold">Category</th><th className={th}>Positions</th><th className={th}>Loss on offer</th><th className={th}>Gains realised {year}</th>
                   <th className={th}><Tooltip text="What the loss could be set against: this year's realised gains of the category (Crypto: what is still taxable after the losses already carried forward).">Left to offset</Tooltip></th><th className={th}>Could save</th>
@@ -9632,6 +9642,7 @@ function IncomeDetailRows({ rows, showSecLink, showIncomeTax = false }: { rows: 
 }
 
 function IncomeTable({ rows, showSecLink = true, showIncomeTax = false, forceExpandAll = false }: { rows: Row[]; showSecLink?: boolean; showIncomeTax?: boolean; forceExpandAll?: boolean }) {
+  const exporting = useExporting()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const toggle = (key: string) => setExpanded(prev => { const s = new Set(prev); if (s.has(key)) s.delete(key); else s.add(key); return s })
 
@@ -9680,8 +9691,8 @@ function IncomeTable({ rows, showSecLink = true, showIncomeTax = false, forceExp
         </tr></thead>
         {groups.map(g => {
           const net = g.taxTotal != null ? g.total + g.taxTotal : null
-          const tooManyForPrint = forceExpandAll && g.rows.length > PRINT_MAX_GROUP_ROWS
-          const isOpen = (forceExpandAll && !tooManyForPrint) || expanded.has(g.key)
+          const tooManyForPrint = forceExpandAll && !exporting && g.rows.length > PRINT_MAX_GROUP_ROWS
+          const isOpen = exporting || (forceExpandAll && !tooManyForPrint) || expanded.has(g.key)
           return (
             // One <tbody> per group — see the matching comment in CgTable for why
             // (keeps a group's summary + detail rows atomic across a print page
@@ -9855,18 +9866,18 @@ function DividendIncomeTaxTab({ year, forceExpandAll = false, accountIds }: { ye
         <h3 className="text-sm font-semibold text-slate-700">Dividend Income (incl. taxable Reinvest)</h3>
         {divRows.length === 0
           ? <p className="text-xs text-slate-400">No taxable dividend income for {year}.</p>
-          : <IncomeTable rows={divRows} forceExpandAll={forceExpandAll} />}
+          : <div data-sheet="Dividends"><IncomeTable rows={divRows} forceExpandAll={forceExpandAll} /></div>}
       </div>
 
       {/* CD / Bond Interest */}
       {(intInvRows.length > 0 || intExempt.length > 0) && (
         <div id="dit-cdbond" className={highlighted === 'dit-cdbond' ? 'ring-2 ring-blue-400 rounded-lg p-2 -m-2 space-y-2 transition-shadow' : 'space-y-2 p-2 -m-2 transition-shadow'}>
           <h3 className="text-sm font-semibold text-slate-700">CD / Bond Interest Income</h3>
-          {intInvRows.length > 0 && <IncomeTable rows={intInvRows} showIncomeTax forceExpandAll={forceExpandAll} />}
+          {intInvRows.length > 0 && <div data-sheet="Bond interest"><IncomeTable rows={intInvRows} showIncomeTax forceExpandAll={forceExpandAll} /></div>}
           {intExempt.length > 0 && (
             <>
               <p className="text-xs text-green-700 font-medium mt-2">Tax-Exempt Interest (T-Bills, Exempt Bonds)</p>
-              <IncomeTable rows={intExempt} forceExpandAll={forceExpandAll} />
+              <div data-sheet="Bond interest, exempt"><IncomeTable rows={intExempt} forceExpandAll={forceExpandAll} /></div>
             </>
           )}
         </div>
@@ -9876,7 +9887,7 @@ function DividendIncomeTaxTab({ year, forceExpandAll = false, accountIds }: { ye
       {divExempt.length > 0 && (
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-green-700">Tax-Exempt Investment Income (reference only)</h3>
-          <IncomeTable rows={divExempt} forceExpandAll={forceExpandAll} />
+          <div data-sheet="Tax-exempt income"><IncomeTable rows={divExempt} forceExpandAll={forceExpandAll} /></div>
         </div>
       )}
 
@@ -9887,7 +9898,7 @@ function DividendIncomeTaxTab({ year, forceExpandAll = false, accountIds }: { ye
             <span>{rocOpen ? '▾' : '▸'}</span>
             Return of Capital — {fmt2(totalRoc)} (not taxable income)
           </button>
-          {rocOpen && <div className="mt-2"><IncomeTable rows={invRoc} forceExpandAll={forceExpandAll} /></div>}
+          {rocOpen && <div className="mt-2" data-sheet="Return of capital"><IncomeTable rows={invRoc} forceExpandAll={forceExpandAll} /></div>}
         </div>
       )}
 
@@ -9896,7 +9907,7 @@ function DividendIncomeTaxTab({ year, forceExpandAll = false, accountIds }: { ye
         <h3 className="text-sm font-semibold text-slate-700">Bank &amp; Savings Interest</h3>
         {bankRows.length === 0
           ? <p className="text-xs text-slate-400">No bank or savings interest found for {year}.</p>
-          : <IncomeTable rows={bankRows} showSecLink={false} forceExpandAll={forceExpandAll} />}
+          : <div data-sheet="Bank interest"><IncomeTable rows={bankRows} showSecLink={false} forceExpandAll={forceExpandAll} /></div>}
       </div>
 
       {/* Reference note */}
@@ -10004,7 +10015,7 @@ function CryptoTaxReport({ year, method, forceExpandAll = false, accountIds }: {
           <p className="text-sm font-semibold text-slate-700 mb-2">Loss carry-forward by year</p>
           <WithCopy>
             <div className="overflow-x-auto max-h-72 overflow-y-auto">
-              <table className="w-full text-xs">
+              <table data-sheet="Crypto – losses by year" className="w-full text-xs">
                 <thead className="sticky top-0"><tr className="bg-slate-50 text-slate-500 uppercase tracking-wide"><th className="px-3 py-2 text-left">Year</th><th className={th}>Result</th><th className={th}>Losses used</th><th className={th}>Taxable</th><th className={th}>Tax</th><th className={th}>Losses left</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {[...data.years].reverse().map(y => (
@@ -10027,7 +10038,7 @@ function CryptoTaxReport({ year, method, forceExpandAll = false, accountIds }: {
         <div className="space-y-4">
           <div>
             <p className="text-sm font-semibold text-slate-700 mb-2">For the tax return (Form E1)</p>
-            <table className="w-full text-sm">
+            <table data-sheet="Crypto – Form E1" data-headers="Codes|Figure|Amount" className="w-full text-sm">
               <tbody className="divide-y divide-slate-100">
                 {data.e1.map(e => (
                   <tr key={e.codes}><td className="py-1.5 pr-3 font-mono text-xs text-slate-500 whitespace-nowrap">{e.codes}</td><td className="py-1.5 pr-3 text-slate-700">{e.label}</td><td className="py-1.5 text-right tabular-nums font-semibold whitespace-nowrap">{fmtEur(e.amount)}</td></tr>
@@ -10046,7 +10057,7 @@ function CryptoTaxReport({ year, method, forceExpandAll = false, accountIds }: {
             </label>
             {data.rewards.rows.length === 0 ? <p className="text-xs text-slate-400">None recorded.</p> : (
               <>
-                <table className="w-full text-xs">
+                <table data-sheet="Crypto – rewards" data-headers="Coin|Payments|Value when received" className="w-full text-xs">
                   <tbody className="divide-y divide-slate-100">
                     {data.rewards.rows.map(r => <tr key={r.security}><td className="py-1 pr-3">{r.security}</td><td className="py-1 pr-3 text-right text-slate-400">{r.payments} payment{r.payments === 1 ? '' : 's'}</td><td className="py-1 text-right tabular-nums">{fmtEur(r.value_eur)}</td></tr>)}
                     <tr className="font-semibold"><td className="py-1 pr-3" colSpan={2}>Total value when received{data.rewards.taxable ? '' : ' (not taxed then)'}</td><td className="py-1 text-right tabular-nums">{fmtEur(data.rewards.total)}</td></tr>
@@ -10073,8 +10084,8 @@ function CryptoTaxReport({ year, method, forceExpandAll = false, accountIds }: {
           <>
             <WithCopy>
               <div className="overflow-x-auto max-h-96 overflow-y-auto">
-                <table className="w-full text-xs">
-                  <thead className="sticky top-0"><tr className="bg-slate-50 text-slate-500 uppercase tracking-wide"><th className="px-3 py-2 text-left">Date</th><th className="px-3 py-2 text-left">Coin</th><th className="px-3 py-2 text-left">Account</th><th className="px-3 py-2 text-left">Type</th><th className={th}>Quantity</th><th className={th}>Sold for</th><th className={th}>Cost</th><th className={th}>Gain / loss</th><th className="px-3 py-2 text-left">Held</th></tr></thead>
+                <table data-sheet="Crypto – disposals" className="w-full text-xs">
+                  <thead className="sticky top-0"><tr className="bg-slate-50 text-slate-500 uppercase tracking-wide"><th data-key="Sold on" className="px-3 py-2 text-left">Date</th><th data-key="Coin" className="px-3 py-2 text-left">Coin</th><th className="px-3 py-2 text-left">Account</th><th className="px-3 py-2 text-left">Type</th><th data-key="Quantity sold" className={th}>Quantity</th><th className={th}>Sold for</th><th className={th}>Cost</th><th className={th}>Gain / loss</th><th className="px-3 py-2 text-left">Held</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {rows.map((d, i) => {
                       const isOpen = forceExpandAll || open.has(i)
@@ -10121,6 +10132,7 @@ function CryptoTaxReport({ year, method, forceExpandAll = false, accountIds }: {
 // follow the Country of Usage (database/tax_return.py); click one to type your own, kept per country. Server side: /reports/tax-return.
 // What one figure of the Tax Report is made of, account by account, then security by security, then the transactions (click to open each level).
 function TaxLines({ lines, expandAll }: { lines: TaxReturnLine[]; expandAll?: boolean }) {
+  const exporting = useExporting()
   const [open, setOpen] = useState<Set<string>>(new Set())
   const toggle = (k: string) => setOpen(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
   const tree = useMemo(() => {
@@ -10143,6 +10155,13 @@ function TaxLines({ lines, expandAll }: { lines: TaxReturnLine[]; expandAll?: bo
       {hasW && <td className="px-2 py-1 text-right tabular-nums">{money(sum(ls, l => l.withheld))}</td>}
       <td className={`px-2 py-1 text-right tabular-nums ${sum(ls, l => l.amount) < 0 ? 'text-red-600' : ''}`}>{money(sum(ls, l => l.amount))}</td>
     </>
+  )
+  // Excel gets one plain line per transaction, without the subtotals
+  if (exporting) return (
+    <table>
+      <thead><tr><th>Account</th><th>Security</th><th>Date</th><th>Transaction</th>{hasPC && <th>Proceeds</th>}{hasPC && <th>Cost</th>}{hasW && <th>Withheld</th>}<th>Amount</th></tr></thead>
+      <tbody>{tree.flatMap(([, secs]) => [...secs.values()].flat()).map((l, i) => <tr key={i}><td>{l.account}</td><td>{l.security}</td><td>{l.date}</td><td>{l.label}</td>{cells([l])}</tr>)}</tbody>
+    </table>
   )
   return (
     <table className="w-full text-xs bg-white border border-slate-200 rounded">
@@ -10210,11 +10229,29 @@ function taxCodeGroups(data: TaxReturnResult): TaxCodeGroup[] {
 // The figures added up by the code of the return line they go on, each opening into the accounts it comes from. A figure without transactions of its own (money spent buying
 // crypto) is shown as "Not split by account"; where the figure differs from its transactions (crypto losses brought forward, an exemption) the difference is its own line.
 function TaxByCode({ data, expandAll }: { data: TaxReturnResult; expandAll?: boolean }) {
+  const exporting = useExporting()
   const [open, setOpen] = useState<Set<string>>(new Set())
   const toggle = (k: string) => setOpen(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
   const groups = useMemo(() => taxCodeGroups(data), [data])
   if (!groups.length) return null
   const money = (v: number) => v === 0 ? '' : `${v < 0 ? '−' : ''}${fmtEur(Math.abs(v))}`
+  // In Excel the codes, their figures and their accounts are three tables, so that each adds up on its own
+  if (exporting) return (
+    <div>
+      <table data-sheet="Summary by code">
+        <thead><tr><th>Code</th><th>Figures</th><th>Amount</th><th>Withheld</th></tr></thead>
+        <tbody>{groups.map(g => <tr key={g.code}><td>{g.code}</td><td>{g.figures.join('; ')}</td><td>{money(g.amount)}</td><td>{money(g.withheld)}</td></tr>)}</tbody>
+      </table>
+      <table data-sheet="Codes by figure">
+        <thead><tr><th>Code</th><th>Figure</th><th>Amount</th><th>Withheld</th></tr></thead>
+        <tbody>{groups.flatMap(g => g.figs.map((f, i) => <tr key={`${g.code}|${i}`}><td>{g.code}</td><td>{f.label}</td><td>{money(f.amount)}</td><td>{money(f.withheld)}</td></tr>))}</tbody>
+      </table>
+      <table data-sheet="Codes by account">
+        <thead><tr><th>Code</th><th>Account</th><th>Transactions</th><th>Amount</th><th>Withheld</th></tr></thead>
+        <tbody>{groups.flatMap(g => [...g.accounts.entries()].map(([acc, v]) => <tr key={`${g.code}|${acc}`}><td>{g.code}</td><td>{acc}</td><td>{v.n || ''}</td><td>{money(v.amount)}</td><td>{money(v.withheld)}</td></tr>))}</tbody>
+      </table>
+    </div>
+  )
   return (
     <div>
       <p className="text-sm font-semibold text-slate-700 mb-1">Summary by code</p>
@@ -10324,7 +10361,7 @@ function TaxReturnSummary({ year, method, accountIds, scope, expandAll }: { year
       </div>
       <TaxByCode data={data} expandAll={expandAll} />
       {data.sections.map(s => (
-        <div key={s.title}>
+        <div key={s.title} data-sheet={`Return – ${s.title.replace(/ and losses| \(.*\)/g, '')}`}>
           <p className="text-sm font-semibold text-slate-700 mb-1">{s.title}</p>
           {s.rows.length === 0 ? <p className="text-xs text-slate-400 mb-2">Nothing in {data.year}.</p> : (
             <WithCopy>
@@ -10348,7 +10385,7 @@ function TaxReturnSummary({ year, method, accountIds, scope, expandAll }: { year
                             </span>
                           )}
                         </td>
-                        <td className="px-3 py-1.5">{r.lines?.length ? ((expandAll || openRows.has(r.key)) ? <ChevronDown size={12} className="inline mr-1" /> : <ChevronRight size={12} className="inline mr-1" />) : null}{r.label}{r.lines?.length ? <span className="text-slate-400"> · {r.lines.length}</span> : null}
+                        <td className="px-3 py-1.5">{r.lines?.length ? ((expandAll || openRows.has(r.key)) ? <ChevronDown size={12} className="inline mr-1" /> : <ChevronRight size={12} className="inline mr-1" />) : null}{r.label}{r.lines?.length ? <span data-no-export className="text-slate-400"> · {r.lines.length}</span> : null}
                           {r.info && <span className="ml-2 rounded bg-amber-200 text-amber-900 px-1.5 py-0.5 text-[10px] font-medium uppercase not-italic whitespace-nowrap" title="Shown for your information; it is not a figure of the return and is left out of the estimated tax and the summary by code">Information only</span>}
                           {r.key.startsWith('est:') && r.key !== 'est:total' && <span className="ml-2 rounded bg-slate-200 text-slate-600 px-1.5 py-0.5 text-[10px] font-medium uppercase not-italic whitespace-nowrap" title="An indication, not advice">Estimate</span>}</td>
                         <td className={`px-3 py-1.5 text-right tabular-nums ${r.amount < 0 ? 'text-red-600' : ''}`}>{eurFmt(r.amount)}</td>
@@ -10382,8 +10419,10 @@ function TaxReturnSummary({ year, method, accountIds, scope, expandAll }: { year
 // this costs no extra network requests beyond whatever the visible tab already
 // fetched.
 function TaxPrintExport({ year, method, setMethod, accountIds, scope }: { year: number; method: 'WAC' | 'FIFO' | 'LIFO'; setMethod: (m: 'WAC' | 'FIFO' | 'LIFO') => void; accountIds?: number[]; scope: string }) {
+  const exporting = useExporting()
+  // Export to Excel reads this copy too: it is then laid out off the screen, since a hidden tile has no text to read.
   return (
-    <div className="printable-area p-8 space-y-10 bg-white text-slate-900">
+    <div className="printable-area p-8 space-y-10 bg-white text-slate-900" style={exporting ? { display: 'block', position: 'fixed', left: -20000, top: 0, width: 1200 } : undefined}>
       <div className="text-center border-b border-slate-300 pb-4 mb-2">
         <h1 className="text-2xl font-bold">Investment Tax Report</h1>
         <p className="text-sm text-slate-500">Tax Year {year} · {scope} · Generated {new Date().toLocaleDateString()}</p>
@@ -10450,11 +10489,16 @@ function TaxSection() {
       <SubTabs tabs={['Tax Report', 'Capital Gains', 'Interest & Dividend Income', 'Crypto', 'Tax-Loss Harvesting']} active={tab} onChange={setTab} />
       <PortfolioPresetBar reportScope="net_worth" selectionKey="inv_tax" eligibleTypes={ALL_ACCOUNT_TYPES} onChange={setAccountIds} />
       {accountIds !== undefined && <p className="text-xs rounded-md border border-blue-200 bg-blue-50 text-blue-800 px-3 py-1.5">These tax figures cover only the accounts of <b>{presetName}</b> ({accountIds.length} account{accountIds.length === 1 ? '' : 's'}) — choose Full Portfolio for the whole return.</p>}
-      {tab === 'Tax Report' && <TaxReturnSummary year={year} method={method} accountIds={accountIds} scope={scope} />}
-      {tab === 'Capital Gains' && <CapitalGainsReport year={year} method={method} setMethod={setMethod} accountIds={accountIds} />}
-      {(tab === 'Interest & Dividend Income' || tab === 'Dividend Income') && <DividendIncomeTaxTab year={year} accountIds={accountIds} />}
-      {tab === 'Crypto' && <CryptoTaxReport year={year} method={method} accountIds={accountIds} />}
-      {tab === 'Tax-Loss Harvesting' && <TaxLossHarvestingTab year={year} method={method} accountIds={accountIds} />}
+      {/* Both exports read the copy with every tab below, so the tab on screen is left alone */}
+      <ExportingContext.Provider value={false}>
+        <div data-no-export>
+          {tab === 'Tax Report' && <TaxReturnSummary year={year} method={method} accountIds={accountIds} scope={scope} />}
+          {tab === 'Capital Gains' && <CapitalGainsReport year={year} method={method} setMethod={setMethod} accountIds={accountIds} />}
+          {(tab === 'Interest & Dividend Income' || tab === 'Dividend Income') && <DividendIncomeTaxTab year={year} accountIds={accountIds} />}
+          {tab === 'Crypto' && <CryptoTaxReport year={year} method={method} accountIds={accountIds} />}
+          {tab === 'Tax-Loss Harvesting' && <TaxLossHarvestingTab year={year} method={method} accountIds={accountIds} />}
+        </div>
+      </ExportingContext.Provider>
       <TaxPrintExport year={year} method={method} setMethod={setMethod} accountIds={accountIds} scope={scope} />
     </div>
   )
@@ -10673,6 +10717,7 @@ function buildAmortSchedule(
 }
 
 function LoanAmortizationTab() {
+  const exporting = useExporting()
   const qc = useQueryClient()
   const [principal, setPrincipal] = useState(200000)
   const [rate, setRate] = useState(4.5)
@@ -10815,7 +10860,7 @@ function LoanAmortizationTab() {
   const totalPaid = principal + totalInterest
   const paymentsToPayoff = schedule.length
   const payoffDate = addPeriod(todayLocal(), paymentFrequency, paymentsToPayoff)
-  const display = showAll ? schedule : schedule.slice(0, 24)
+  const display = showAll || exporting ? schedule : schedule.slice(0, 24)
 
   // Principal-paid progress — only meaningful once Original Balance is set on the
   // account (otherwise there's no "original" to measure progress against).
@@ -11878,12 +11923,14 @@ export default function Reports() {
   const reportRef = React.useRef<HTMLDivElement>(null)
   const [grids] = useState(() => new Set<GridEntry>())
   const [exporting, setExporting] = useState<'' | 'busy' | 'none' | 'failed'>('')
+  const [expandAll, setExpandAll] = useState(false)      // everything drawn in full while the page is read
   const handleExport = async () => {
     if (!reportRef.current) return
     setExporting('busy')
+    setExpandAll(true)
     let result: '' | 'none' | 'failed' = ''
     try {
-      const n = await exportReport(String(current?.label ?? 'Report').replace(/^[^\p{L}\p{N}]+/u, ''), reportRef.current, grids)
+      const n = await exportReport(String(current?.label ?? 'Report').replace(/^[^\p{L}\p{N}]+/u, ''), reportRef.current, grids, () => setExpandAll(false))
       if (!n) result = 'none'
     } catch { result = 'failed' }
     setExporting(result)
@@ -11919,13 +11966,14 @@ export default function Reports() {
             </div>
           )}
           <button onClick={handleExport} disabled={exporting === 'busy'}
-            title="Save the figures and every table of this report, as on screen, to one Excel file: the figures on the first sheet, then one sheet per table. Collapsed sections are left out, so expand the ones you want first."
+            title="Save the figures and every table of this report to one Excel file: the figures on the first sheet, then one sheet per table. Collapsed sections are included; nothing has to be expanded first."
             className="no-print ml-3 flex items-center gap-1.5 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white hover:bg-slate-50 text-slate-600 disabled:opacity-50 whitespace-nowrap">
             {exporting === 'busy' ? 'Exporting…' : exporting === 'none' ? 'Nothing to export' : exporting === 'failed' ? 'Export failed' : '⬇ Export to Excel'}
           </button>
         </div>
 
         <GridExportRegistry.Provider value={grids}>
+        <ExportingContext.Provider value={expandAll}>
         <div className="p-3 sm:p-6" ref={reportRef}>
           <Card>
             <CardBody>
@@ -11946,6 +11994,7 @@ export default function Reports() {
             </CardBody>
           </Card>
         </div>
+        </ExportingContext.Provider>
         </GridExportRegistry.Provider>
       </div>
     </div>

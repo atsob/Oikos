@@ -2640,7 +2640,10 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           file (<code>.xlsx</code>): the figures in the boxes on a first sheet, <b>Key Figures</b>, then one sheet per table, named
           after the table's heading — as on screen, with your
           current filters and options. Amounts, percentages and dates are real numbers and dates in Excel, so they can be
-          added up and sorted. Sections you have collapsed are left out, so expand the ones you want first.
+          added up and sorted. Nothing has to be expanded first: collapsed sections and lists cut to their first rows are
+          exported in full. Where rows open into transactions, those go on a second sheet whose name ends in <b>detail</b>, and a table
+          with groups inside groups gets a <b>Level</b> column: filter it to one level before adding up. The export covers the
+          sub-tab you are on, except on <b>Investment Tax</b>, where one file holds all five tabs for the chosen year and accounts.
         </P>
         <Note>
           Cash Register's transaction table loads rows as you scroll (not all at once), so Copy to Excel there

@@ -6,8 +6,10 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ### Improved
 - **Reports: Export to Excel includes the figures.** The figures shown in boxes, such as Scheduled In, Recurring Out and Total Net on Cash Flow Forecast, were left out; only the tables were exported. Every report now starts its Excel file with a **Key Figures** sheet: section, figure, value and note, as real numbers.
+- **Reports: Export to Excel no longer needs anything expanded.** Collapsed sections, closed rows and lists cut to their first rows are now exported in full, in every report. Transactions that open under a row go on their own sheet, whose name ends in "detail", each line with the security and account it belongs to. Tables with groups inside groups, such as Country Exposure and Costs by Broker, get a **Level** column, so you can filter to one level before adding up.
 
 ### Fixed
+- **Investment Tax: Export to Excel.** The table of the open tab was exported twice, rows that open came out jumbled, and long lists were cut. The file now holds all five tabs, each table once and clearly named, with every transaction on its own line.
 - **Savings and Dividend Tracker: averages over All Time.** On Inv. Performance, the Monthly Average divided by every month since 1900, so it was far too low. It now counts from the first interest or dividend. For Savings, each account's average balance, yearly interest, APY and days had the same fault and now start at its first transaction.
 - **Dividend Tracker: Yield on Cost.** Over All Time, a dividend paid soon after buying was scaled up to a full year, which could give yields of hundreds of percent. It now uses the time you held the security, and at least one year. The average at the top, in every period, now counts each security by its cost, as the Forecast view does, so a tiny position no longer distorts it.
 - **Reports: percentages in Export to Excel.** With a comma as the decimal separator, percentages the page shows with a point, such as 32.6%, reached Excel as 326%. They are now exported correctly.

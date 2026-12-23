@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react'
+import { useExporting } from '@/lib/exportTable'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
@@ -109,6 +110,7 @@ function RollupTable({ title, rows, first, hasParts }: { title: string; rows: Ro
 }
 
 function SecurityTable({ rows, mode }: { rows: Row[]; mode: 'rate' | 'replay' }) {
+  const exporting = useExporting()
   const navigate = useNavigate()
   const [account, setAccount] = useState('')
   const [cls, setCls] = useState('')
@@ -117,7 +119,7 @@ function SecurityTable({ rows, mode }: { rows: Row[]; mode: 'rate' | 'replay' })
   const classes = useMemo(() => [...new Set(rows.map(r => r.asset_class))].sort(), [rows])
   const shown = useMemo(() => rows.filter(r => (!account || r.account === account) && (!cls || r.asset_class === cls))
     .sort((a, b) => a.impact - b.impact), [rows, account, cls])
-  const list = all ? shown : shown.slice(0, 30)
+  const list = all || exporting ? shown : shown.slice(0, 30)
   const sel = 'rounded border border-slate-300 px-2 py-1 text-xs'
   return (
     <div>
@@ -348,6 +350,7 @@ function CoverageBar({ coverage }: { coverage: ReplayScenario['summary']['covera
 }
 
 function ReplaySection({ accountIds, defaults }: { accountIds?: number[]; defaults: Assumptions }) {
+  const exporting = useExporting()
   const { isDark } = useTheme()
   const scenarios = defaults.replay.scenarios
   const [picked, setPicked] = useState<string[]>(scenarios.map(s => s.id))
@@ -412,7 +415,7 @@ function ReplaySection({ accountIds, defaults }: { accountIds?: number[]; defaul
             config={{ displayModeBar: false }} style={{ width: '100%' }} />
 
           {res.scenarios.map(sc => (
-            <div key={sc.id} className="border border-slate-200 rounded-lg p-3 space-y-3">
+            <div key={sc.id} data-sheet={sc.name} className="border border-slate-200 rounded-lg p-3 space-y-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
                   <p className="text-sm font-semibold text-slate-800">{sc.name}</p>
@@ -431,7 +434,7 @@ function ReplaySection({ accountIds, defaults }: { accountIds?: number[]; defaul
               <button className="text-xs text-blue-600 hover:underline" onClick={() => setOpenId(openId === sc.id ? null : sc.id)}>
                 {openId === sc.id ? 'Hide per-security detail' : 'Show per-security detail (with the basis used for each)'}
               </button>
-              {openId === sc.id && <SecurityTable rows={sc.rows} mode="replay" />}
+              {(exporting || openId === sc.id) && <div data-sheet={`${sc.name} – securities`}><SecurityTable rows={sc.rows} mode="replay" /></div>}
             </div>
           ))}
           <Notes items={res.notes} />

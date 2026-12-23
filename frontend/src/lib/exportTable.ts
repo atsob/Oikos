@@ -1,4 +1,4 @@
-import { createContext } from 'react'
+import { createContext, useContext } from 'react'
 import type { GridApi } from 'ag-grid-community'
 import { getSettings } from './settings'
 import { exportReportXlsx } from './api'
@@ -9,6 +9,18 @@ import { exportReportXlsx } from './api'
 // (numbers, percentages, dates) from the text the page shows, so Excel gets real numbers it can add up. The figure
 // tiles (a small label with a bold value under it) go together into a first sheet, Key Figures; the server
 // (POST /api/reports/export-xlsx) writes the workbook.
+
+// Nothing has to be expanded first: while a report is being read, ExportingContext is true and everything collapsed or
+// cut to its first rows draws itself in full (useExporting). Marks a table can carry:
+//   data-sheet="Name" on it or around it   the sheet's name, instead of the heading above
+//   data-headers="A|B" on it               column names for a table without a header row
+//   data-level="2" on a row                its depth in a tree; the sheet gets a Level column, so one level can be filtered and added up
+//   data-key on a header cell              repeat this column in the detail sheet (data-key="Name" renames it there)
+//   data-no-export                         leave this out
+// A table opened inside a row (the transactions of a security) does not go in the middle of the outer one: all of them
+// together make a second sheet, "… detail", each line with the first columns of the row it belongs to.
+export const ExportingContext = createContext(false)
+export const useExporting = () => useContext(ExportingContext)
 
 // a number shown with decimals carries how many ({ n, dp }), so Excel shows it the same way
 export type XCell = string | number | null | { p: number; dp?: number } | { d: string } | { n: number; dp: number }
@@ -52,13 +64,72 @@ export function typedCell(raw: unknown): XCell {
   return dp ? { n, dp } : n
 }
 
-function tableSheetRows(table: HTMLTableElement): XCell[][] {
-  return Array.from(table.querySelectorAll('tr'))
-    .map(tr => Array.from(tr.querySelectorAll('th,td')).map(c => {
-      const text = clean(c.textContent ?? '')
-      return c.tagName === 'TH' ? (text || null) : typedCell(text)
-    }))
-    .filter(r => r.length > 0)
+// The text of a cell, with a space between pieces that only a margin separates on screen (a name and its ticker), without its buttons.
+function cellText(cell: Element): string {
+  let out = '', last: Element | null = null
+  const walk = (n: Node) => {
+    if (n.nodeType === Node.TEXT_NODE) {
+      const t = n.textContent ?? ''
+      if (!t) return
+      if (out && last !== n.parentElement && /[\p{L}\p{N}%)]$/u.test(out) && /^[\p{L}\p{N}(]/u.test(t)) out += ' '
+      out += t; last = n.parentElement
+    } else if (n instanceof Element && !n.matches('.no-print,[data-no-export]')) n.childNodes.forEach(walk)
+  }
+  cell.childNodes.forEach(walk)
+  return clean(out).replace(/^[▾▸▼▶↳]\s*/, '')
+}
+
+const isText = (c: XCell | undefined) => typeof c === 'string' || (typeof c === 'object' && c !== null && 'd' in c)
+type DetailTable = { parent: XCell[]; head: string[]; rows: XCell[][] }
+
+function tableSheets(table: HTMLTableElement): { rows: XCell[][]; detail: XCell[][] } {
+  const rowsOf = (t: Element) => Array.from(t.querySelectorAll('tr')).filter(tr => tr.closest('table') === t)
+  const cellsOf = (tr: Element) => Array.from(tr.children).filter(c => c.matches('th,td')) as HTMLTableCellElement[]
+  const read = (tr: Element): XCell[] => cellsOf(tr).flatMap(c => {
+    const text = cellText(c)
+    return [c.tagName === 'TH' ? (text.replace(/\s*[⇅▲▼]$/, '') || null) : typedCell(text), ...Array<XCell>(Math.max(c.colSpan - 1, 0)).fill(null)]
+  })
+  const isHead = (tr: Element) => cellsOf(tr).every(c => c.tagName === 'TH')
+  const all = rowsOf(table)
+  const levels = all.some(tr => Number(tr.getAttribute('data-level')) > 1)
+
+  const rows: XCell[][] = [], parents: XCell[][] = [], details: DetailTable[] = []
+  const headers = table.getAttribute('data-headers')
+  if (headers) rows.push(headers.split('|'))
+  let parent: XCell[] = []
+  for (const tr of all) {
+    const inner = Array.from(tr.querySelectorAll('table')).filter(t => t.parentElement?.closest('table') === table)
+    if (inner.length) {
+      if (parents[parents.length - 1] !== parent) parents.push(parent)
+      for (const t of inner) {
+        const trs = rowsOf(t), head = trs.find(isHead)
+        details.push({ parent, head: head ? read(head).map(h => String(h ?? '')) : [], rows: trs.filter(r => r !== head).map(read) })
+      }
+      continue
+    }
+    const cells = read(tr)
+    if (!cells.length) continue
+    if (!isHead(tr)) parent = cells
+    rows.push(levels ? [isHead(tr) ? 'Level' : Number(tr.getAttribute('data-level')) || null, ...cells] : cells)
+  }
+  // a column with neither a name nor anything in it (the ▸ of rows that open) is left out
+  const used = (rows[0] ?? []).map((_, i) => rows.some(r => r[i] != null && r[i] !== ''))
+  const trimmed = rows.map(r => r.filter((_, i) => used[i] ?? true))
+  if (!details.length) return { rows: trimmed, detail: [] }
+
+  // The columns that say which row a line belongs to: those marked data-key, else the first two that hold text or a date
+  const headRow = all.find(isHead)
+  const names = headRow ? read(headRow).map(h => String(h ?? '')) : []
+  const marks = new Map<number, string>()
+  if (headRow) cellsOf(headRow).reduce((i, c) => { if (c.hasAttribute('data-key')) marks.set(i, c.getAttribute('data-key') ?? ''); return i + c.colSpan }, 0)
+  const cols = [...new Set(details.flatMap(d => d.head))]
+  let keys = marks.size ? [...marks].map(([i, n]) => ({ i, name: n && n !== 'true' ? n : names[i] }))
+    : names.map((name, i) => ({ i, name })).filter(k => k.name && parents.some(p => isText(p[k.i]))).slice(0, 2)
+  keys = keys.filter(k => !cols.includes(k.name))
+  const detail: XCell[][] = [[...keys.map(k => k.name), ...cols]]
+  for (const d of details) for (const r of d.rows)
+    detail.push([...keys.map(k => d.parent[k.i] ?? null), ...cols.map(c => { const i = d.head.indexOf(c); return i < 0 ? null : r[i] ?? null })])
+  return { rows: trimmed, detail }
 }
 
 function gridSheetRows(api: GridApi): XCell[][] {
@@ -110,7 +181,7 @@ export function keyFigureRows(container: HTMLElement): XCell[][] {
     const marked = v.hasAttribute('data-kpi')
     if (!marked && (!VALUE_CLASS.test(v.className) || v.tagName === 'SPAN')) return
     const lab = v.previousElementSibling
-    if (!lab || v.hasAttribute('data-no-kpi') || v.closest('table,.ag-root-wrapper') || !v.getClientRects().length) return
+    if (!lab || v.hasAttribute('data-no-kpi') || v.closest('table,.ag-root-wrapper,[data-no-export]') || !v.getClientRects().length) return
     if (!marked && (!lab.matches('p,div,span') || !isSmallText(lab) || VALUE_CLASS.test(lab.className))) return
     const label = clean(lab.textContent ?? ''), value = shownText(v)
     if (!label || !value || label.length > 80 || value.length > 80) return
@@ -125,24 +196,44 @@ export function keyFigureRows(container: HTMLElement): XCell[][] {
 }
 
 export function collectSheets(container: HTMLElement, grids: Iterable<GridEntry>): XSheet[] {
-  const items: { el: Element; rows: () => XCell[][] }[] = []
-  container.querySelectorAll('table').forEach(t => items.push({ el: t, rows: () => tableSheetRows(t) }))
-  for (const g of grids) if (g.el && container.contains(g.el)) items.push({ el: g.el, rows: () => gridSheetRows(g.api) })
+  const items: { el: Element; read: () => { rows: XCell[][]; detail: XCell[][] } }[] = []
+  container.querySelectorAll('table').forEach(t => {
+    if (!t.parentElement?.closest('table') && !t.closest('[data-no-export]')) items.push({ el: t, read: () => tableSheets(t) })
+  })
+  for (const g of grids) if (g.el && container.contains(g.el) && !g.el.closest('[data-no-export]')) items.push({ el: g.el, read: () => ({ rows: gridSheetRows(g.api), detail: [] }) })
   items.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
   const sheets: XSheet[] = []
   const figures = keyFigureRows(container)
   if (figures.length > 1) sheets.push({ name: 'Key Figures', rows: figures })
   const nFigures = sheets.length
   for (const it of items) {
-    const rows = it.rows()
+    const { rows, detail } = it.read()
     if (rows.length < 2) continue                         // a header with no rows
-    sheets.push({ name: headingAbove(it.el).replace(/^[^\p{L}\p{N}]+/u, '') || `Table ${sheets.length - nFigures + 1}`, rows })
+    const given = it.el.closest('[data-sheet]')?.getAttribute('data-sheet')
+    const name = (given || headingAbove(it.el)).replace(/^[^\p{L}\p{N}]+/u, '') || `Table ${sheets.length - nFigures + 1}`
+    sheets.push({ name, rows })
+    if (detail.length > 1) sheets.push({ name: `${name.slice(0, 24).trim()} detail`, rows: detail })      // Excel allows 31 characters
   }
   return sheets
 }
 
-export async function exportReport(title: string, container: HTMLElement, grids: Iterable<GridEntry>): Promise<number> {
-  const sheets = collectSheets(container, grids)
+// Parts that were just told to draw themselves in full may still be fetching: wait until nothing shows a spinner.
+async function settled(container: HTMLElement) {
+  const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+  await wait(100)
+  for (let i = 0; container.querySelector('.animate-spin'); i++) {
+    if (i >= 300) throw new Error('The report is still loading')
+    await wait(200)
+  }
+}
+
+// `onRead` is called once the page has been read, so it can be collapsed again while the file is being made.
+export async function exportReport(title: string, container: HTMLElement, grids: Iterable<GridEntry>, onRead: () => void): Promise<number> {
+  let sheets: XSheet[]
+  try {
+    await settled(container)
+    sheets = collectSheets(container, grids)
+  } finally { onRead() }
   if (!sheets.length) return 0
   const blob = await exportReportXlsx({ title, date_format: getSettings().dateFormat, sheets })
   const d = new Date()
