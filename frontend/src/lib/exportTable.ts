@@ -6,7 +6,8 @@ import { exportReportXlsx } from './api'
 // Report → Export to Excel: every table of the report on screen goes into one .xlsx file, one sheet each, named
 // after the heading above it. Plain HTML tables are read from the page; data grids (AG Grid, which are not
 // <table>s) register themselves through GridExportRegistry from their Copy to Excel button. Cells are typed here
-// (numbers, percentages, dates) from the text the page shows, so Excel gets real numbers it can add up; the server
+// (numbers, percentages, dates) from the text the page shows, so Excel gets real numbers it can add up. The figure
+// tiles (a small label with a bold value under it) go together into a first sheet, Key Figures; the server
 // (POST /api/reports/export-xlsx) writes the workbook.
 
 // a number shown with decimals carries how many ({ n, dp }), so Excel shows it the same way
@@ -36,14 +37,17 @@ export function typedCell(raw: unknown): XCell {
   }
   const m = t.replace(/−/g, '-').match(/^([+-]?)\s*[€$£¥]?\s*([+-]?)\s*(\d[\d.,\s]*?)\s*(%?)\s*[€$£¥]?$/)
   if (!m) return t
-  let digits = m[3]
-  if (thousandSep) digits = digits.split(thousandSep === ' ' ? /\s/ : thousandSep).join('')
-  digits = digits.replace(/\s/g, '')
-  const dec = decimalSep === '.' ? '\\.' : ','
-  if (!new RegExp(`^\\d+(${dec}\\d+)?$`).test(digits)) return t
+  const digits = m[3].replace(/\s/g, '')
   if (/^0\d/.test(digits)) return t                     // a code such as 0095, not a number
-  const n = Number(digits.replace(decimalSep, '.')) * ((m[1] || m[2]) === '-' ? -1 : 1)
-  const dp = digits.includes(decimalSep) ? digits.length - digits.indexOf(decimalSep) - 1 : 0
+  const esc = (c: string) => c.replace(/[.,]/, '\\$&')
+  const dec = esc(decimalSep)
+  let plain: string
+  if (new RegExp(`^\\d+(${dec}\\d+)?$`).test(digits)) plain = digits.replace(decimalSep, '.')
+  else if (thousandSep.trim() && new RegExp(`^\\d{1,3}(${esc(thousandSep)}\\d{3})+(${dec}\\d+)?$`).test(digits)) plain = digits.split(thousandSep).join('').replace(decimalSep, '.')
+  else if (/^\d+\.\d+$/.test(digits)) plain = digits      // a figure the page always writes with a point, such as 32.6%
+  else return t
+  const n = Number(plain) * ((m[1] || m[2]) === '-' ? -1 : 1)
+  const dp = plain.includes('.') ? plain.length - plain.indexOf('.') - 1 : 0
   if (m[4]) return { p: n / 100, dp }
   return dp ? { n, dp } : n
 }
@@ -81,16 +85,58 @@ export function headingAbove(from: Element | null): string {
   return ''
 }
 
+// The figure tiles: a bold value right under a small label, outside any table. A tile laid out in another way can mark its
+// value with data-kpi, and a setting that looks like a figure is left out with data-no-kpi. What follows the value in the tile is its note.
+const VALUE_CLASS = /(^|\s)(font-bold|font-semibold)(\s|$)/
+// text-xs (0.75rem) or smaller, on the label itself or inherited; measured on the element that holds the label's text
+function isSmallText(el: Element): boolean {
+  let e = el
+  while (e.firstElementChild && !Array.from(e.childNodes).some(n => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())) e = e.firstElementChild
+  return parseFloat(getComputedStyle(e).fontSize) <= 0.76 * parseFloat(getComputedStyle(document.documentElement).fontSize)
+}
+const shownText = (el: Element) => clean((el as HTMLElement).innerText ?? el.textContent ?? '')
+
+// The heading of the section a tile stands in: one written right above it or above a box around it, not one inside another box.
+function sectionOf(v: Element): string {
+  for (let el = v.parentElement, depth = 0; el && depth < 6; el = el.parentElement, depth++) {
+    for (let sib = el.previousElementSibling; sib; sib = sib.previousElementSibling) if (sib.matches('h1,h2,h3,h4')) return clean(sib.textContent ?? '')
+  }
+  return ''
+}
+
+export function keyFigureRows(container: HTMLElement): XCell[][] {
+  const rows: XCell[][] = []
+  container.querySelectorAll('p,div,span').forEach(v => {
+    const marked = v.hasAttribute('data-kpi')
+    if (!marked && (!VALUE_CLASS.test(v.className) || v.tagName === 'SPAN')) return
+    const lab = v.previousElementSibling
+    if (!lab || v.hasAttribute('data-no-kpi') || v.closest('table,.ag-root-wrapper') || !v.getClientRects().length) return
+    if (!marked && (!lab.matches('p,div,span') || !isSmallText(lab) || VALUE_CLASS.test(lab.className))) return
+    const label = clean(lab.textContent ?? ''), value = shownText(v)
+    if (!label || !value || label.length > 80 || value.length > 80) return
+    if (!marked && !/\d|^[—–]$/.test(value)) return        // a name or a sentence, not a figure
+    const notes: string[] = []
+    for (let n = v.nextElementSibling; n; n = n.nextElementSibling) { const t = shownText(n); if (t) notes.push(t) }
+    rows.push([sectionOf(v).replace(/^[^\p{L}\p{N}]+/u, '') || null, label, typedCell(value), notes.join(' · ').slice(0, 300) || null])
+  })
+  // the section and note columns only when some figure has one
+  const keep = [0, 1, 2, 3].filter(i => i === 1 || i === 2 || rows.some(r => r[i] != null))
+  return [['Section', 'Figure', 'Value', 'Note'], ...rows].map(r => keep.map(i => r[i]))
+}
+
 export function collectSheets(container: HTMLElement, grids: Iterable<GridEntry>): XSheet[] {
   const items: { el: Element; rows: () => XCell[][] }[] = []
   container.querySelectorAll('table').forEach(t => items.push({ el: t, rows: () => tableSheetRows(t) }))
   for (const g of grids) if (g.el && container.contains(g.el)) items.push({ el: g.el, rows: () => gridSheetRows(g.api) })
   items.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
   const sheets: XSheet[] = []
+  const figures = keyFigureRows(container)
+  if (figures.length > 1) sheets.push({ name: 'Key Figures', rows: figures })
+  const nFigures = sheets.length
   for (const it of items) {
     const rows = it.rows()
     if (rows.length < 2) continue                         // a header with no rows
-    sheets.push({ name: headingAbove(it.el).replace(/^[^\p{L}\p{N}]+/u, '') || `Table ${sheets.length + 1}`, rows })
+    sheets.push({ name: headingAbove(it.el).replace(/^[^\p{L}\p{N}]+/u, '') || `Table ${sheets.length - nFigures + 1}`, rows })
   }
   return sheets
 }

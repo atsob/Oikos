@@ -725,24 +725,32 @@ function FromTransactionModal({ onCreated, onClose }: { onCreated: (id: number) 
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const { data = [], isLoading } = useQuery({
-    queryKey: ['recent-transactions-for-template', months],
-    queryFn: () => getRecentTransactionsForTemplate(months),
+  // the server searches the whole period; the rows already here are filtered at once while it answers
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(search.trim()), 300)
+    return () => clearTimeout(t)
+  }, [search])
+
+  const { data = [], isLoading, isFetching } = useQuery({
+    queryKey: ['recent-transactions-for-template', months, query],
+    queryFn: () => getRecentTransactionsForTemplate(months, query),
     staleTime: 60_000,
+    placeholderData: prev => prev,
   })
   const rows = data as Row[]
 
   const { sorted: sortedRows, sortKey: ftSK, sortDir: ftSD, toggleSort: ftSort } = useSortTable(rows, 'date', 'desc')
 
   const filtered = useMemo(() => {
-    const q = search.toLowerCase()
+    const q = search.trim().toLowerCase()
     return sortedRows.filter(r =>
       !q ||
       String(r.description ?? '').toLowerCase().includes(q) ||
       String(r.payees_name ?? '').toLowerCase().includes(q) ||
       String(r.accounts_name ?? '').toLowerCase().includes(q)
     )
-  }, [rows, search])
+  }, [sortedRows, search])
 
   const handleCreate = async () => {
     if (!selectedId) return
@@ -778,7 +786,7 @@ function FromTransactionModal({ onCreated, onClose }: { onCreated: (id: number) 
         </div>
 
         <div className="flex-1 overflow-y-auto">
-          {isLoading ? (
+          {isLoading || (filtered.length === 0 && (isFetching || query !== search.trim())) ? (
             <div className="flex justify-center py-8"><Spinner /></div>
           ) : filtered.length === 0 ? (
             <p className="text-center text-slate-400 py-8 text-sm">No transactions found</p>
@@ -815,6 +823,9 @@ function FromTransactionModal({ onCreated, onClose }: { onCreated: (id: number) 
           )}
         </div>
 
+        {rows.length >= 1000 && !isFetching && (
+          <p className="px-5 py-2 text-xs text-slate-500 border-t border-slate-100">Showing the latest 1,000. Search to find older ones.</p>
+        )}
         {error && <p className="px-5 py-2 text-xs text-red-600 border-t border-red-100">{error}</p>}
 
         <div className="flex justify-end gap-2 px-5 py-4 border-t border-slate-200">

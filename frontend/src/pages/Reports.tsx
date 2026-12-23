@@ -2482,7 +2482,7 @@ function CostsByBrokerTab() {
           <div className="space-y-2">
             <div className="bg-slate-50 rounded-lg p-4 flex items-center justify-between">
               <span className="text-sm font-medium text-slate-600">Total across all brokers</span>
-              <span className={`text-xl font-bold ${grandTotal < 0 ? 'text-green-700' : 'text-red-600'}`}>{fmtEur(grandTotal)}</span>
+              <span data-kpi className={`text-xl font-bold ${grandTotal < 0 ? 'text-green-700' : 'text-red-600'}`}>{fmtEur(grandTotal)}</span>
             </div>
             <table className="w-full text-sm border-collapse">
               <thead>
@@ -4066,9 +4066,9 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
           <h4 className="text-sm font-semibold text-slate-700">Income by Security — {result.period_label}</h4>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Total dividend and interest income received in the selected period, in EUR.">Total ({result.period_label})</Tooltip></p><p className="text-xl font-bold">{fmtEur(Number(result.summary.total_income_eur ?? 0))}</p></div>
-            <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Total income for the selected period divided by the number of months it spans.">Monthly Average</Tooltip></p><p className="text-xl font-bold">{fmtEur(Number(result.summary.avg_monthly_income_eur ?? 0))}</p></div>
+            <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Total income for the selected period divided by the number of months it spans. All Time counts from the first income.">Monthly Average</Tooltip></p><p className="text-xl font-bold">{fmtEur(Number(result.summary.avg_monthly_income_eur ?? 0))}</p></div>
             <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Number of distinct securities that paid dividends or interest in the selected period.">Securities paying</Tooltip></p><p className="text-xl font-bold">{Number(result.summary.securities_paying ?? 0)}</p></div>
-            <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Average annualised Yield on Cost across all paying securities — income received divided by your cost basis, scaled to a yearly rate.">Avg Ann. YOC</Tooltip></p><p className="text-xl font-bold">{result.summary.avg_yoc_pct != null ? `${Number(result.summary.avg_yoc_pct).toFixed(2)}%` : 'N/A'}</p></div>
+            <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Average annualised Yield on Cost across all paying securities — income received divided by your cost basis, scaled to a yearly rate. Each security counts by its cost.">Avg Ann. YOC</Tooltip></p><p className="text-xl font-bold">{result.summary.avg_yoc_pct != null ? `${Number(result.summary.avg_yoc_pct).toFixed(2)}%` : 'N/A'}</p></div>
           </div>
 
           <Plot
@@ -4098,7 +4098,7 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
                   <ColHeader label="Type" sortKey="securities_type" currentKey={divSK} currentDir={divSD} onSort={divSort} tooltip="Asset type — Stock, ETF, Bond, etc." />
                   <ColHeader label={`Income (${result.period_label})`} sortKey="period_income_eur" currentKey={divSK} currentDir={divSD} onSort={divSort} align="right" tooltip="Total dividends and interest received from this security in the selected period." />
                   <ColHeader label="Cost Basis (€)" sortKey="cost_basis_eur" currentKey={divSK} currentDir={divSD} onSort={divSort} align="right" tooltip="Your total cost to acquire current holdings (purchase price × quantity)." />
-                  <ColHeader label="Ann. YOC %" sortKey="yoc_pct" currentKey={divSK} currentDir={divSD} onSort={divSort} align="right" tooltip="Annualised Yield on Cost: period income scaled to a yearly rate, divided by your cost basis." />
+                  <ColHeader label="Ann. YOC %" sortKey="yoc_pct" currentKey={divSK} currentDir={divSD} onSort={divSort} align="right" tooltip="Annualised Yield on Cost: period income scaled to a yearly rate, divided by your cost basis. All Time uses the time you held it, at least one year." />
                   <ColHeader label="Fwd. Yield %" sortKey="fwd_yield_pct" currentKey={divSK} currentDir={divSD} onSort={divSort} align="right" tooltip="Forward dividend yield based on the most recently declared dividend and the current market price." />
                   <ColHeader label="Ex-Div Date" sortKey="ex_div_date" currentKey={divSK} currentDir={divSD} onSort={divSort} align="right" tooltip="Last known ex-dividend date. You must hold the security before this date to qualify for the dividend." />
                   <ColHeader label="Frequency" sortKey="div_frequency" currentKey={divSK} currentDir={divSD} onSort={divSort} tooltip="How often dividends are paid — monthly, quarterly, semi-annually, or annually." />
@@ -4796,7 +4796,7 @@ function SavingsAccountsTab() {
           <h4 className="text-sm font-semibold text-slate-700">Interest by Account — {result.period_label}</h4>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Total interest received across all savings accounts in the selected period.">Total ({result.period_label})</Tooltip></p><p className="text-xl font-bold text-green-700">{fmtEur(Number(result.summary.total_interest_eur ?? 0))}</p></div>
-            <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Total interest for the selected period divided by the number of calendar months it spans.">Monthly Average</Tooltip></p><p className="text-xl font-bold">{fmtEur(Number(result.summary.avg_monthly_interest_eur ?? 0))}</p></div>
+            <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Total interest for the selected period divided by the number of calendar months it spans. All Time counts from the first interest.">Monthly Average</Tooltip></p><p className="text-xl font-bold">{fmtEur(Number(result.summary.avg_monthly_interest_eur ?? 0))}</p></div>
             <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Number of savings accounts with principal or interest activity in the selected period.">Accounts</Tooltip></p><p className="text-xl font-bold">{Number(result.summary.savings_accounts_count ?? 0)}</p></div>
             <div className="bg-slate-50 rounded-lg p-4 text-center"><p className="text-xs text-slate-500 mb-1"><Tooltip text="Average Annual Percentage Yield across accounts for the selected period.">Avg APY</Tooltip></p><p className="text-xl font-bold">{pct(result.summary.avg_apy_pct)}</p></div>
           </div>
@@ -4834,7 +4834,7 @@ function SavingsAccountsTab() {
                     <ColHeader label="Current Balance" sortKey="current_balance" currentKey={detailSK} currentDir={detailSD} onSort={detailSort} align="right" tooltip="Today's ledger balance (not scoped to the period)." />
                     <ColHeader label="Ann. YOC%" sortKey="annual_yoc_pct" currentKey={detailSK} currentDir={detailSD} onSort={detailSort} align="right" tooltip="Annualised Yield on Cost for the period: annualised interest ÷ average balance × 100." />
                     <ColHeader label="APY%" sortKey="apy_pct" currentKey={detailSK} currentDir={detailSD} onSort={detailSort} align="right" tooltip="Compound annualised rate for the period." />
-                    <ColHeader label="Days" sortKey="holding_days" currentKey={detailSK} currentDir={detailSD} onSort={detailSort} align="right" tooltip="Number of days in the selected period." />
+                    <ColHeader label="Days" sortKey="holding_days" currentKey={detailSK} currentDir={detailSD} onSort={detailSort} align="right" tooltip="Number of days in the selected period. All Time counts from the account's first transaction, to its last one if it is now empty." />
                   </tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {detailSorted.map((r, i) => (
@@ -6000,7 +6000,7 @@ function InvestmentSignalsTab() {
         {volCap < 100 && (
           <div className="text-right">
             <p className="text-xs text-slate-500">Cap at</p>
-            <p className="text-sm font-bold text-blue-600">{capValue === Infinity ? '∞' : `${capValue.toFixed(0)}%`}</p>
+            <p data-no-kpi className="text-sm font-bold text-blue-600">{capValue === Infinity ? '∞' : `${capValue.toFixed(0)}%`}</p>
           </div>
         )}
       </div>
@@ -11874,7 +11874,7 @@ export default function Reports() {
     if (t && t !== activeTab && tabs.some(x => x.key === t)) setActiveTab(t)
   }, [searchParams])   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Export to Excel: every table of the open report, one sheet each (lib/exportTable.ts)
+  // Export to Excel: the figure tiles and every table of the open report, one sheet each (lib/exportTable.ts)
   const reportRef = React.useRef<HTMLDivElement>(null)
   const [grids] = useState(() => new Set<GridEntry>())
   const [exporting, setExporting] = useState<'' | 'busy' | 'none' | 'failed'>('')
@@ -11919,9 +11919,9 @@ export default function Reports() {
             </div>
           )}
           <button onClick={handleExport} disabled={exporting === 'busy'}
-            title="Save every table of this report, as it is on screen, to one Excel file — one sheet per table. Collapsed sections are left out, so expand the ones you want first."
+            title="Save the figures and every table of this report, as on screen, to one Excel file: the figures on the first sheet, then one sheet per table. Collapsed sections are left out, so expand the ones you want first."
             className="no-print ml-3 flex items-center gap-1.5 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white hover:bg-slate-50 text-slate-600 disabled:opacity-50 whitespace-nowrap">
-            {exporting === 'busy' ? 'Exporting…' : exporting === 'none' ? 'No tables to export' : exporting === 'failed' ? 'Export failed' : '⬇ Export to Excel'}
+            {exporting === 'busy' ? 'Exporting…' : exporting === 'none' ? 'Nothing to export' : exporting === 'failed' ? 'Export failed' : '⬇ Export to Excel'}
           </button>
         </div>
 

@@ -752,8 +752,8 @@ export const deleteRecurringDraft = (id: number) =>
 export const upsertRecurringTemplate = (data: Record<string, unknown>) =>
   api.post('/recurring/templates', data).then(r => r.data)
 
-export const getRecentTransactionsForTemplate = (months = 24) =>
-  api.get('/recurring/recent-transactions', { params: { months } }).then(r => r.data)
+export const getRecentTransactionsForTemplate = (months = 24, q = '') =>
+  api.get('/recurring/recent-transactions', { params: { months, q } }).then(r => r.data)
 
 export const createTemplateFromTransaction = (txId: number) =>
   api.post(`/recurring/templates/from-transaction/${txId}`).then(r => r.data)

@@ -1719,6 +1719,22 @@ def get_dividends_tracker(
             FROM Securities
             WHERE Dividend_Yield IS NOT NULL OR Ex_Dividend_Date IS NOT NULL OR Dividend_Frequency IS NOT NULL
         """, conn2)
+        # All Time: how long each security was held, from its first purchase to today, or to the last sale when none is left
+        held_days: dict = {}
+        if period == "All Time":
+            cur2 = conn2.cursor()
+            cur2.execute("""
+                SELECT i.Securities_Id,
+                       CASE WHEN EXISTS (SELECT 1 FROM Holdings h WHERE h.Securities_Id = i.Securities_Id
+                                           AND ABS(h.Quantity) > 0.000001 /*ACCT_H*/) THEN CURRENT_DATE
+                            ELSE COALESCE(MAX(i.Date) FILTER (WHERE i.Action IN ('Sell','ShrOut','Expire')), MAX(i.Date)) END
+                       - COALESCE(MIN(i.Date) FILTER (WHERE i.Action IN ('Buy','ShrIn','Vest')), MIN(i.Date))
+                FROM Investments i
+                WHERE i.Securities_Id = ANY(%s) /*ACCT_I*/
+                GROUP BY i.Securities_Id
+            """.replace("/*ACCT_H*/", _acct_clause(acct_ids, "h.Accounts_Id")).replace("/*ACCT_I*/", _acct_clause(acct_ids, "i.Accounts_Id")),
+                         ([int(x) for x in df_t12["securities_id"].unique()],))
+            held_days = {a: int(d or 0) for a, d in cur2.fetchall()}
 
     if not df_sec_meta.empty:
         df_sec_meta.columns = df_sec_meta.columns.str.lower()
@@ -1733,8 +1749,8 @@ def get_dividends_tracker(
 
     def _ann_days_for_row(row):
         if base_ann_days is None:
-            # All Time: span between first and last income date
-            return max((row["last_income_date"] - row["position_start_date"]).days, 1)
+            # All Time: the time it was held, never less than a year, so one payment soon after buying is not scaled up
+            return max(held_days.get(int(row["securities_id"]), 0), 365)
         freq_floor = _freq_min_days.get(row.get("div_frequency"), 0)
         return max(base_ann_days, freq_floor)
 
@@ -1746,8 +1762,9 @@ def get_dividends_tracker(
     ).fillna(0)
 
     total_income = float(df_t12["period_income_eur"].sum())
-    yoc_positive = df_t12[df_t12["yoc_pct"] > 0]["yoc_pct"]
-    avg_yoc = float(yoc_positive.mean()) if not yoc_positive.empty else None
+    # weighted by cost, as on the Forecast view: a position of one euro does not count as much as one of thousands
+    yoc_positive = df_t12[df_t12["yoc_pct"] > 0]
+    avg_yoc = float((yoc_positive["yoc_pct"] * yoc_positive["cost_basis_eur"]).sum() / yoc_positive["cost_basis_eur"].sum()) if not yoc_positive.empty else None
 
     by_type = (
         df_t12.groupby("securities_type")["period_income_eur"].sum()
@@ -1756,7 +1773,9 @@ def get_dividends_tracker(
 
     # Inclusive month count spanned by the period (e.g. Jan-Jul = 7), matching the
     # number of bars shown in the monthly chart, not just the months that had income.
-    months_in_period = max((ed.year - sd.year) * 12 + (ed.month - sd.month) + 1, 1)
+    # All Time has no start of its own: it counts from the first income, not from 1900.
+    m_from = df["date"].min() if period == "All Time" else sd
+    months_in_period = max((ed.year - m_from.year) * 12 + (ed.month - m_from.month) + 1, 1)
 
     summary = {
         "total_income_eur": round(total_income, 2),
@@ -6838,16 +6857,22 @@ def get_savings_accounts(
         if interest_period == 0 and principal_period == 0:
             continue
 
+        # All Time runs, for each account, from its first transaction to today, or to its last one when it is empty since
+        acc_sd, acc_ed = sd, ed
+        if period == "All Time":
+            acc_sd = in_period["date"].min()
+            if abs(float(in_period["amount"].sum())) < 0.005:
+                acc_ed = in_period["date"].max()
         balance = float(acc_splits.loc[acc_splits["date"] < sd, "amount"].sum())
         day_events = in_period.groupby("date")["amount"].sum()
-        cursor = sd
+        cursor = acc_sd
         weighted_sum = 0.0
         for ev_date, amt in day_events.items():
             weighted_sum += balance * (ev_date - cursor).days
             balance += float(amt)
             cursor = ev_date
-        weighted_sum += balance * ((ed - cursor).days + 1)
-        holding_days_period = max((ed - sd).days + 1, 1)
+        weighted_sum += balance * ((acc_ed - cursor).days + 1)
+        holding_days_period = max((acc_ed - acc_sd).days + 1, 1)
         avg_balance_period = weighted_sum / holding_days_period
 
         annual_interest_cash = interest_period / holding_days_period * 365
@@ -6882,7 +6907,9 @@ def get_savings_accounts(
     # Inclusive calendar-month count spanned by [sd, ed] (e.g. Jan-Jul = 7), matching
     # the number of bars the monthly chart could show, not just the months that
     # actually had interest — same convention as Dividend Tracker's own Actual view.
-    months_in_period = max((ed.year - sd.year) * 12 + (ed.month - sd.month) + 1, 1)
+    # All Time has no start of its own: it counts from the first interest, not from 1900.
+    m_from = _date.fromisoformat(min(monthly_totals)) if period == "All Time" and monthly_totals else sd
+    months_in_period = max((ed.year - m_from.year) * 12 + (ed.month - m_from.month) + 1, 1)
 
     summary = {
         "savings_accounts_count": len(detail_rows),

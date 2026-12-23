@@ -2636,8 +2636,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           only the columns you've currently got visible.
         </P>
         <P>
-          In <b>Reports</b>, <b>⬇ Export to Excel</b> at the top right saves every table of the open report to one Excel
-          file (<code>.xlsx</code>), one sheet per table, named after the table's heading — as on screen, with your
+          In <b>Reports</b>, <b>⬇ Export to Excel</b> at the top right saves the open report to one Excel
+          file (<code>.xlsx</code>): the figures in the boxes on a first sheet, <b>Key Figures</b>, then one sheet per table, named
+          after the table's heading — as on screen, with your
           current filters and options. Amounts, percentages and dates are real numbers and dates in Excel, so they can be
           added up and sorted. Sections you have collapsed are left out, so expand the ones you want first.
         </P>

@@ -164,8 +164,11 @@ def card_payment_preview(card_id: int, due_date: str):
 
 
 @router.get("/recent-transactions")
-def get_recent_transactions(months: int = 24):
-    """Recent confirmed transactions for the template picker (default 24 months)."""
+def get_recent_transactions(months: int = 24, q: str = ""):
+    """Confirmed transactions for the template picker: the latest 1000 of the period (default 24 months) that match q
+    (description, payee or account). The search is done here, over the whole period, not over the rows shown."""
+    q = q.strip()
+    like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     with get_db() as conn:
         df = pd.read_sql("""
             SELECT t.Transactions_Id AS id, t.Date::text AS date,
@@ -178,9 +181,10 @@ def get_recent_transactions(months: int = 24):
             LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
             WHERE t.Is_Draft = FALSE
               AND t.Date >= CURRENT_DATE - (%(months)s * INTERVAL '1 month')
-            ORDER BY t.Date DESC
+              AND (%(q)s = '' OR t.Description ILIKE %(like)s OR p.Payees_Name ILIKE %(like)s OR a.Accounts_Name ILIKE %(like)s)
+            ORDER BY t.Date DESC, t.Transactions_Id DESC
             LIMIT 1000
-        """, conn, params={"months": months})
+        """, conn, params={"months": months, "q": q, "like": like})
     return _df(df)
 
 

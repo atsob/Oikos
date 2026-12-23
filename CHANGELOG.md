@@ -4,7 +4,14 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ## 2026-12-23
 
+### Improved
+- **Reports: Export to Excel includes the figures.** The figures shown in boxes, such as Scheduled In, Recurring Out and Total Net on Cash Flow Forecast, were left out; only the tables were exported. Every report now starts its Excel file with a **Key Figures** sheet: section, figure, value and note, as real numbers.
+
 ### Fixed
+- **Savings and Dividend Tracker: averages over All Time.** On Inv. Performance, the Monthly Average divided by every month since 1900, so it was far too low. It now counts from the first interest or dividend. For Savings, each account's average balance, yearly interest, APY and days had the same fault and now start at its first transaction.
+- **Dividend Tracker: Yield on Cost.** Over All Time, a dividend paid soon after buying was scaled up to a full year, which could give yields of hundreds of percent. It now uses the time you held the security, and at least one year. The average at the top, in every period, now counts each security by its cost, as the Forecast view does, so a tiny position no longer distorts it.
+- **Reports: percentages in Export to Excel.** With a comma as the decimal separator, percentages the page shows with a point, such as 32.6%, reached Excel as 326%. They are now exported correctly.
+- **New template from a transaction: the search covers the whole period.** Recurring → From Transaction searched only the latest 1,000 transactions, so with many of them "Last 24mo" could end after two or three months. It now searches everything in the period you choose, and says so when the list is cut to the latest 1,000. Sorting by a column works there again.
 - **Saxo and Revolut: trades you typed in are recognised even when a cent off.** In the review at the end of an import, a trade already in Oikos could be linked to the broker's record only when its cash matched to the cent. Otherwise it showed twice: as "Fuzzy Dup" in the preview and as "Only in Oikos" below. It is now recognised by day, action, quantity and security, and **Link & correct** gives it the broker's reference and exact cash, keeping the price and commission you typed.
 
 ## 2026-12-22
