@@ -4,6 +4,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ## 2026-12-24
 
+### Improved
+- **Labels is now a tab of Income & Expense,** next to Top Categories and Top Payees. It keeps its own dates, so a trip or a renovation is still added up across years. The tabs of Income & Expense are now above its filters.
+
 ### Fixed
 - **Security details are kept when Yahoo refuses to answer.** While Yahoo turned requests away, the daily refresh could replace a security's day and 52-week range, volume, P/E and market cap with blanks. They now stay as they were until Yahoo answers again.
 

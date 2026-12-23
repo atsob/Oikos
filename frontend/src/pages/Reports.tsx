@@ -82,7 +82,6 @@ const REPORT_TABS = [
   { key: 'cashflow',        label: '🔄 Cash Flow Forecast' },
   { key: 'funds-flow',      label: '🔀 Funds Flow' },
   { key: 'budget',          label: '🎯 Budget & Spending' },
-  { key: 'labels',          label: '🏷️ Labels' },
   { key: 'credit-cards',    label: '💳 Credit Cards' },
   { key: 'inv-positions',   label: '📈 Inv. Portfolio' },
   { key: 'inv-performance', label: '💹 Inv. Performance' },
@@ -7084,6 +7083,7 @@ function IncomeExpenseSection() {
     queryKey: ['ie-full', qStart, qEnd, qCash.join(','), qInv.join(',')],
     queryFn: () => getIncomeExpenseFull(qStart, qEnd, qCash, qInv),
     staleTime: 60_000,
+    enabled: ieTab !== 'Labels',
   })
 
   const allRows = rawData as Row[]
@@ -7228,10 +7228,14 @@ function IncomeExpenseSection() {
     return { top8, months, map }
   }, [rows])
 
-  if (isLoading) return <div className="flex justify-center py-12"><Spinner /></div>
+  // Above the filters, not under them: Labels has dates of its own, so none of what follows applies to it
+  const ieTabs = <SubTabs tabs={['Chart', 'Details', 'Trend Analysis', 'Top Categories', 'Top Payees', 'Labels']} active={ieTab} onChange={setIeTab} />
+  if (ieTab === 'Labels') return <div>{ieTabs}<LabelsReport /></div>
+  if (isLoading) return <div>{ieTabs}<div className="flex justify-center py-12"><Spinner /></div></div>
 
   return (
     <div className="space-y-4">
+      {ieTabs}
       {/* Controls */}
       <div className="flex flex-wrap gap-3 items-center">
         <div className="mt-4">
@@ -7355,9 +7359,6 @@ function IncomeExpenseSection() {
       </div>
 
       <div className="border-t border-slate-200" />
-
-      {/* Inner tabs */}
-      <SubTabs tabs={['Chart', 'Details', 'Trend Analysis', 'Top Categories', 'Top Payees']} active={ieTab} onChange={setIeTab} />
 
       {/* ── CHART TAB ── */}
       {ieTab === 'Chart' && (
@@ -11954,6 +11955,11 @@ export default function Reports() {
   const current = tabs.find(t => t.key === activeTab) ?? tabs[0]
 
   const switchTab = (key: string) => { setActiveTab(key); setSearchParams({ tab: key }, { replace: true }) }
+  // Labels was a report of its own at first: where it was the last one open, or is linked to, it opens in its new place
+  const [, setIeTab] = usePersist('ie_tab', 'Chart')
+  useEffect(() => {
+    if (activeTab === 'labels' || searchParams.get('tab') === 'labels') { setIeTab('Labels'); switchTab('income-expense') }
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   // A link to a tab (?tab=year-review, from an alert) opens it even when another tab was the last one open
   useEffect(() => {
     const t = searchParams.get('tab')
@@ -11999,7 +12005,7 @@ export default function Reports() {
           {['net-worth', 'inv-positions', 'inv-performance', 'securities', 'planning', 'custom'].includes(activeTab) && (
             <PricesUpdatedAuto className="ml-auto mr-4" />
           )}
-          {activeTab !== 'year-review' && activeTab !== 'labels' && activeTab !== 'home-inventory' && activeTab !== 'credit-cards' && activeTab !== 'net-worth' && activeTab !== 'funds-flow' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
+          {activeTab !== 'year-review' && activeTab !== 'home-inventory' && activeTab !== 'credit-cards' && activeTab !== 'net-worth' && activeTab !== 'funds-flow' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
             <div className="flex items-center gap-2">
               <Input type="date" className="w-36 text-sm" value={startDate} onChange={e => setStartDate(e.target.value)} />
               <span className="text-slate-400 text-sm">to</span>
@@ -12031,7 +12037,6 @@ export default function Reports() {
               {activeTab === 'tax' && <TaxSection />}
               {activeTab === 'planning' && <PlanningSection />}
               {activeTab === 'private-funds' && <PrivateFunds />}
-              {activeTab === 'labels' && <LabelsReport />}
               {activeTab === 'home-inventory' && current?.key === 'home-inventory' && <HomeInventory />}
               {activeTab === 'custom' && <CustomReportsSection />}
             </CardBody>

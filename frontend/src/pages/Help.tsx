@@ -397,7 +397,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Set them in its window, where an admin can also create one by typing its name. In a split transaction, the tag button next to a line labels that part only.
           For many at once, tick them and choose <b>Labels…</b>, then <b>Add</b> or <b>Remove</b>. The <b>Labels</b> column shows them (hide it under Columns), and <b>All labels</b> above
           the list keeps only the transactions with one label. A recurring template has labels too, for the whole or per split line: they go on every draft and transaction made from it, and on an
-          imported entry that is linked to it. Labels change no balance and no category. Reports → <b>Labels</b> shows what each adds up to.
+          imported entry that is linked to it. Labels change no balance and no category. Reports → Income &amp; Expense → <b>Labels</b> shows what each adds up to.
         </Note>
         <Note>
           <b>Receipts.</b> <b>Attach a file</b> in a transaction's window keeps a PDF or a picture (JPEG, PNG, WebP or HEIC, up to 10 MB, 20 per transaction) with it; a 📎 in the list marks
@@ -812,6 +812,15 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           distort a savings rate.
         </Note>
 
+        <P>
+          <b>Labels</b> tab: what each label adds up to: spent, received and net, what is scheduled after today, and the first and last date, for all dates or a period of its own (the filters of the other tabs do not apply here). Click a label for its totals by category, account and year,
+          and its transactions; a date opens the transaction in the Cash Register. A split label counts its own part only.
+        </P>
+        <Note>
+          Transfers are listed but not counted, since they move money rather than spend it. A transaction with two labels counts in both, so the labels do not add up to a total. Amounts are in EUR at the latest rate.
+          An admin creates, renames and deletes labels here. Untick <b>In use</b> to archive one: it keeps its transactions but is no longer offered. Other users can put the existing labels on their own transactions, and their totals cover their own accounts.
+        </Note>
+
         <H3>🔀 Funds Flow</H3>
         <P>
           One picture of a period's money: income by category flowing into your accounts (green), transfers between them (grey) and
@@ -951,16 +960,6 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>Carry over</b> is off for every category until you tick it. The category then starts the year with what its budget of the year before left over, or less when it was overspent, and so on from year to year.
           Budgets are yearly, so within a year nothing needs carrying from month to month. Variance and % Used are measured against the budget plus the amount carried over, and in the prorated view that amount counts in full from January.
           Turning it on while looking at a year starts with what the year before it left; a year without a budget starts again from zero.
-        </Note>
-
-        <H3>🏷️ Labels</H3>
-        <P>
-          What each label adds up to: spent, received and net, what is scheduled after today, and the first and last date, for all dates or a period. Click a label for its totals by category, account and year,
-          and its transactions; a date opens the transaction in the Cash Register. A split label counts its own part only.
-        </P>
-        <Note>
-          Transfers are listed but not counted, since they move money rather than spend it. A transaction with two labels counts in both, so the labels do not add up to a total. Amounts are in EUR at the latest rate.
-          An admin creates, renames and deletes labels here. Untick <b>In use</b> to archive one: it keeps its transactions but is no longer offered. Other users can put the existing labels on their own transactions, and their totals cover their own accounts.
         </Note>
 
         <H3>💳 Credit Cards</H3>
