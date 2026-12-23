@@ -399,6 +399,21 @@ def _seed_reference_data(conn) -> None:
 _STARTUP_LOCK_KEY = 0x0150_1C05
 
 
+def extra_schema() -> list[str]:
+    """Tables and columns kept with the code that uses them: made at startup, and again after a restore of a backup from before they existed."""
+    from database import attachments, inventory, labels
+    return labels.SCHEMA + inventory.SCHEMA + attachments.SCHEMA + [
+        # Budget carry-over (Reports → Budget & Spending): From_Year is the first year whose leftover goes into the next one
+        """CREATE TABLE IF NOT EXISTS Budget_Carryover (
+               Budget_Carryover_Id SERIAL PRIMARY KEY,
+               Categories_Id  INTEGER NOT NULL REFERENCES Categories(Categories_Id) ON DELETE CASCADE,
+               Owner_Users_Id INTEGER REFERENCES Users(Users_Id) ON DELETE CASCADE,
+               From_Year      INTEGER NOT NULL
+           )""",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_budget_carryover ON Budget_Carryover (Categories_Id, (COALESCE(Owner_Users_Id, 0)))",
+    ]
+
+
 def _run_startup_migrations():
     """Run idempotent DDL migrations on startup (once per process)."""
     _STMTS = [
@@ -1201,7 +1216,7 @@ def _run_startup_migrations():
                 log.warning("Reference data seeding failed: %s", seed_exc)
         mig_cur  = conn.cursor()
         from database.change_log import SCHEMA as _CHANGE_LOG
-        for stmt in _STMTS + _CHANGE_LOG:
+        for stmt in _STMTS + _CHANGE_LOG + extra_schema():
             try:
                 mig_cur.execute(stmt)
                 conn.commit()

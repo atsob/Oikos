@@ -95,6 +95,22 @@ def _link(cur, tid: int, tx_id: int, due: date, how: str) -> None:
                        How = EXCLUDED.How, Status = 'linked', Matched_At = CURRENT_TIMESTAMP""", (tid, tx_id, due, how))
 
 
+def _label(cur, tid: int, tx_id: int) -> None:
+    """Put the template's labels on the entry linked to it, as a draft would have had them (a single split's count for the whole). Those it did not have
+    are noted on the link, so that `reject` takes off no other."""
+    cur.execute("""
+        WITH tpl AS (SELECT unnest(Labels_Ids) AS id FROM Recurring_Templates WHERE Templates_Id = %(t)s
+                     UNION SELECT unnest(Labels_Ids) FROM Recurring_Template_Splits WHERE Templates_Id = %(t)s
+                                  AND (SELECT COUNT(*) FROM Recurring_Template_Splits WHERE Templates_Id = %(t)s) = 1)
+        SELECT array_agg(id ORDER BY id) FROM tpl
+        WHERE id <> ALL(COALESCE((SELECT Labels_Ids FROM Transactions WHERE Transactions_Id = %(x)s), '{}'))""", {"t": tid, "x": tx_id})
+    new = cur.fetchone()[0]
+    cur.execute("UPDATE Recurring_Matches SET Labels_Added = %s WHERE Templates_Id = %s AND Transactions_Id = %s", (new, tid, tx_id))
+    if new:
+        cur.execute("""UPDATE Transactions SET Labels_Ids = ARRAY(SELECT x FROM unnest(COALESCE(Labels_Ids, '{}') || %s::int[]) x ORDER BY x)
+                       WHERE Transactions_Id = %s""", (new, tx_id))
+
+
 def link_existing(cur, tid: int, due: date, today: date | None = None) -> int | None:
     """Called by the draft generators when template `tid` comes due on `due`: the transaction linked instead of a
     draft being made, or None (no single transaction fits; the draft is made as before)."""
@@ -105,6 +121,7 @@ def link_existing(cur, tid: int, due: date, today: date | None = None) -> int | 
     if len(hits) != 1:
         return None
     _link(cur, tid, hits[0]["id"], due, "auto")
+    _label(cur, tid, hits[0]["id"])
     return hits[0]["id"]
 
 
@@ -142,6 +159,10 @@ def use_existing(cur, draft_id: int, tx_id: int) -> None:
         raise ValueError("That transaction is a draft or already belongs to a template")
     _link(cur, tid, tx_id, due, "manual")
     cur.execute("UPDATE Recurring_Matches SET Status = 'seen' WHERE Templates_Id = %s AND Transactions_Id = %s", (tid, tx_id))
+    # what was put on the draft goes with the entry that replaces it: its labels and its receipts
+    cur.execute("""UPDATE Transactions t SET Labels_Ids = NULLIF(ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(t.Labels_Ids, '{}') || d.Labels_Ids) x ORDER BY x), '{}')
+                   FROM Transactions d WHERE d.Transactions_Id = %s AND t.Transactions_Id = %s AND d.Labels_Ids IS NOT NULL""", (draft_id, tx_id))
+    cur.execute("UPDATE Attachments SET Transactions_Id = %s WHERE Transactions_Id = %s", (tx_id, draft_id))
     cur.execute("DELETE FROM Splits WHERE Transactions_Id = %s", (draft_id,))
     cur.execute("DELETE FROM Transactions WHERE Transactions_Id = %s AND Is_Draft = TRUE", (draft_id,))
 
@@ -182,18 +203,20 @@ def reject(cur, match_id: int) -> int | None:
         raise ValueError("Link not found")
     tid, tx_id, due = r
     cur.execute("UPDATE Transactions SET Templates_Id = NULL WHERE Transactions_Id = %s AND Templates_Id = %s", (tx_id, tid))
-    cur.execute("UPDATE Recurring_Matches SET Status = 'rejected' WHERE Recurring_Matches_Id = %s", (match_id,))
-    cur.execute("""SELECT Accounts_Id, Payees_Id, COALESCE(Description, Name), Total_Amount, Accounts_Id_Target
+    cur.execute("""UPDATE Transactions t SET Labels_Ids = NULLIF(ARRAY(SELECT x FROM unnest(t.Labels_Ids) x WHERE x <> ALL(m.Labels_Added) ORDER BY x), '{}')
+                   FROM Recurring_Matches m WHERE m.Recurring_Matches_Id = %s AND t.Transactions_Id = m.Transactions_Id AND t.Labels_Ids && m.Labels_Added""", (match_id,))
+    cur.execute("UPDATE Recurring_Matches SET Status = 'rejected', Labels_Added = NULL WHERE Recurring_Matches_Id = %s", (match_id,))
+    cur.execute("""SELECT Accounts_Id, Payees_Id, COALESCE(Description, Name), Total_Amount, Accounts_Id_Target, Labels_Ids
                    FROM Recurring_Templates WHERE Templates_Id = %s""", (tid,))
-    acc, payee, desc, amount, target = cur.fetchone()
+    acc, payee, desc, amount, target, tags = cur.fetchone()
     if target:
         amount = -abs(float(amount))
     cur.execute("""INSERT INTO Transactions (Accounts_Id, Date, Payees_Id, Description, Total_Amount, Is_Draft, Templates_Id,
-                                             Cleared, Accounts_Id_Target)
-                   VALUES (%s, %s, %s, %s, %s, TRUE, %s, FALSE, %s) RETURNING Transactions_Id""",
-                (acc, due, payee, desc, amount, tid, target))
+                                             Cleared, Accounts_Id_Target, Labels_Ids)
+                   VALUES (%s, %s, %s, %s, %s, TRUE, %s, FALSE, %s, %s) RETURNING Transactions_Id""",
+                (acc, due, payee, desc, amount, tid, target, tags))
     draft = cur.fetchone()[0]
     if not target:
-        cur.execute("""INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo)
-                       SELECT %s, Categories_Id, Amount, Memo FROM Recurring_Template_Splits WHERE Templates_Id = %s""", (draft, tid))
+        cur.execute("""INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo, Labels_Ids)
+                       SELECT %s, Categories_Id, Amount, Memo, Labels_Ids FROM Recurring_Template_Splits WHERE Templates_Id = %s""", (draft, tid))
     return draft

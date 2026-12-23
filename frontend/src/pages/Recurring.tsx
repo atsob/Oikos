@@ -18,6 +18,8 @@ import { fmtEur, fmtDate, toLocalISODate } from '@/lib/utils'
 import { instalmentCents, fitSplits } from '@/lib/txSplits'
 import { Play, Plus, Pencil, Trash2, X, Save, RefreshCw, Check, List, Calendar, Copy, Search } from 'lucide-react'
 import { PayeeSelect, CategorySelect } from '@/components/TxModal'
+import { LabelPicker } from '@/components/LabelPicker'
+import { useLabels } from '@/lib/labels'
 import Subscriptions from '@/components/Subscriptions'
 
 type Row = Record<string, unknown>
@@ -47,9 +49,10 @@ interface TplForm {
   is_card_payment: boolean
   total_occurrences: string
   installment_frequency: string
+  labels_ids: number[]
 }
 
-interface SplitRow { categories_id: string; amount: string; memo: string }
+interface SplitRow { categories_id: string; amount: string; memo: string; labels_ids?: number[] }
 
 const emptyForm = (): TplForm => ({
   name: '',
@@ -66,6 +69,7 @@ const emptyForm = (): TplForm => ({
   is_card_payment: false,
   total_occurrences: '',
   installment_frequency: 'Monthly',
+  labels_ids: [],
 })
 
 // ── Modal ─────────────────────────────────────────────────────────────────────
@@ -103,7 +107,7 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
 
   const addSplit = () => onSplitsChange([...splits, { categories_id: '', amount: '', memo: '' }])
   const removeSplit = (i: number) => onSplitsChange(splits.filter((_, j) => j !== i))
-  const setSplit = (i: number, k: keyof SplitRow, v: string) =>
+  const setSplit = (i: number, k: keyof SplitRow, v: string | number[]) =>
     onSplitsChange(splits.map((s, j) => j === i ? { ...s, [k]: v } : s))
 
   // Same payee -> "categories you've actually used with this payee before" sorting
@@ -302,15 +306,18 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
                 <div className="text-xs font-medium text-slate-400 hidden sm:grid grid-cols-12 gap-2">
                   <span className="col-span-5">Category</span>
                   <span className="col-span-3">Amount</span>
-                  <span className="col-span-3">Memo</span>
+                  <span className="col-span-2">Memo</span>
                 </div>
                 {splits.map((sp, i) => (
                   <div key={i} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center border-b border-slate-100 pb-2 sm:border-0 sm:pb-0">
                     <CategorySelect className="col-span-2 sm:col-span-5" value={sp.categories_id} onChange={v => setSplit(i, 'categories_id', v)}
                       categories={sortedCategories} onCategoryCreated={onCategoryCreated} />
                     <Input className="sm:col-span-3 text-xs py-1" type="number" step="0.01" value={sp.amount} onChange={e => setSplit(i, 'amount', e.target.value)} placeholder="0.00" />
-                    <Input className="sm:col-span-3 text-xs py-1" value={sp.memo} onChange={e => setSplit(i, 'memo', e.target.value)} placeholder="Memo" />
-                    <button onClick={() => removeSplit(i)} className="col-span-2 sm:col-span-1 justify-self-end p-1 text-slate-400 hover:text-red-500" title="Remove this split"><X size={14} /></button>
+                    <Input className="sm:col-span-2 text-xs py-1" value={sp.memo} onChange={e => setSplit(i, 'memo', e.target.value)} placeholder="Memo" />
+                    <div className="col-span-2 sm:col-span-2 justify-self-end flex items-center">
+                      <LabelPicker compact value={sp.labels_ids ?? []} onChange={v => setSplit(i, 'labels_ids', v)} />
+                      <button onClick={() => removeSplit(i)} className="p-1 text-slate-400 hover:text-red-500" title="Remove this split"><X size={14} /></button>
+                    </div>
                   </div>
                 ))}
                 {tplTotal !== 0 && (
@@ -321,6 +328,11 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
                 )}
               </div>
             )}
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-500 block mb-1">Labels <span className="font-normal text-slate-400">— go on every transaction made from this template</span></label>
+            <LabelPicker value={form.labels_ids} onChange={v => onChange({ ...form, labels_ids: v })} />
           </div>
 
           {error && <p className="text-xs text-red-600 bg-red-50 rounded px-3 py-2">{error}</p>}
@@ -351,7 +363,7 @@ function lastInstallmentDate(first: string, freq: string, n: number): string {
 }
 
 // ── Draft review modal ────────────────────────────────────────────────────────
-interface DraftSplit { categories_id: string; amount: string; memo: string }
+interface DraftSplit { categories_id: string; amount: string; memo: string; labels_ids?: number[] }
 interface DraftForm {
   date: string; description: string; amount: string
   accounts_id: string; payees_id: string; accounts_id_target: string
@@ -385,6 +397,7 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
   const count = /^\d+$/.test(instCount.trim()) ? parseInt(instCount) : 0
   const seriesCount = canSwitch ? (instOn && count >= 2 ? count : 0) : startCount
   const [splits, setSplits] = useState<DraftSplit[]>([])
+  const [labelIds, setLabelIds] = useState<number[]>((draft.labels_ids as number[] | null) ?? [])
   const [splitsLoaded, setSplitsLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -417,6 +430,7 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
         categories_id: r.categories_id != null ? String(r.categories_id) : '',
         amount: r.amount != null ? String(r.amount) : '',
         memo: String(r.memo ?? ''),
+        labels_ids: (r.labels_ids as number[] | null) ?? [],
       })))
       setSplitsLoaded(true)
     })
@@ -429,7 +443,7 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
 
   const addSplit = () => setSplits(s => [...s, { categories_id: '', amount: '', memo: '' }])
   const removeSplit = (i: number) => setSplits(s => s.filter((_, j) => j !== i))
-  const setSplit = (i: number, k: keyof DraftSplit, v: string) =>
+  const setSplit = (i: number, k: keyof DraftSplit, v: string | number[]) =>
     setSplits(s => s.map((sp, j) => j === i ? { ...sp, [k]: v } : sp))
 
   /** The draft as saved: with "the total, to be split", the amount and its splits become those of one installment. */
@@ -438,6 +452,7 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
       categories_id: s.categories_id ? Number(s.categories_id) : null,
       amount: parseFloat(s.amount),
       memo: s.memo || null,
+      labels_ids: s.labels_ids ?? [],
     }))
     const amount = form.amount ? parseFloat(form.amount) : null
     if (!amount || !seriesCount || !canSwitch || !amountIsTotal) return { amount, splits: rows }
@@ -461,6 +476,7 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
     accounts_id: form.accounts_id ? Number(form.accounts_id) : null,
     payees_id: form.payees_id ? Number(form.payees_id) : null,
     accounts_id_target: form.accounts_id_target ? Number(form.accounts_id_target) : null,
+    labels_ids: labelIds,
     ...savedAmounts(),
     ...installmentChoice(),
   })
@@ -648,42 +664,32 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
             {!splitsLoaded ? (
               <div className="flex justify-center py-3"><Spinner /></div>
             ) : (
-              <div className="border border-slate-200 rounded-lg overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead className="bg-slate-50">
-                    <tr>
-                      <th className="text-left px-3 py-2 text-xs font-medium text-slate-500 w-1/2">Category</th>
-                      <th className="text-right px-3 py-2 text-xs font-medium text-slate-500 w-1/4">Amount</th>
-                      <th className="text-left px-3 py-2 text-xs font-medium text-slate-500 w-1/4">Memo</th>
-                      <th className="w-8" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {splits.length === 0 ? (
-                      <tr><td colSpan={4} className="text-center text-xs text-slate-400 py-4">No splits — add a row to categorise</td></tr>
-                    ) : splits.map((sp, i) => (
-                      <tr key={i} className="border-t border-slate-100">
-                        <td className="px-2 py-1.5">
-                          <select className="w-full rounded border border-slate-300 px-2 py-1 text-xs" value={sp.categories_id} onChange={e => setSplit(i, 'categories_id', e.target.value)}>
-                            <option value="">— none —</option>
-                            {sortedCategories.map(c => (
-                              <option key={String(c.id)} value={String(c.id)} disabled={!!c._disabled}>{String(c.full_path)}</option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <Input className="text-right text-xs py-1" type="number" step="0.01" value={sp.amount} onChange={e => setSplit(i, 'amount', e.target.value)} />
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <Input className="text-xs py-1" value={sp.memo} onChange={e => setSplit(i, 'memo', e.target.value)} placeholder="Memo" />
-                        </td>
-                        <td className="px-1 py-1.5 text-center">
-                          <button onClick={() => removeSplit(i)} className="text-slate-300 hover:text-red-500"><X size={14} /></button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="border border-slate-200 rounded-lg">
+                <div className="space-y-2 p-3">
+                  {splits.length === 0 ? <p className="text-center text-xs text-slate-400 py-2">No splits — add a row to categorise</p> : (
+                    <div className="text-xs font-medium text-slate-400 hidden sm:grid grid-cols-12 gap-2">
+                      <span className="col-span-5">Category</span>
+                      <span className="col-span-3">Amount</span>
+                      <span className="col-span-2">Memo</span>
+                    </div>
+                  )}
+                  {splits.map((sp, i) => (
+                    <div key={i} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center border-b border-slate-100 pb-2 sm:border-0 sm:pb-0">
+                      <select aria-label="Category" className="col-span-2 sm:col-span-5 w-full rounded border border-slate-300 px-2 py-1 text-xs" value={sp.categories_id} onChange={e => setSplit(i, 'categories_id', e.target.value)}>
+                        <option value="">— none —</option>
+                        {sortedCategories.map(c => (
+                          <option key={String(c.id)} value={String(c.id)} disabled={!!c._disabled}>{String(c.full_path)}</option>
+                        ))}
+                      </select>
+                      <Input className="sm:col-span-3 text-xs py-1" type="number" step="0.01" value={sp.amount} onChange={e => setSplit(i, 'amount', e.target.value)} placeholder="0.00" />
+                      <Input className="sm:col-span-2 text-xs py-1" value={sp.memo} onChange={e => setSplit(i, 'memo', e.target.value)} placeholder="Memo" />
+                      <div className="col-span-2 sm:col-span-2 justify-self-end flex items-center">
+                        <LabelPicker compact value={sp.labels_ids ?? []} onChange={v => setSplit(i, 'labels_ids', v)} />
+                        <button onClick={() => removeSplit(i)} className="p-1 text-slate-400 hover:text-red-500" title="Remove this split"><X size={14} /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
                 {splits.length > 0 && draftTotal !== 0 && !form.accounts_id_target && (
                   <div className={`flex justify-between text-xs px-3 py-1.5 border-t border-slate-100 ${splitsMatch ? 'text-green-600' : 'text-red-500'}`}>
                     <span>{fmtEur(splitsTotal)} allocated ({Math.round((splitsTotal / draftTotal) * 100)}%)</span>
@@ -692,6 +698,11 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
                 )}
               </div>
             )}
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-500 block mb-1">Labels</label>
+            <LabelPicker value={labelIds} onChange={setLabelIds} />
           </div>
 
           {error && <p className="text-xs text-red-600 bg-red-50 rounded px-3 py-2">{error}</p>}
@@ -953,6 +964,7 @@ export default function Recurring() {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const labels = useLabels()
 
   const { data: templates = [], isLoading } = useQuery({ queryKey: ['recurring-templates'], queryFn: getRecurringTemplates })
   const { data: accounts = [] } = useQuery({ queryKey: ['accounts'], queryFn: () => getAccounts() })
@@ -997,8 +1009,9 @@ export default function Recurring() {
       is_card_payment: Boolean(t.is_card_payment),
       total_occurrences: t.total_occurrences != null ? String(t.total_occurrences) : '',
       installment_frequency: String(t.installment_frequency ?? 'Monthly'),
+      labels_ids: (t.labels_ids as number[] | null) ?? [],
     })
-    setSplits(spls.map(s => ({ categories_id: String(s.categories_id ?? ''), amount: String(s.amount ?? ''), memo: String(s.memo ?? '') })))
+    setSplits(spls.map(s => ({ categories_id: String(s.categories_id ?? ''), amount: String(s.amount ?? ''), memo: String(s.memo ?? ''), labels_ids: (s.labels_ids as number[] | null) ?? [] })))
     setSaveError(null)
     setModalOpen(true)
   }
@@ -1048,10 +1061,12 @@ export default function Recurring() {
         is_card_payment: form.is_card_payment && String(((accounts as Row[]).find(a => String(a.id) === form.accounts_id_target))?.type ?? '') === 'Credit Card',
         total_occurrences: totalOccurrences,
         installment_frequency: totalOccurrences != null ? form.installment_frequency : null,
+        labels_ids: form.labels_ids,
         splits: validSplits.map(s => ({
           categories_id: s.categories_id ? Number(s.categories_id) : null,
           amount: parseFloat(s.amount),
           memo: s.memo || null,
+          labels_ids: s.labels_ids ?? [],
         })),
       }
 
@@ -1151,6 +1166,8 @@ export default function Recurring() {
                         <Badge label={t.is_active ? 'Active' : 'Inactive'} variant={t.is_active ? 'green' : 'gray'} />
                         {Boolean(t.auto_confirm) && <Badge label="Auto-confirm" variant="blue" />}
                         {Boolean(t.is_card_payment) && <Badge label="Card payment · auto amount" variant="purple" />}
+                        {labels.filter(l => ((t.labels_ids as number[] | null) ?? []).includes(l.id)).map(l =>
+                          <span key={l.id} className="rounded-full bg-violet-100 text-violet-800 px-2 py-0.5 text-xs">{l.name}</span>)}
                       </div>
                       <div className="flex items-center gap-4 text-xs text-slate-500 flex-wrap">
                         {Boolean(t.account_name) && <span>Account: {String(t.account_name)}</span>}

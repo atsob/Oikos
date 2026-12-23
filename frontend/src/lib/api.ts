@@ -229,6 +229,55 @@ export const batchSetCleared = (ids: number[], cleared: boolean): Promise<{ chan
 export const batchMoveTransactions = (ids: number[], accountsId: number): Promise<{ moved: number }> =>
   api.post('/register/transactions/batch-move', { ids, accounts_id: accountsId }).then(r => r.data)
 
+export const batchSetLabels = (ids: number[], add: number[], remove: number[]): Promise<{ changed: number }> =>
+  api.post('/register/transactions/batch-labels', { ids, add, remove }).then(r => r.data)
+
+// ── Labels ────────────────────────────────────────────────────────────────────
+export interface Label { id: number; name: string; notes: string | null; is_active: boolean; transactions: number }
+export interface LabelTotal extends Omit<Label, 'transactions'> { out_eur: number; in_eur: number; net_eur: number; scheduled_eur: number; transactions: number; transfers: number; first_date: string | null; last_date: string | null }
+export interface LabelLine { id: number; date: string; description: string | null; payee: string | null; accounts_id: number; account: string; account_type: string; category: string | null; memo: string | null; amount: number; currency: string; amount_eur: number; transfer: boolean; scheduled: boolean }
+type LabelIn = { name: string; notes?: string | null; is_active?: boolean }
+
+export const getLabels = (): Promise<Label[]> => api.get('/labels').then(r => r.data)
+export const saveLabel = (data: LabelIn, id?: number): Promise<{ id: number }> => (id ? api.put(`/labels/${id}`, data) : api.post('/labels', data)).then(r => r.data)
+export const deleteLabel = (id: number): Promise<{ rows: number }> => api.delete(`/labels/${id}`).then(r => r.data)
+export const getLabelsReport = (from: string, to: string): Promise<LabelTotal[]> =>
+  api.get('/labels/report', { params: { date_from: from || undefined, date_to: to || undefined } }).then(r => r.data)
+export const getLabelLines = (id: number, from: string, to: string): Promise<LabelLine[]> =>
+  api.get(`/labels/${id}/lines`, { params: { date_from: from || undefined, date_to: to || undefined } }).then(r => r.data)
+
+// ── Attached files (receipts) ─────────────────────────────────────────────────
+export interface AttachedFile { id: number; name: string; mime: string; size: number; added: string }
+export type FileOwner = 'transaction' | 'item'
+const filesPath = (owner: FileOwner, id: number) => owner === 'transaction' ? `/register/transactions/${id}/attachments` : `/inventory/items/${id}/attachments`
+
+export const getAttachments = (owner: FileOwner, id: number): Promise<AttachedFile[]> => api.get(filesPath(owner, id)).then(r => r.data)
+export const addAttachment = (owner: FileOwner, id: number, file: File): Promise<AttachedFile> => {
+  const form = new FormData()
+  form.append('file', file)
+  return api.post(filesPath(owner, id), form).then(r => r.data)
+}
+export const deleteAttachment = (owner: FileOwner, id: number, fileId: number) => api.delete(`${filesPath(owner, id)}/${fileId}`).then(r => r.data)
+export const attachmentUrl = (owner: FileOwner, id: number, fileId: number) => `/api${filesPath(owner, id)}/${fileId}`
+
+// ── Home inventory ────────────────────────────────────────────────────────────
+export interface InventoryItem {
+  id: number; name: string; item_type: string | null; location: string | null; purchase_date: string | null; price: number | null; currency: string; replacement_value: number | null
+  warranty_until: string | null; warranty_days: number | null; serial_number: string | null; status: string; notes: string | null
+  transactions_id: number | null; tx_date: string | null; tx_amount: number | null; tx_payee: string | null; tx_account: string | null; tx_currency: string | null
+  files: number; price_eur: number | null; replacement_eur: number | null
+}
+export const getInventory = (): Promise<{ items: InventoryItem[]; statuses: string[] }> => api.get('/inventory/items').then(r => r.data)
+export const saveInventoryItem = (data: Record<string, unknown>, id?: number): Promise<{ id: number }> =>
+  (id ? api.put(`/inventory/items/${id}`, data) : api.post('/inventory/items', data)).then(r => r.data)
+export const deleteInventoryItem = (id: number) => api.delete(`/inventory/items/${id}`).then(r => r.data)
+
+// ── Debts and budget carry-over ───────────────────────────────────────────────
+export interface DebtRow { accounts_id: number; name: string; type: string; balance_eur: number; rate_pct: number | null; payment_eur: number | null }
+export const getDebts = (): Promise<DebtRow[]> => api.get('/reports/debts').then(r => r.data)
+export const setBudgetCarryOver = (categories_id: number, year: number, on: boolean) =>
+  api.post('/reports/budgets/carry-over', { categories_id, year, on }).then(r => r.data)
+
 // ── Investments ───────────────────────────────────────────────────────────────
 export const getInvestments = (params: Record<string, unknown>) =>
   api.get('/investments/list', { params }).then(r => r.data)

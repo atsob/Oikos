@@ -104,7 +104,7 @@ RULES: list[Rule] = [
     _r("POST", r"^/api/reports/(portfolio-presets|custom-report-presets)$", write=True),
     _r("DELETE", r"^/api/reports/(portfolio-presets|custom-report-presets)/\d+$", write=True),
     _r("DELETE", r"^/api/reports/goals/\d+$", write=True),
-    _r("POST", r"^/api/reports/budgets$", write=True),
+    _r("POST", r"^/api/reports/budgets(/carry-over)?$", write=True),
     _r("DELETE", r"^/api/reports/budgets/\d+$", write=True),
     # Recurring
     _r("GET", r"^/api/recurring/(templates|drafts|recent-transactions)$"),
@@ -121,7 +121,7 @@ RULES: list[Rule] = [
     _r("DELETE", r"^/api/recurring/drafts/(?P<id>\d+)$", write=True, rows="tx_path"),
     # Reports. Each reads through the user's own accounts (the views, and the endpoints' own narrowing); the ones that change something shared are not listed.
     _r("GET", r"^/api/reports/(income-expense|top-categories|costs-by-broker|savings-rate|portfolio-summary|net-worth-report|pnl|pnl-period|income-expense-detail|dividends"
-              r"|dividend-recommendations|capital-gains|budget-vs-actual|annual-income|ytd-expense-transactions|cash-flow-forecast|category-breakdown|net-worth-by-account"
+              r"|dividend-recommendations|capital-gains|budget-vs-actual|debts|annual-income|ytd-expense-transactions|cash-flow-forecast|category-breakdown|net-worth-by-account"
               r"|spending-by-payee|spending-trends|savings-rate-detail|benchmark-candidates|tax-loss-harvesting|tax-loss-harvesting/summary|price-changes|savings-accounts"
               r"|savings-forecast|savings-recommendations|correlation|portfolio-signals|action-signals|action-history|fundamental-scores|income-expense-full"
               r"|custom-report-presets|custom-report-filter-data|portfolio-presets|xray/asset-allocation-targets)$"),
@@ -145,6 +145,12 @@ RULES: list[Rule] = [
     _r("DELETE", r"^/api/register/transactions/(?P<id>\d+)$", write=True, rows="tx_path"),
     _r("POST", r"^/api/register/transactions/(batch-delete|delete-preview)$", write=True, rows="tx_ids"),
     _r("POST", r"^/api/register/transactions/batch-move$", write=True, body_accounts=True, rows="tx_ids"),
+    _r("POST", r"^/api/register/transactions/batch-labels$", write=True, rows="tx_ids"),
+    _r("GET", r"^/api/register/transactions/(?P<id>\d+)/attachments(/\d+)?$", rows="tx_path"),
+    _r("POST", r"^/api/register/transactions/(?P<id>\d+)/attachments$", write=True, rows="tx_path"),
+    _r("DELETE", r"^/api/register/transactions/(?P<id>\d+)/attachments/\d+$", write=True, rows="tx_path"),
+    # Labels: the names are everyone's, like the categories'; what they add up to is over the user's accounts. Making and changing them stays with the admin.
+    _r("GET", r"^/api/labels(/report|/\d+/lines)?$"),
     _r("POST", r"^/api/register/transfers$", write=True, body_accounts=True),
     _r("POST", r"^/api/register/(clear|reconcile)$", write=True, body_accounts=True),
     # Investments
@@ -278,7 +284,7 @@ def held_securities() -> set[int] | None:
 
 # Alerts a restricted user never sees: household-wide ones (allocation drift against your targets, private fund calls) and the trend ones, whose messages carry
 # the P&L of the whole position (get_portfolio_signals has no account filter).
-_HOUSEHOLD_ALERTS = {"allocation_drift", "fund_call", "ma_cross", "trailing_stop"}
+_HOUSEHOLD_ALERTS = {"allocation_drift", "fund_call", "warranty", "ma_cross", "trailing_stop"}
 
 
 def restrict_alerts(alerts: list[dict]) -> list[dict]:

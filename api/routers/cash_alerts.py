@@ -263,6 +263,7 @@ def build_account_alerts(conn, today: _dt.date, cutoff: _dt.date, acct_ids, min_
             "min_balance_eur": round(lo, 2), "min_date": days[lo_i].isoformat(),
             "end_balance_eur": round(series[-1], 2), "status": status,
             "rate_pct": round(float(rates.get(acc, 0.0)), 3),
+            "series": [round(v, 2) for v in series],                  # one end-of-day balance per day from today, for the What-if
         })
         if breach_i is None:
             continue
@@ -315,7 +316,7 @@ def build_account_alerts(conn, today: _dt.date, cutoff: _dt.date, acct_ids, min_
         a["unfunded_eur"] = round(max(needed, 0.0), 2)
 
     return {
-        "min_balance": float(min_balance), "accounts": summary, "alerts": alerts,
+        "from": today.isoformat(), "min_balance": float(min_balance), "accounts": summary, "alerts": alerts,
         "card_payments": sorted(simulated, key=lambda x: x["date"]),
         "notes": [
             "Each account's balance is projected forward from its balance today, using the transactions already dated in the future and pending drafts, every Recurring Template occurrence (transfer templates move money between their two accounts), the detected recurring payments that can be tied to the account they usually hit, and projected interest.",
@@ -329,4 +330,4 @@ def build_account_alerts(conn, today: _dt.date, cutoff: _dt.date, acct_ids, min_
 
 
 def _empty(min_balance: float) -> dict:
-    return {"min_balance": float(min_balance), "accounts": [], "alerts": [], "card_payments": [], "notes": []}
+    return {"from": None, "min_balance": float(min_balance), "accounts": [], "alerts": [], "card_payments": [], "notes": []}

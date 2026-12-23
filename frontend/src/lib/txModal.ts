@@ -1,7 +1,8 @@
 import type { TxForm, SplitRow } from '@/components/TxModal'
 import { instalmentCents, fitSplits } from '@/lib/txSplits'
+import { joinLabels } from '@/lib/labels'
 import { useState, useCallback } from 'react'
-import { getSplits, upsertSplits, createTransaction, updateTransaction, deleteTransaction, createTransfer, createRecurringTemplate } from '@/lib/api'
+import { addAttachment, getTransactionById, getSplits, upsertSplits, createTransaction, updateTransaction, deleteTransaction, createTransfer, createRecurringTemplate } from '@/lib/api'
 import { fmtEur, todayLocal, toLocalISODate } from '@/lib/utils'
 import { useRole } from '@/lib/auth'
 import { asOneAction } from '@/lib/api'
@@ -113,7 +114,8 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
 
   const openEdit = useCallback(async (row: Record<string, unknown>, accountId: number) => {
     if (readOnly) return
-    const txSplits = await getSplits(Number(row.id))
+    const [txSplits, full] = await Promise.all([getSplits(Number(row.id)), getTransactionById(Number(row.id)) as Promise<{ labels_ids?: number[] | null }>])
+    const single = Array.isArray(txSplits) && txSplits.length === 1      // its split's labels are the whole transaction's
     setForm({
       id: Number(row.id),
       accounts_id: accountId,
@@ -128,12 +130,14 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
       reconciled: Boolean(row.reconciled),
       is_transfer: Boolean(row.accounts_id_target),
       transfer_account_id: String(row.accounts_id_target ?? ''),
+      labels_ids: joinLabels(full.labels_ids, single ? txSplits[0].labels_ids : null),
     })
     const loadedSplits = Array.isArray(txSplits) && txSplits.length > 0
       ? (txSplits as Record<string, unknown>[]).map(s => ({
           categories_id: String(s.categories_id ?? ''),
           amount: String(s.amount ?? ''),
           memo: String(s.memo ?? ''),
+          labels_ids: single ? [] : (s.labels_ids as number[] | null) ?? [],
         }))
       : [{ categories_id: '', amount: '', memo: '' }]
     setSplits(loadedSplits)
@@ -174,14 +178,15 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
 
     setSaving(true); setSaveError(null)
     try {
-      const statusFields = { is_draft: form.is_draft, cleared: form.cleared, reconciled: form.reconciled }
+      let savedId = form.id                    // the transaction the chosen receipts go to; the first instalment of a series
+      const statusFields = { is_draft: form.is_draft, cleared: form.cleared, reconciled: form.reconciled, labels_ids: form.labels_ids ?? [] }
 
       // Shared by every save path below (transfer or not) — previously only wired into
       // the plain-transaction path, so checking "Save as recurring template" on a
       // transfer (new or edited) silently saved the transaction but created no template.
       const maybeCreateRecurringTemplate = async (
         accountsIdTarget: number | null,
-        splitsForTemplate: { categories_id: number | null; amount: number; memo: string | null }[],
+        splitsForTemplate: { categories_id: number | null; amount: number; memo: string | null; labels_ids?: number[] }[],
       ) => {
         if (!recurringEnabled || !recurringName.trim()) return
         await createRecurringTemplate({
@@ -193,13 +198,14 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
           periodicity: recurringFreq,
           next_due_date: recurringNextDue,
           accounts_id_target: accountsIdTarget,
+          labels_ids: form.labels_ids ?? [],
           splits: splitsForTemplate,
         })
       }
 
       if (form.is_transfer && !form.id) {
         if (!form.transfer_account_id) throw new Error('Select a target account for the transfer')
-        await createTransfer({
+        const made = await createTransfer({
           from_account_id: form.accounts_id,
           to_account_id: Number(form.transfer_account_id),
           date: form.date,
@@ -207,7 +213,8 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
           description: form.description || null,
           payees_id: form.payees_id ? Number(form.payees_id) : null,
           ...statusFields,
-        })
+        }) as { from_id: number }
+        savedId = made.from_id
         await maybeCreateRecurringTemplate(Number(form.transfer_account_id), [])
       } else if (form.is_transfer && form.id) {
         await updateTransaction(form.id, {
@@ -223,8 +230,8 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
         const n = parseInt(installmentCount)
         const baseDesc = form.description || ''
         const splitPayload = useSplits
-          ? splits.filter(s => s.amount !== '' && s.amount !== '0').map(s => ({ categories_id: s.categories_id ? Number(s.categories_id) : null, amount: parseFloat(s.amount), memo: s.memo || null }))
-          : [{ categories_id: form.categories_id ? Number(form.categories_id) : null, amount: parseFloat(form.total_amount), memo: form.memo || form.description || null }]
+          ? splits.filter(s => s.amount !== '' && s.amount !== '0').map(s => ({ categories_id: s.categories_id ? Number(s.categories_id) : null, amount: parseFloat(s.amount), memo: s.memo || null, labels_ids: s.labels_ids ?? [] }))
+          : [{ categories_id: form.categories_id ? Number(form.categories_id) : null, amount: parseFloat(form.total_amount), memo: form.memo || form.description || null, labels_ids: [] as number[] }]
         if (useSplits) {
           const splitsTotal = splitPayload.reduce((sum, s) => sum + s.amount, 0)
           const txTotal = parseFloat(form.total_amount)
@@ -243,6 +250,7 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
             accounts_id_target: null,
             ...statusFields,
           }) as { id: number }
+          savedId ??= res.id
           if (splitPayload.length > 0) await upsertSplits(res.id, fitSplits(splitPayload, amounts[i]))
         }
       } else if (form.id && installmentEnabled && parseInt(installmentCount) >= 2) {
@@ -251,8 +259,8 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
         const n = parseInt(installmentCount)
         const baseDesc = form.description || ''
         const splitPayload = useSplits
-          ? splits.filter(s => s.amount !== '' && s.amount !== '0').map(s => ({ categories_id: s.categories_id ? Number(s.categories_id) : null, amount: parseFloat(s.amount), memo: s.memo || null }))
-          : [{ categories_id: form.categories_id ? Number(form.categories_id) : null, amount: parseFloat(form.total_amount), memo: form.memo || form.description || null }]
+          ? splits.filter(s => s.amount !== '' && s.amount !== '0').map(s => ({ categories_id: s.categories_id ? Number(s.categories_id) : null, amount: parseFloat(s.amount), memo: s.memo || null, labels_ids: s.labels_ids ?? [] }))
+          : [{ categories_id: form.categories_id ? Number(form.categories_id) : null, amount: parseFloat(form.total_amount), memo: form.memo || form.description || null, labels_ids: [] as number[] }]
         if (useSplits) {
           const splitsTotal = splitPayload.reduce((sum, s) => sum + s.amount, 0)
           const txTotal = parseFloat(form.total_amount)
@@ -304,20 +312,29 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
           const res = await createTransaction(payload) as { id: number }
           txId = res.id
         }
+        savedId = txId
 
         const finalSplits = useSplits
           ? splits
               .filter(s => s.amount !== '' && s.amount !== '0')
-              .map(s => ({ categories_id: s.categories_id ? Number(s.categories_id) : null, amount: parseFloat(s.amount), memo: s.memo || null }))
+              .map(s => ({ categories_id: s.categories_id ? Number(s.categories_id) : null, amount: parseFloat(s.amount), memo: s.memo || null, labels_ids: s.labels_ids ?? [] }))
           : [{
               categories_id: form.categories_id ? Number(form.categories_id) : null,
               amount: parseFloat(form.total_amount),
               memo: form.memo || form.description || null,
+              labels_ids: [] as number[],
             }]
         if (!useSplits || finalSplits.length > 0) await upsertSplits(txId, finalSplits)
 
         await maybeCreateRecurringTemplate(null, finalSplits)
       }
+
+      // The transaction is saved by now: a file that is refused must not leave the form asking to save it again.
+      const refused: string[] = []
+      for (const f of form.files ?? []) {
+        try { await addAttachment('transaction', savedId!, f) } catch (e: unknown) { refused.push(`${f.name}: ${e instanceof Error ? e.message : 'not attached'}`) }
+      }
+      if (refused.length) window.alert(`The transaction was saved, but not every file was attached.\n\n${refused.join('\n')}`)
 
       onSaved()
       setModalOpen(false)
@@ -350,7 +367,7 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
   // instead of updating the one just duplicated), and hides the Delete button.
   const duplicate = useCallback(() => {
     if (!form) return
-    setForm({ ...form, id: undefined, date: today(), is_draft: false, cleared: false, reconciled: false })
+    setForm({ ...form, id: undefined, files: undefined, date: today(), is_draft: false, cleared: false, reconciled: false })
     setSaveError(null)
     resetExtras()
   }, [form])

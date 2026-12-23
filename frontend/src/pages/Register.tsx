@@ -25,6 +25,9 @@ import { MoreMenu, Fab } from '@/components/mobile'
 import { TxCards, SelectHeader, SelectBar, BatchNote, type TxRow } from '@/components/TxCards'
 import { TransferCell } from '@/components/TransferCell'
 import { useOnChange } from '@/lib/useOnChange'
+import { useLabels } from '@/lib/labels'
+import { BatchLabels } from '@/components/BatchLabels'
+import { batchSetLabels } from '@/lib/api'
 
 const PAGE_SIZE = 200
 const DEFAULT_TO_DATE = '2099-12-31'   // "no upper bound" — includes future-dated/scheduled transactions
@@ -74,6 +77,16 @@ function PayeeCell({ value, data }: { value?: string; data?: Record<string, unkn
     </button>
   )
 }
+function LabelsCell({ data }: { data?: Record<string, unknown> }) {
+  const labels = (data?.labels as string[] | undefined) ?? []
+  if (!labels.length) return null
+  return <span title={labels.join('\n')} className="inline-flex gap-1">{labels.map(l => <span key={l} className="px-1.5 py-0.5 rounded-full text-xs leading-4 bg-violet-100 text-violet-800">{l}</span>)}</span>
+}
+function DescriptionCell({ value, data }: { value?: string; data?: Record<string, unknown> }) {
+  if (!data) return null
+  const n = Number(data.files ?? 0)
+  return <span>{Boolean(data.managed) && '🔒 '}{n > 0 && <span title={`${n} attached file${n === 1 ? '' : 's'}`}>📎 </span>}{value ?? ''}</span>
+}
 function ClearedCell({ data }: { data?: Record<string, unknown> }) {
   if (!data) return null
   if (data.is_draft) return <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-slate-100 text-slate-500">Draft</span>
@@ -108,13 +121,13 @@ function SelectAllHeaderCheckbox({ checked, indeterminate, disabled, onToggle }:
 const makeColDefs = (currency: string): ColDef[] => [
   { field: 'date', headerName: 'Date', width: 115, minWidth: 115, valueFormatter: p => fmtDate(p.value), sort: 'desc' },
   { field: 'payee', headerName: 'Payee', flex: 1, minWidth: 140, cellRenderer: PayeeCell },
-  { field: 'description', headerName: 'Description', flex: 2, minWidth: 180, maxWidth: 400, tooltipField: 'description',
-    valueFormatter: (p: { value?: string; data?: { managed?: boolean } }) => p.data?.managed ? `🔒 ${p.value ?? ''}` : (p.value ?? '') },
+  { field: 'description', headerName: 'Description', flex: 2, minWidth: 180, maxWidth: 400, tooltipField: 'description', cellRenderer: DescriptionCell },
   { field: 'category', headerName: 'Category', flex: 1, minWidth: 140, cellRenderer: CategoryCell, cellRendererParams: { currency } },
   { field: 'target_account', headerName: 'Transfer', headerTooltip: '→ money sent to that account · ← money received from it', width: 130, sortable: false,
     tooltipValueGetter: (p: { value?: string; data?: { amount?: number } }) => transferTooltip(p.value, p.data?.amount),
     valueFormatter: (p: { value?: string; data?: { external_transfer?: boolean; amount?: number } }) => { const t = transferLabel(p.value, p.data?.amount); return p.data?.external_transfer && t ? `🔒 ${t}` : t },
     cellRenderer: TransferCell },
+  { field: 'labels', headerName: 'Labels', width: 130, sortable: false, cellRenderer: LabelsCell, valueFormatter: (p: { value?: string[] }) => (p.value ?? []).join(', ') },
   { field: 'memo', headerName: 'Memo', width: 140, sortable: false },
   { field: 'amount', headerName: 'Amount', width: 120, cellRenderer: AmountCell, cellRendererParams: { currency }, type: 'numericColumn' },
   { field: 'running_balance', headerName: 'Balance', width: 120, cellRenderer: BalanceCell, cellRendererParams: { currency }, type: 'numericColumn', sortable: false },
@@ -159,6 +172,9 @@ export default function Register() {
   }, [searchParams, setAccountId, setSearchParams])
   const [showInactive, setShowInactive] = useState(false)
   const [search, setSearch] = useState('')
+  const [labelId, setLabelId] = useState<number | null>(null)
+  const labels = useLabels()
+  const [batchLabelsOpen, setBatchLabelsOpen] = useState(false)
   const [fromDate, setFromDate] = useState(monthsAgo(1))
   // "Today" (up to today) is remembered like the account, so leaving for Importers and coming back keeps it.
   const [upToToday, setUpToToday] = usePersist<boolean>('register_upToToday', false)
@@ -239,6 +255,21 @@ export default function Register() {
     } finally { setBatchSaving(false) }
   }
 
+  const handleBatchLabels = async (ids: number[], remove: boolean) => {
+    setBatchSaving(true); setBatchMsg(null)
+    try {
+      const res = await batchSetLabels(selectedIds, remove ? [] : ids, remove ? ids : [])
+      batchInvalidate()
+      qc.invalidateQueries({ queryKey: ['labels'] })
+      gridRef.current?.api.deselectAll()
+      setSelectedIds([])
+      setBatchLabelsOpen(false)
+      setBatchMsg(`Labels ${remove ? 'taken off' : 'put on'} ${res.changed} transaction${res.changed === 1 ? '' : 's'}.`)
+    } catch (e: unknown) {
+      setBatchMsg(e instanceof Error ? `Error: ${e.message}` : 'Batch update failed')
+    } finally { setBatchSaving(false) }
+  }
+
   const handleBatchDelete = async () => {
     if (!await confirmDelete('transactions', selectedIds)) return
     setBatchSaving(true); setBatchMsg(null)
@@ -280,10 +311,10 @@ export default function Register() {
   // without a manual reload; skipped while there's an open edit or an active
   // selection so an in-progress edit/batch action isn't disrupted underneath the user.
   useEffect(() => {
-    if (!liveRefetchMs || tx.modalOpen || batchMoveOpen || clearOpen || reconcileOpen || selectedIds.length > 0) return
+    if (!liveRefetchMs || tx.modalOpen || batchMoveOpen || batchLabelsOpen || clearOpen || reconcileOpen || selectedIds.length > 0) return
     const id = setInterval(refreshGrid, liveRefetchMs)
     return () => clearInterval(id)
-  }, [liveRefetchMs, tx.modalOpen, batchMoveOpen, clearOpen, reconcileOpen, selectedIds.length, refreshGrid])
+  }, [liveRefetchMs, tx.modalOpen, batchMoveOpen, batchLabelsOpen, clearOpen, reconcileOpen, selectedIds.length, refreshGrid])
 
   const { data: accounts = [] } = useQuery({ queryKey: ['accounts'], queryFn: () => getAccounts(), refetchInterval: liveRefetchMs })
   const { data: accountsFuture = [] } = useQuery({ queryKey: ['accounts', 'future'], queryFn: () => getAccounts(true), refetchInterval: liveRefetchMs })
@@ -297,16 +328,16 @@ export default function Register() {
   // datasource's most recent response said; reset on any filter change below so a
   // stale count from the previous account/date range/search doesn't linger.
   const [totalCount, setTotalCount] = useState<number | null>(null)
-  if (useOnChange([accountId, search, fromDate, toDate])) setTotalCount(null)
+  if (useOnChange([accountId, search, labelId, fromDate, toDate])) setTotalCount(null)
   // Phone select mode picks cards of one account: switching account starts again.
   if (useOnChange([accountId, phone]) && phone) { setSelectedIds([]); setSelecting(false) }
   // With a search, the count without it (same account and dates), for "23 of 1,204 transactions".
   const { data: unsearched } = useQuery({
     queryKey: ['register-unsearched-total', accountId, fromDate, toDate],
     queryFn: () => getTransactions({ account_id: accountId, from_date: fromDate, to_date: toDate, limit: 1, offset: 0 }),
-    enabled: !!accountId && !!search,
+    enabled: !!accountId && !!(search || labelId),
   })
-  const countLabel = countText(totalCount, search ? unsearched?.total : totalCount, 'transactions')
+  const countLabel = countText(totalCount, search || labelId ? unsearched?.total : totalCount, 'transactions')
 
   // "Select all N filtered" (the custom header checkbox above) — true once selectedIds
   // covers every row matching the current filters, not just what's been scrolled past.
@@ -328,7 +359,7 @@ export default function Register() {
     if (!accountId) return
     setSelectAllLoading(true)
     try {
-      const res = await getTransactionIds({ account_id: accountId, search: search || undefined, from_date: fromDate, to_date: toDate })
+      const res = await getTransactionIds({ account_id: accountId, search: search || undefined, label_id: labelId ?? undefined, from_date: fromDate, to_date: toDate })
       setSelectedIds(res.ids)
       // 'api' source (see onSelectionChanged below) so this bulk sync doesn't get
       // read back as "the user selected exactly these loaded rows" and clobber the
@@ -336,7 +367,7 @@ export default function Register() {
       const idSet = new Set(res.ids)
       gridRef.current?.api.forEachNode(node => { if (node.data) node.setSelected(idSet.has(Number(node.data.id)), false, 'api') })
     } finally { setSelectAllLoading(false) }
-  }, [accountId, search, fromDate, toDate])
+  }, [accountId, search, labelId, fromDate, toDate])
 
   // AG Grid Infinite Row Model datasource: fetches one block of rows at a time as the
   // user scrolls, with sorting done server-side (see register.py's whitelist) rather
@@ -349,6 +380,7 @@ export default function Register() {
       getTransactions({
         account_id: accountId,
         search: search || undefined,
+        label_id: labelId ?? undefined,
         from_date: fromDate,
         to_date: toDate,
         limit: params.endRow - params.startRow,
@@ -388,14 +420,14 @@ export default function Register() {
         }
       }).catch(() => params.failCallback())
     },
-  }), [accountId, search, fromDate, toDate])
+  }), [accountId, search, labelId, fromDate, toDate])
 
   // Phone: the same transactions, 50 at a time, newest first
   const cards = useInfiniteQuery({
-    queryKey: ['register-cards', accountId, search, fromDate, toDate],
+    queryKey: ['register-cards', accountId, search, labelId, fromDate, toDate],
     enabled: phone && !!accountId,
     initialPageParam: 0,
-    queryFn: ({ pageParam }): Promise<TxPage> => getTransactions({ account_id: accountId, search: search || undefined, from_date: fromDate, to_date: toDate, limit: 50, offset: pageParam, sort_by: 'date', sort_dir: 'desc' }),
+    queryFn: ({ pageParam }): Promise<TxPage> => getTransactions({ account_id: accountId, search: search || undefined, label_id: labelId ?? undefined, from_date: fromDate, to_date: toDate, limit: 50, offset: pageParam, sort_by: 'date', sort_dir: 'desc' }),
     getNextPageParam: (last: TxPage, all: TxPage[]) => {
       const n = all.reduce((t, p) => t + p.transactions.length, 0)
       return n < last.total ? n : undefined
@@ -590,6 +622,12 @@ export default function Register() {
           </label>
         </div>
         </div>
+        {labels.length > 0 && (
+          <Select className="w-36" value={labelId ?? ''} onChange={e => setLabelId(Number(e.target.value) || null)} aria-label="Label" title="Only the transactions with this label">
+            <option value="">All labels</option>
+            {labels.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </Select>
+        )}
         <div className="flex items-center gap-2 sm:ml-auto">
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -684,6 +722,7 @@ export default function Register() {
             {selecting && selectedIds.length > 0 && (
               <SelectBar>
                 <Button size="sm" onClick={() => setBatchMoveOpen(true)}>Move to Account…</Button>
+                <Button variant="secondary" size="sm" onClick={() => setBatchLabelsOpen(true)}>Labels…</Button>
                 <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(true)}>Cleared</Button>
                 <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(false)}>Uncleared</Button>
                 <Button variant="destructive" size="sm" disabled={batchSaving} onClick={handleBatchDelete}>Delete</Button>
@@ -715,6 +754,7 @@ export default function Register() {
                     </span>
                     {!readOnly && <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(true)}>Mark Cleared</Button>}
                     {!readOnly && <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(false)} title="Also removes Reconciled">Mark Uncleared</Button>}
+                    {!readOnly && <Button variant="secondary" size="sm" onClick={() => setBatchLabelsOpen(true)}>Labels…</Button>}
                     {!readOnly && <Button variant="secondary" size="sm" onClick={() => setBatchMoveOpen(true)}>Move to Account…</Button>}
                     {!readOnly && <Button variant="destructive" size="sm" disabled={batchSaving} onClick={handleBatchDelete}>Delete Selected</Button>}
                   </>
@@ -753,6 +793,8 @@ export default function Register() {
       </div>
 
       {!readOnly && !selecting && <Fab label="New transaction" onClick={() => tx.openNew(accountId!)} disabled={!accountId || Boolean(selectedAccount?.is_margin_financing)} />}
+
+      {batchLabelsOpen && <BatchLabels count={selectedIds.length} saving={batchSaving} onApply={handleBatchLabels} onCancel={() => setBatchLabelsOpen(false)} />}
 
       {/* Transaction Modal */}
       {tx.modalOpen && tx.form && (

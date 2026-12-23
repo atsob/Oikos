@@ -61,7 +61,8 @@ export function TxCards({ rows, currency, loading, hasMore, loadingMore, onMore,
         const amount = Number(r.amount ?? 0)
         const splits = Number(r.split_count ?? 0) > 1
         const title = String(r.payee || r.description || (r.target_account ? transferLabel(r.target_account, amount) : '—'))
-        const sub = [splits ? 'Split' : r.category, r.payee && r.description ? r.description : null].filter(Boolean).map(String).join(' · ')
+        const labels = (r.labels as string[] | undefined) ?? []
+        const sub = [Number(r.files ?? 0) > 0 ? '📎' : null, splits ? 'Split' : r.category, r.payee && r.description ? r.description : null, labels.length ? `🏷 ${labels.join(', ')}` : null].filter(Boolean).map(String).join(' · ')
         const state = r.is_draft ? 'Draft' : (!r.cleared && !r.reconciled) ? 'Pending' : r.reconciled ? 'Reconciled' : null
         return (
           <div key={String(r.id)}>

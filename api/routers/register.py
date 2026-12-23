@@ -1,10 +1,11 @@
 """Register API endpoints: transaction list per account + CRUD."""
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, File, Query, HTTPException, UploadFile
 from typing import Optional, Any
 from pydantic import BaseModel
 import pandas as pd
 from database.connection import get_db, get_connection
-from database import crud
+from database import attachments, crud, labels
+from api.routers.files import delete_file, send_file, take_file
 from database.margin import ensure_schema as _margin_schema, managed_sql, refuse_managed, refuse_financing_account
 from api.access import in_scope_sql, EXTERNAL_ACCOUNT   # a transfer to an account that is not the user's shows as an external account
 
@@ -55,6 +56,7 @@ def get_transactions(
     offset: int = Query(0),
     sort_by: Optional[str] = Query(None),
     sort_dir: str = Query("desc"),
+    label_id: Optional[int] = Query(None),
 ):
     """Paginated transaction list with running balance for one account."""
     status_clause = ""
@@ -68,6 +70,7 @@ def get_transactions(
     if search:
         search_clause = "AND (t.description ILIKE %(search)s OR p.payees_name ILIKE %(search)s)"
         search_param = f"%{search}%"
+    label_clause = f"AND {labels.HAS_LABEL}" if label_id else ""
 
     _margin_schema()          # the tables the `managed` flag looks at (database/margin.py)
     sort_expr = _SORTABLE_COLUMNS.get(sort_by, "t.date")
@@ -152,6 +155,7 @@ def get_transactions(
           AND t.date BETWEEN %(from_date)s AND %(to_date)s
           {status_clause}
           {search_clause}
+          {label_clause}
         ORDER BY {order_clause}
         LIMIT %(limit)s OFFSET %(offset)s
     """
@@ -161,6 +165,7 @@ def get_transactions(
         "to_date": to_date,
         "limit": limit,
         "offset": offset,
+        "label_id": label_id,
     }
     if search_param:
         params["search"] = search_param
@@ -171,6 +176,9 @@ def get_transactions(
     if "splits" in df.columns:
         import json as _json
         df["splits"] = df["splits"].apply(lambda x: _json.loads(x) if isinstance(x, str) else [])
+        extras = labels.marks([int(i) for i in df["id"]])          # looked up for this page's rows only: worked out in the query, it is done for the whole account
+        df["labels"] = [extras.get(int(i), ([], 0))[0] for i in df["id"]]
+        df["files"] = [extras.get(int(i), ([], 0))[1] for i in df["id"]]
 
     # Total count for pagination
     count_query = f"""
@@ -181,8 +189,9 @@ def get_transactions(
           AND t.date BETWEEN %(from_date)s AND %(to_date)s
           {status_clause}
           {search_clause}
+          {label_clause}
     """
-    count_params = {k: v for k, v in params.items() if k in ("account_id", "from_date", "to_date")}
+    count_params = {k: v for k, v in params.items() if k in ("account_id", "from_date", "to_date", "label_id")}
     if search_param:
         count_params["search"] = search_param
 
@@ -199,6 +208,7 @@ def get_transaction_ids(
     to_date: str = Query("2099-12-31"),
     status: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    label_id: Optional[int] = Query(None),
 ):
     """All Transactions_Id matching the same filters as GET /transactions, with no
     limit/offset — backs "Select all N filtered" for the Infinite Row Model grid,
@@ -212,7 +222,8 @@ def get_transaction_ids(
         status_clause = "AND t.cleared = FALSE"
 
     search_clause = ""
-    params = {"account_id": account_id, "from_date": from_date, "to_date": to_date}
+    params = {"account_id": account_id, "from_date": from_date, "to_date": to_date, "label_id": label_id}
+    label_clause = f"AND {labels.HAS_LABEL}" if label_id else ""
     if search:
         search_clause = "AND (t.description ILIKE %(search)s OR p.payees_name ILIKE %(search)s)"
         params["search"] = f"%{search}%"
@@ -225,6 +236,7 @@ def get_transaction_ids(
           AND t.date BETWEEN %(from_date)s AND %(to_date)s
           {status_clause}
           {search_clause}
+          {label_clause}
     """
     with get_db() as conn:
         df = pd.read_sql(query, conn, params=params)
@@ -243,6 +255,7 @@ class TransactionIn(BaseModel):
     reconciled: bool = False
     is_draft: bool = False
     accounts_id_target: Optional[int] = None
+    labels_ids: Optional[list[int]] = None
 
 
 @router.post("/transactions")
@@ -254,11 +267,11 @@ def create_transaction(tx: TransactionIn):
         cur.execute("""
             INSERT INTO Transactions
                 (Accounts_Id, Date, Description, Total_Amount, Payees_Id,
-                 Cleared, Reconciled, Is_Draft, Accounts_Id_Target)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 Cleared, Reconciled, Is_Draft, Accounts_Id_Target, Labels_Ids)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING Transactions_Id
         """, (tx.accounts_id, tx.date, tx.description, tx.total_amount,
-              tx.payees_id, tx.cleared, tx.reconciled, tx.is_draft, tx.accounts_id_target))
+              tx.payees_id, tx.cleared, tx.reconciled, tx.is_draft, tx.accounts_id_target, labels.clean(cur, tx.labels_ids)))
         tx_id = cur.fetchone()[0]
         if tx.categories_id is not None or tx.memo is not None:
             cur.execute("""
@@ -303,7 +316,8 @@ def get_transaction(tx_id: int):
                    t.is_draft,
                    t.cleared,
                    t.reconciled,
-                   t.accounts_id_target AS transfer_account_id
+                   t.accounts_id_target AS transfer_account_id,
+                   t.labels_ids
             FROM Transactions t
             WHERE t.transactions_id = %s
         """, (tx_id,))
@@ -318,7 +332,7 @@ def get_transaction(tx_id: int):
 
 @router.put("/transactions/{tx_id}")
 def update_transaction(tx_id: int, data: dict[str, Any]):
-    tx_allowed = {"date", "description", "total_amount", "payees_id", "cleared", "reconciled", "is_draft", "accounts_id_target"}
+    tx_allowed = {"date", "description", "total_amount", "payees_id", "cleared", "reconciled", "is_draft", "accounts_id_target", "labels_ids"}
     tx_updates = {k: v for k, v in data.items() if k in tx_allowed}
     split_updates = {k: v for k, v in data.items() if k in {"categories_id", "memo"}}
 
@@ -348,6 +362,8 @@ def update_transaction(tx_id: int, data: dict[str, Any]):
             paired_id = prow[0] if prow else None
 
         # Update the main transaction
+        if "labels_ids" in tx_updates:
+            tx_updates["labels_ids"] = labels.clean(cur, tx_updates["labels_ids"])
         if tx_updates:
             set_clause = ", ".join(f"{k} = %s" for k in tx_updates)
             cur.execute(f"UPDATE Transactions SET {set_clause} WHERE Transactions_Id = %s",
@@ -443,7 +459,7 @@ def get_splits(tx_id: int):
                 FROM Categories c JOIN cat_tree ct ON c.categories_id_parent = ct.categories_id
             )
             SELECT s.splits_id AS id, s.categories_id, ct.full_path AS category,
-                   s.amount, s.memo
+                   s.amount, s.memo, s.labels_ids
             FROM Splits s
             LEFT JOIN cat_tree ct ON ct.categories_id = s.categories_id
             WHERE s.transactions_id = %(tx_id)s
@@ -470,11 +486,12 @@ def upsert_splits(tx_id: int, splits: list[dict]):
             raise HTTPException(400, "Choose a category before saving — only transfers can be left uncategorized")
 
         # Delete existing splits and re-insert
+        tags = labels.for_new_splits(cur, tx_id, splits)
         cur.execute("DELETE FROM Splits WHERE Transactions_Id = %s", (tx_id,))
-        for sp in splits:
+        for sp, tag in zip(splits, tags):
             cur.execute(
-                "INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo) VALUES (%s, %s, %s, %s)",
-                (tx_id, sp.get("categories_id"), sp.get("amount"), sp.get("memo"))
+                "INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo, Labels_Ids) VALUES (%s, %s, %s, %s, %s)",
+                (tx_id, sp.get("categories_id"), sp.get("amount"), sp.get("memo"), tag)
             )
         conn.commit()
         return {"updated": tx_id}
@@ -589,6 +606,39 @@ def batch_set_cleared(data: dict):
         raise HTTPException(500, str(e))
     finally:
         conn.close()
+
+
+@router.post("/transactions/batch-labels")
+def batch_labels(data: dict):
+    """Put labels on several transactions at once, or take them off. Balances do not change."""
+    ids = [int(i) for i in (data.get("ids") or [])]
+    if not ids:
+        raise HTTPException(400, "ids required")
+    try:
+        return {"changed": labels.tag(ids, data.get("add") or [], data.get("remove") or [])}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+# Receipts (database/attachments.py)
+@router.get("/transactions/{tx_id}/attachments")
+def list_attachments(tx_id: int):
+    return attachments.listing("transaction", tx_id)
+
+
+@router.post("/transactions/{tx_id}/attachments")
+async def add_attachment(tx_id: int, file: UploadFile = File(...)):
+    return await take_file("transaction", tx_id, file)
+
+
+@router.get("/transactions/{tx_id}/attachments/{attachment_id}")
+def open_attachment(tx_id: int, attachment_id: int):
+    return send_file("transaction", tx_id, attachment_id)
+
+
+@router.delete("/transactions/{tx_id}/attachments/{attachment_id}")
+def delete_attachment(tx_id: int, attachment_id: int):
+    return delete_file("transaction", tx_id, attachment_id)
 
 
 @router.post("/transactions/batch-move")
@@ -720,10 +770,10 @@ def create_transfer(data: dict):
         # Outflow from source account (negative)
         cur.execute("""
             INSERT INTO Transactions
-                (Accounts_Id, Date, Description, Total_Amount, Payees_Id, Cleared, Reconciled, Is_Draft, Accounts_Id_Target, Transfers_Id)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                (Accounts_Id, Date, Description, Total_Amount, Payees_Id, Cleared, Reconciled, Is_Draft, Accounts_Id_Target, Transfers_Id, Labels_Ids)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING Transactions_Id
-        """, (from_account, date, description, -abs(amount), payees_id, cleared, reconciled, is_draft, to_account, shared_tid))
+        """, (from_account, date, description, -abs(amount), payees_id, cleared, reconciled, is_draft, to_account, shared_tid, labels.clean(cur, data.get("labels_ids"))))
         from_id = cur.fetchone()[0]
 
         # Inflow to target account (positive)

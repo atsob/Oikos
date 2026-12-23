@@ -1233,27 +1233,27 @@ def create_template_from_transaction(transaction_id: int, periodicity: str = "Mo
     cur = conn.cursor()
     try:
         cur.execute("""
-            SELECT Accounts_Id, Payees_Id, Description, Total_Amount, Accounts_Id_Target
+            SELECT Accounts_Id, Payees_Id, Description, Total_Amount, Accounts_Id_Target, Labels_Ids
             FROM Transactions WHERE Transactions_Id = %s
         """, (transaction_id,))
         tx = cur.fetchone()
         if not tx:
             raise ValueError(f"Transaction {transaction_id} not found")
-        acc_id, payee_id, desc, amount, target_acc = tx
+        acc_id, payee_id, desc, amount, target_acc, labels_ids = tx
 
         cur.execute("""
             INSERT INTO Recurring_Templates
                 (Name, Accounts_Id, Payees_Id, Description, Total_Amount,
-                 Periodicity, Next_Due_Date, Accounts_Id_Target)
-            VALUES (%s,%s,%s,%s,%s,%s, COALESCE(%s::date, CURRENT_DATE + INTERVAL '1 month'), %s)
+                 Periodicity, Next_Due_Date, Accounts_Id_Target, Labels_Ids)
+            VALUES (%s,%s,%s,%s,%s,%s, COALESCE(%s::date, CURRENT_DATE + INTERVAL '1 month'), %s, %s)
             RETURNING Templates_Id
         """, ((name or desc or f"Template #{transaction_id}")[:100], acc_id, payee_id, desc, amount,
-              periodicity, next_due_date, target_acc))
+              periodicity, next_due_date, target_acc, labels_ids))
         tid = cur.fetchone()[0]
 
         cur.execute("""
-            INSERT INTO Recurring_Template_Splits (Templates_Id, Categories_Id, Amount, Memo)
-            SELECT %s, Categories_Id, Amount, Memo FROM Splits WHERE Transactions_Id = %s
+            INSERT INTO Recurring_Template_Splits (Templates_Id, Categories_Id, Amount, Memo, Labels_Ids)
+            SELECT %s, Categories_Id, Amount, Memo, Labels_Ids FROM Splits WHERE Transactions_Id = %s
         """, (tid, transaction_id))
 
         conn.commit()
@@ -1373,15 +1373,15 @@ def generate_draft_transactions() -> int:
             cur.execute("""
                 INSERT INTO Transactions
                     (Accounts_Id, Date, Payees_Id, Description, Total_Amount,
-                     Is_Draft, Templates_Id, Cleared, Accounts_Id_Target)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,FALSE,%s)
+                     Is_Draft, Templates_Id, Cleared, Accounts_Id_Target, Labels_Ids)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,FALSE,%s,(SELECT Labels_Ids FROM Recurring_Templates WHERE Templates_Id = %s))
                 RETURNING Transactions_Id
-            """, (acc_id, next_due, payee_id, desc, amount, is_draft, tid, target_acc))
+            """, (acc_id, next_due, payee_id, desc, amount, is_draft, tid, target_acc, tid))
             tx_id = cur.fetchone()[0]
 
             cur.execute("""
-                INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo)
-                SELECT %s, Categories_Id, Amount, Memo
+                INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo, Labels_Ids)
+                SELECT %s, Categories_Id, Amount, Memo, Labels_Ids
                 FROM Recurring_Template_Splits WHERE Templates_Id = %s
             """, (tx_id, tid))
 

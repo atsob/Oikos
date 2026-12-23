@@ -8,7 +8,7 @@ import re
 import pandas as pd
 from database.connection import get_db, get_connection
 from api.routers.register import _refresh_balance
-from database import card_statements
+from database import card_statements, labels
 
 router = APIRouter()
 
@@ -41,6 +41,7 @@ def get_templates():
                 rt.payees_id AS payee_id,
                 rt.accounts_id_target AS accounts_id_target,
                 rt.is_card_payment AS is_card_payment,
+                rt.labels_ids AS labels_ids,
                 a.accounts_name AS account_name,
                 p.payees_name AS payee_name
             FROM Recurring_Templates rt
@@ -56,7 +57,7 @@ def get_template_splits(template_id: int):
     with get_db() as conn:
         df = pd.read_sql("""
             SELECT rts.splits_id AS id, rts.categories_id,
-                   c.categories_name AS category_name, rts.amount, rts.memo
+                   c.categories_name AS category_name, rts.amount, rts.memo, rts.labels_ids
             FROM Recurring_Template_Splits rts
             LEFT JOIN Categories c ON c.categories_id = rts.categories_id
             WHERE rts.templates_id = %(tid)s
@@ -92,8 +93,8 @@ def create_template(data: dict):
             INSERT INTO Recurring_Templates
                 (name, accounts_id, payees_id, description, total_amount, periodicity,
                  next_due_date, end_date, auto_confirm, active, accounts_id_target,
-                 total_occurrences, installment_frequency, is_card_payment)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 total_occurrences, installment_frequency, is_card_payment, labels_ids)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING templates_id
         """, (
             data.get("name"), data.get("accounts_id"), data.get("payees_id"),
@@ -101,6 +102,7 @@ def create_template(data: dict):
             data.get("next_due_date") or None, data.get("end_date") or None,
             data.get("auto_confirm", False), data.get("active", True),
             data.get("accounts_id_target"), total_occurrences, installment_frequency, is_card_payment,
+            labels.clean(cur, data.get("labels_ids")),
         ))
         tid = cur.fetchone()[0]
         if is_card_payment:
@@ -108,8 +110,8 @@ def create_template(data: dict):
         splits = data.get("splits", [])
         for sp in splits:
             cur.execute(
-                "INSERT INTO Recurring_Template_Splits (templates_id, categories_id, amount, memo) VALUES (%s, %s, %s, %s)",
-                (tid, sp.get("categories_id"), sp.get("amount"), sp.get("memo"))
+                "INSERT INTO Recurring_Template_Splits (templates_id, categories_id, amount, memo, labels_ids) VALUES (%s, %s, %s, %s, %s)",
+                (tid, sp.get("categories_id"), sp.get("amount"), sp.get("memo"), labels.clean(cur, sp.get("labels_ids")))
             )
         conn.commit()
         return {"id": tid}
@@ -233,6 +235,8 @@ def update_template(template_id: int, data: dict):
             data.get("auto_confirm", False), data.get("active", True),
             data.get("accounts_id_target"), total_occurrences, installment_frequency, is_card_payment, template_id,
         ))
+        if "labels_ids" in data:
+            cur.execute("UPDATE Recurring_Templates SET labels_ids = %s WHERE templates_id = %s", (labels.clean(cur, data["labels_ids"]), template_id))
         if is_card_payment:
             _set_calculated_amount(cur, template_id)
         splits = data.get("splits")
@@ -240,8 +244,8 @@ def update_template(template_id: int, data: dict):
             cur.execute("DELETE FROM Recurring_Template_Splits WHERE templates_id = %s", (template_id,))
             for sp in splits:
                 cur.execute(
-                    "INSERT INTO Recurring_Template_Splits (templates_id, categories_id, amount, memo) VALUES (%s, %s, %s, %s)",
-                    (template_id, sp.get("categories_id"), sp.get("amount"), sp.get("memo"))
+                    "INSERT INTO Recurring_Template_Splits (templates_id, categories_id, amount, memo, labels_ids) VALUES (%s, %s, %s, %s, %s)",
+                    (template_id, sp.get("categories_id"), sp.get("amount"), sp.get("memo"), labels.clean(cur, sp.get("labels_ids")))
                 )
         conn.commit()
         return {"updated": template_id}
@@ -308,8 +312,8 @@ def run_template(template_id: int):
         target_account = tmpl.get("accounts_id_target")
         cur.execute("""
             INSERT INTO Transactions
-                (accounts_id, date, description, total_amount, payees_id, templates_id, is_draft, cleared, accounts_id_target)
-            VALUES (%s, CURRENT_DATE, %s, %s, %s, %s, TRUE, FALSE, %s)
+                (accounts_id, date, description, total_amount, payees_id, templates_id, is_draft, cleared, accounts_id_target, labels_ids)
+            VALUES (%s, CURRENT_DATE, %s, %s, %s, %s, TRUE, FALSE, %s, %s)
             RETURNING transactions_id
         """, (
             tmpl["accounts_id"],
@@ -318,14 +322,15 @@ def run_template(template_id: int):
             tmpl.get("payees_id"),
             template_id,
             target_account,
+            tmpl.get("labels_ids"),
         ))
         tx_id = cur.fetchone()[0]
         # Transfers aren't categorised, so skip copying splits for them (matches
         # generate_drafts and create_transfer's convention).
         if not target_account:
             cur.execute("""
-                INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo)
-                SELECT %s, rts.Categories_Id, rts.Amount, rts.Memo
+                INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo, Labels_Ids)
+                SELECT %s, rts.Categories_Id, rts.Amount, rts.Memo, rts.Labels_Ids
                 FROM Recurring_Template_Splits rts WHERE rts.templates_id = %s
             """, (tx_id, template_id))
         # Advance next_due_date to the next occurrence
@@ -370,6 +375,7 @@ def get_drafts():
                    rt.periodicity AS template_periodicity,
                    t.templates_id AS template_id,
                    t.Accounts_Id_Target AS accounts_id_target,
+                   t.Labels_Ids AS labels_ids,
                    rt.total_occurrences AS template_total_occurrences,
                    rt.installment_frequency AS template_installment_frequency,
                    -- What confirming this draft makes: the draft's own choice, else the template's; NULL = one transaction
@@ -464,7 +470,7 @@ def generate_drafts():
         from api.access import scope_sql, in_scope_sql      # a restricted user generates the drafts of their own templates only
         cur.execute(f"""
             SELECT templates_id, accounts_id, payees_id, description, name,
-                   total_amount, periodicity, next_due_date, auto_confirm, accounts_id_target, is_card_payment
+                   total_amount, periodicity, next_due_date, auto_confirm, accounts_id_target, is_card_payment, labels_ids
             FROM Recurring_Templates
             WHERE active = TRUE
               AND (next_due_date IS NULL OR next_due_date <= CURRENT_DATE)
@@ -520,6 +526,8 @@ def generate_drafts():
                     not is_auto, tid, target_account, shared_tid,
                 ))
                 tx_id = cur.fetchone()[0]
+                if tmpl.get("labels_ids"):          # on the sending side only, as for a transfer typed in the Cash Register
+                    cur.execute("UPDATE Transactions SET Labels_Ids = %s WHERE Transactions_Id = %s", (tmpl["labels_ids"], tx_id))
 
                 cur.execute("""
                     INSERT INTO Transactions
@@ -546,8 +554,8 @@ def generate_drafts():
                 cur.execute("""
                     INSERT INTO Transactions
                         (Accounts_Id, Date, Payees_Id, Description, Total_Amount,
-                         Cleared, Is_Draft, templates_id, Accounts_Id_Target)
-                    VALUES (%s, CURRENT_DATE, %s, %s, %s, FALSE, %s, %s, %s)
+                         Cleared, Is_Draft, templates_id, Accounts_Id_Target, Labels_Ids)
+                    VALUES (%s, CURRENT_DATE, %s, %s, %s, FALSE, %s, %s, %s, %s)
                     RETURNING Transactions_Id
                 """, (
                     tmpl["accounts_id"],
@@ -557,12 +565,13 @@ def generate_drafts():
                     not is_auto,
                     tid,
                     None,
+                    tmpl.get("labels_ids"),
                 ))
                 tx_id = cur.fetchone()[0]
                 # Copy splits from template
                 cur.execute("""
-                    INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo)
-                    SELECT %s, rts.Categories_Id, rts.Amount, rts.Memo
+                    INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo, Labels_Ids)
+                    SELECT %s, rts.Categories_Id, rts.Amount, rts.Memo, rts.Labels_Ids
                     FROM Recurring_Template_Splits rts WHERE rts.templates_id = %s
                 """, (tx_id, tid))
             # Advance next_due_date
@@ -623,17 +632,20 @@ def update_draft(tx_id: int, data: dict):
         ))
         if cur.rowcount == 0:
             raise HTTPException(404, "Draft not found")
+        if "labels_ids" in data:
+            cur.execute("UPDATE Transactions SET Labels_Ids = %s WHERE Transactions_Id = %s", (labels.clean(cur, data["labels_ids"]), tx_id))
         if "installments" in data:
             cur.execute("""UPDATE Transactions SET Draft_Installments = %s, Draft_Installment_Frequency = %s
                            WHERE Transactions_Id = %s AND Installment_Group_Id IS NULL""",
                         (installments, data.get("installment_frequency") if installments and installments >= 2 else None, tx_id))
         splits = data.get("splits")
         if splits is not None:
+            tags = labels.for_new_splits(cur, tx_id, splits)
             cur.execute("DELETE FROM Splits WHERE Transactions_Id = %s", (tx_id,))
-            for sp in splits:
+            for sp, tag in zip(splits, tags):
                 cur.execute(
-                    "INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo) VALUES (%s, %s, %s, %s)",
-                    (tx_id, sp.get("categories_id") or None, sp.get("amount"), sp.get("memo") or None),
+                    "INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo, Labels_Ids) VALUES (%s, %s, %s, %s, %s)",
+                    (tx_id, sp.get("categories_id") or None, sp.get("amount"), sp.get("memo") or None, tag),
                 )
         conn.commit()
         return {"updated": tx_id}

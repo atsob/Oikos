@@ -51,7 +51,7 @@ TYPE_GROUP = {
     "price_alert": "price", "fx_alert": "price",
     "allocation_drift": "portfolio",
     "signal_change": "signals", "action_change": "action", "ma_cross": "signals", "trailing_stop": "signals", "zone_change": "signals",
-    "bond_maturity": "events", "bond_coupon": "events", "dividend_payment": "events", "loan_payment": "events", "fund_call": "events", "card_due": "events",
+    "bond_maturity": "events", "bond_coupon": "events", "dividend_payment": "events", "loan_payment": "events", "fund_call": "events", "warranty": "events", "card_due": "events",
     "stock_split": "corporate", "split_mismatch": "corporate",
     "db_replication": "system", "year_review": "system",
 }
@@ -62,7 +62,7 @@ TYPE_GROUP = {
 KEYED_SOURCE = {
     "price_alert": "main", "fx_alert": "main", "allocation_drift": "main",
     "bond_maturity": "bond", "bond_coupon": "bond", "dividend_payment": "dividend",
-    "loan_payment": "loan", "split_mismatch": "split_mismatch", "fund_call": "fund", "card_due": "card",
+    "loan_payment": "loan", "split_mismatch": "split_mismatch", "fund_call": "fund", "warranty": "warranty", "card_due": "card",
     "db_replication": "replication", "year_review": "year_review",
 }
 

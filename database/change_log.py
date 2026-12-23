@@ -107,11 +107,11 @@ def identify(cur) -> None:
 
 def ensure() -> None:
     """Make the tables and triggers again: after a restore of a backup from before they existed (at startup the migrations do it)."""
-    from database.connection import get_connection
+    from database.connection import extra_schema, get_connection
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            for stmt in SCHEMA:
+            for stmt in SCHEMA + extra_schema():
                 cur.execute(stmt)
         conn.commit()
     finally:
@@ -132,6 +132,8 @@ def purge() -> int:
             cur.execute("DELETE FROM Change_Log WHERE Changed_At < now() - make_interval(days => %s)", (days,))
             n = cur.rowcount
             cur.execute("DELETE FROM Change_Undos u WHERE NOT EXISTS (SELECT 1 FROM Change_Log c WHERE c.Action_Id = u.Action_Id)")
+            from database.attachments import purge as purge_files
+            purge_files(cur)                                # the receipts of deleted transactions that can no longer be brought back
         conn.commit()
         return n
     finally:
@@ -179,10 +181,14 @@ class Names:
         self.categories = dict(cur.fetchall())
         cur.execute("SELECT Securities_Id, Securities_Name FROM Securities WHERE Securities_Id = ANY(%s)", (ids("securities_id"),))
         self.securities = dict(cur.fetchall())
+        cur.execute("SELECT Labels_Id, Labels_Name FROM Labels WHERE Labels_Id = ANY(%s)", (list({int(i) for r in rows for i in (r.get("labels_ids") or [])}),))
+        self.labels = dict(cur.fetchall())
 
     def value(self, col: str, v):
         if v is None:
             return None
+        if col == "labels_ids":
+            return ", ".join(self.labels.get(int(i), "a deleted label") for i in v)
         table = {"accounts_id": self.accounts, "accounts_id_target": self.accounts, "payees_id": self.payees, "categories_id": self.categories,
                  "securities_id": self.securities}.get(col)
         if table is not None:
@@ -208,7 +214,7 @@ FIELD_LABELS = {
     "reconciliation_session_id": "Reconciliation", "is_draft": "Draft", "templates_id": "Recurring template", "installment_group_id": "Instalments",
     "installment_seq": "Instalment", "securities_id": "Security", "action": "Action", "quantity": "Quantity", "price_per_share": "Price", "commission": "Commission",
     "total_amount_acccur": "Total (account)", "total_amount_seccur": "Total (security)", "fx_rate": "FX rate", "tax_amount": "Tax", "instrument_type": "Instrument",
-    "transactions_id": "Cash transaction", "corporate_actions_id": "Corporate action", "booked_cash_acccur": "Booked cash",
+    "transactions_id": "Cash transaction", "corporate_actions_id": "Corporate action", "booked_cash_acccur": "Booked cash", "labels_ids": "Labels",
 }
 HIDDEN_FIELDS = {"transfers_id", "transactions_id", "reconciliation_session_id", "installment_group_id", "installment_seq", "corporate_actions_id", "templates_id"}
 
@@ -220,11 +226,12 @@ def field_changes(names: Names, old: dict, new: dict) -> list[dict]:
 
 def split_text(names: Names, splits: list[dict]) -> str:
     return "; ".join(" ".join(str(x) for x in (names.value("categories_id", s.get("categories_id")) or "No category", f"{float(s.get('amount') or 0):.2f}",
-                                              f"“{s['memo']}”" if s.get("memo") else None) if x is not None) for s in splits) or "—"
+                                              f"“{s['memo']}”" if s.get("memo") else None,
+                                              f"[{names.value('labels_ids', s['labels_ids'])}]" if s.get("labels_ids") else None) if x is not None) for s in splits) or "—"
 
 
 def _split_key(s: dict):
-    return tuple(str(s.get(k)) for k in ("categories_id", "amount", "memo"))
+    return tuple(str(s.get(k)) for k in ("categories_id", "amount", "memo", "labels_ids"))
 
 
 # ── writing rows back ────────────────────────────────────────────────────────────────────────────
@@ -552,7 +559,7 @@ def _plan_undo(cur, net: dict) -> Ops:
         if old is None:                                              # it was added: take it away
             if cur_row is None:
                 continue                                             # already gone
-            if cur_row != new:
+            if any(v != new.get(k) for k, v in cur_row.items()):     # a column added to the table since is not a change while it is empty
                 conflicts.append(f"{label(table, new)} was changed again after it was added")
             else:
                 ops.delete[table].add(rid)

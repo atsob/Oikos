@@ -5,6 +5,12 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-23
 
 ### Added
+- **Labels on transactions.** A second way to group spending, next to the category: a trip, a renovation, a family member. Put one or more on a transaction or on a single line of a split, or on many at once from the Cash Register, where you can also filter by label. A recurring template can carry labels too: every transaction made from it, or linked to it, gets them. The new report **Labels** shows what each one adds up to by category, account and year. Balances and categories do not change.
+- **Receipts on transactions.** Attach PDFs and photos in a transaction's window; a 📎 marks the ones that have any. Large photos are made smaller first. The files are part of your backups, which grow with them.
+- **Home Inventory.** A new report for your belongings, for insurance and repairs: room, price, cost to replace, serial number, warranty and receipts. An item can be linked to the transaction that paid for it, which fills in the date and price. The Dashboard says when a warranty ends within 30 days. Not counted in Net Worth.
+- **Budget vs. Actual: carry-over.** Tick **Carry over** on a category to start its year with what the year before left, or overspent. Off by default.
+- **Cash Flow Forecast: What if…** Try a possible purchase or income, once or repeated, and see how low your balances would go and when. Nothing is saved as a transaction.
+- **Financial Planning: Debt Plan.** See when several debts would be paid off, and the interest, when you pay the highest rate first, the smallest balance first, or only your own payments.
 - **Recurring drafts: switch between a single transaction and installments.** While editing a pending draft, **Pay in installments** turns it into a series, or a series into a single transaction, for this time only; the template stays as it is. Set how many and how often, and whether the amount is each installment or the total to split. A line shows what confirming will add.
 
 ### Improved
@@ -12,6 +18,8 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Reports: Export to Excel no longer needs anything expanded.** Collapsed sections, closed rows and lists cut to their first rows are now exported in full, in every report. Transactions that open under a row go on their own sheet, whose name ends in "detail", each line with the security and account it belongs to. Tables with groups inside groups, such as Country Exposure and Costs by Broker, get a **Level** column, so you can filter to one level before adding up.
 
 ### Fixed
+- **New installations: the schema file and the starter data are up to date.** `database/Oikos.sql` again creates every table and column by itself, several of which only the app's first start added. The starter data has current ratings for its institutions and three more currencies (CNY, CZK, MXN). Existing installations do not change.
+- **Inv. Portfolio: the As of date is kept.** After you opened another report and came back, the date had gone back to 01/01/2020. It now stays as you set it, also after closing Oikos.
 - **Investment Tax: Export to Excel.** The table of the open tab was exported twice, rows that open came out jumbled, and long lists were cut. The file now holds all five tabs, each table once and clearly named, with every transaction on its own line.
 - **Savings and Dividend Tracker: averages over All Time.** On Inv. Performance, the Monthly Average divided by every month since 1900, so it was far too low. It now counts from the first interest or dividend. For Savings, each account's average balance, yearly interest, APY and days had the same fault and now start at its first transaction.
 - **Dividend Tracker: Yield on Cost.** Over All Time, a dividend paid soon after buying was scaled up to a full year, which could give yields of hundreds of percent. It now uses the time you held the security, and at least one year. The average at the top, in every period, now counts each security by its cost, as the Forecast view does, so a tiny position no longer distorts it.

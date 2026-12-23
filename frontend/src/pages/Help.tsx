@@ -392,6 +392,18 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
             category and amount.
           </li>
         </Ul>
+        <Note>
+          <b>Labels</b> group transactions in a second way, next to their category: a trip, a renovation, a family member. A transaction can have several.
+          Set them in its window, where an admin can also create one by typing its name. In a split transaction, the tag button next to a line labels that part only.
+          For many at once, tick them and choose <b>Labels…</b>, then <b>Add</b> or <b>Remove</b>. The <b>Labels</b> column shows them (hide it under Columns), and <b>All labels</b> above
+          the list keeps only the transactions with one label. A recurring template has labels too, for the whole or per split line: they go on every draft and transaction made from it, and on an
+          imported entry that is linked to it. Labels change no balance and no category. Reports → <b>Labels</b> shows what each adds up to.
+        </Note>
+        <Note>
+          <b>Receipts.</b> <b>Attach a file</b> in a transaction's window keeps a PDF or a picture (JPEG, PNG, WebP or HEIC, up to 10 MB, 20 per transaction) with it; a 📎 in the list marks
+          the ones that have any. On a phone you can take the photo there and then. Large photos are made smaller before they are sent. The files are kept in the database, so every backup has them and grows with them.
+          Deleting a transaction and undoing it brings its files back; deleting a file by itself cannot be undone.
+        </Note>
         <P>
           <b>Recalculate Balances</b> (top-right) works Bank &amp; Cash balances out again from their transactions —
           the account types this page manages. It does not contact the bank; <b>Bank Sync</b> does that.
@@ -908,6 +920,12 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Templates + statistically-detected patterns) — the two views always agree on what's coming up.
         </Note>
 
+        <Note>
+          <b>What if…</b>, under the alerts, tries a possible purchase or income on the forecast: an amount, a date, once or every month or year, and the account if you know it.
+          It shows how low the balance would go and when, with and without it, for that account and for all checking and savings accounts together, and warns when one would fall below the <b>Alert below</b> line.
+          Untick an entry to leave it out, or remove it with ×. Entries are kept for your next visit and added to the chart and to Total Net, but they are never saved as transactions and raise no alerts.
+        </Note>
+
         <H3>🎯 Budget &amp; Spending</H3>
         <P>Three tabs: Budget vs. Actual, Spending Trends, and Savings Rate.</P>
         <Note>
@@ -927,6 +945,22 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>Show</b> narrows the table. <b>Over by &gt; 10%</b> keeps the categories whose % Used is above 110% (and those with spending but no budget).
           <b>Used &lt; 80%</b> keeps the budgeted ones below 80%, where the budget may be too generous. Both thresholds can be changed, and
           they follow the Compare with choice. The heading says how many categories match. The choice, the mode and the thresholds are remembered.
+        </Note>
+
+        <Note>
+          <b>Carry over</b> is off for every category until you tick it. The category then starts the year with what its budget of the year before left over, or less when it was overspent, and so on from year to year.
+          Budgets are yearly, so within a year nothing needs carrying from month to month. Variance and % Used are measured against the budget plus the amount carried over, and in the prorated view that amount counts in full from January.
+          Turning it on while looking at a year starts with what the year before it left; a year without a budget starts again from zero.
+        </Note>
+
+        <H3>🏷️ Labels</H3>
+        <P>
+          What each label adds up to: spent, received and net, what is scheduled after today, and the first and last date, for all dates or a period. Click a label for its totals by category, account and year,
+          and its transactions; a date opens the transaction in the Cash Register. A split label counts its own part only.
+        </P>
+        <Note>
+          Transfers are listed but not counted, since they move money rather than spend it. A transaction with two labels counts in both, so the labels do not add up to a total. Amounts are in EUR at the latest rate.
+          An admin creates, renames and deletes labels here. Untick <b>In use</b> to archive one: it keeps its transactions but is no longer offered. Other users can put the existing labels on their own transactions, and their totals cover their own accounts.
         </Note>
 
         <H3>💳 Credit Cards</H3>
@@ -1546,6 +1580,16 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           distributed to date. A fund's commitment counts from its first entry. Amounts in EUR at the latest rate.
         </Note>
 
+        <H3>🏠 Home Inventory</H3>
+        <P>
+          Your belongings, for an insurance claim or a repair: what they are, the room, price, cost to replace, serial number and the end of the warranty, with receipts and photos. For admins only, and not part of Net Worth.
+        </P>
+        <Note>
+          An item can be linked to the <b>transaction that paid for it</b>: find the purchase in the item's window, and its date and price are filled in and its receipts shown. The link is optional, for gifts and older things,
+          and one purchase can have several items. An <b>alert</b> on the Dashboard (Events group) says when a warranty ends within 30 days. When you no longer have an item, change its <b>status</b> (sold, given away, lost, discarded)
+          instead of deleting it: it leaves the totals, and <b>Show items no longer owned</b> still lists it.
+        </Note>
+
         <H3>🏖️ Financial Planning</H3>
         <P>A Retirement Planner, goals tracking, a FIRE (Financial Independence) calculator, and loan amortization schedules.</P>
         <Note>
@@ -1616,6 +1660,12 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>expense</b> transaction for the Interest amount — two transactions, not one, since a single
           transaction here can't be part-transfer and part-category at once. The Interest Category defaults to
           one literally named "Loan Interest" if you have one, otherwise your first Interest-type category.
+        </Note>
+
+        <Note>
+          <b>Debt Plan</b> compares ways to pay off several debts. It lists what your active loans and credit cards owe, with the rate and the monthly payment where Oikos knows them (the loan's terms, the card's rates and minimum payment);
+          change any figure, untick a debt or add one by hand. With an <b>extra</b> amount every month, it shows when you would be debt-free and the interest paid with the <b>highest rate first</b> (the cheapest),
+          the <b>smallest balance first</b> (the first debts go sooner), and with <b>your own payments only</b>. Once a debt is cleared, its payment goes to the next one. Rates and payments are assumed to stay the same. Nothing here changes your accounts.
         </Note>
 
         <H3>📋 Custom Reports</H3>
@@ -2542,7 +2592,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           A Limited or Read-only user uses the whole app <i>over their own accounts</i>: the <b>Dashboard</b> (net worth, accounts, bills, insights, alerts), the <b>Cash Register</b>, <b>Investments</b>,
           <b>Recurring</b>, <b>Reports</b>, <b>Alerts</b>, <b>News</b>, <b>Market Data</b> and <b>Static Data</b>, with <b>Help</b> and the <b>Release Notes</b>. Everything they see is narrowed to the
           accounts mapped to them — balances, net worth, holdings, transactions, reports, forecasts, alerts and the counts in Static Data — and what is not theirs does not show at all. The AI Assistant, Importers and
-          Tools are admin-only, and so are the household's AI summaries on the Dashboard, the private funds, the watchlist and dismissing an alert. <b>Static Data</b> and <b>Market Data</b> are read-only for them:
+          Tools are admin-only, and so are the household's AI summaries on the Dashboard, the private funds, the home inventory, the watchlist and dismissing an alert. <b>Static Data</b> and <b>Market Data</b> are read-only for them:
           the buttons that add, edit, delete, merge, save or download are hidden. For a Read-only user the New / Transfer / Clear / Reconcile / Move / Delete controls and the editing of transactions and holdings are
           hidden too. A transfer to or from an account that is not theirs shows as <b>External account</b> (🔒) and cannot be edited or deleted from their side, since the other half of it is somebody else's.
           The limits are enforced by the server, not just hidden — a request for another account, or a change by a Read-only user, is refused with a short notice.

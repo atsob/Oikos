@@ -8,11 +8,16 @@ import RetirementPlanner from '@/components/RetirementPlanner'
 import PrivateFunds from '@/components/PrivateFunds'
 import YearInReview from '@/components/YearInReview'
 import CreditCards from '@/components/CreditCards'
+import LabelsReport from '@/components/LabelsReport'
+import HomeInventory from '@/components/HomeInventory'
+import DebtPlan from '@/components/DebtPlan'
+import { CashWhatIf } from '@/components/CashWhatIf'
+import { whatIfFlows, type WhatIfItem } from '@/lib/whatIf'
 import {
   getPortfolioSummary,
   getHoldingsSnapshot,
   getCapitalGains,
-  getBudgetVsActual, getAnnualIncome, getYtdExpenseTransactions, saveBudget,
+  getBudgetVsActual, setBudgetCarryOver, getAnnualIncome, getYtdExpenseTransactions, saveBudget,
   getCashFlowForecastFull, getPnl, getPnlPeriod,
   getNetWorthByAccount, getInvestmentPositionsHistory,
   getXraySectorWeighting, getXrayAssetAllocation, getXrayAssetAllocationTargets, saveXrayAssetAllocationTargets, getXrayStyleBox, getXrayBondQuality, getXrayStockOverlap, getXrayExpenseRatio, getCountryExposure, getCurrencyExposure,
@@ -54,6 +59,7 @@ import type { ColDef } from 'ag-grid-community'
 import { CurrencyLink, CurrencyCell } from '@/components/CurrencyLink'
 import { useRole } from '@/lib/auth'
 import { useOnChange } from '@/lib/useOnChange'
+import { joinLabels } from '@/lib/labels'
 
 const NO_ROWS: never[] = []   // one empty list for every render: a `= []` default is a new array each time
 
@@ -76,6 +82,7 @@ const REPORT_TABS = [
   { key: 'cashflow',        label: '🔄 Cash Flow Forecast' },
   { key: 'funds-flow',      label: '🔀 Funds Flow' },
   { key: 'budget',          label: '🎯 Budget & Spending' },
+  { key: 'labels',          label: '🏷️ Labels' },
   { key: 'credit-cards',    label: '💳 Credit Cards' },
   { key: 'inv-positions',   label: '📈 Inv. Portfolio' },
   { key: 'inv-performance', label: '💹 Inv. Performance' },
@@ -83,6 +90,7 @@ const REPORT_TABS = [
   { key: 'securities',      label: '🔍 Securities Analysis' },
   { key: 'planning',        label: '🏖️ Financial Planning' },
   { key: 'private-funds',   label: '🏛️ Private Funds' },
+  { key: 'home-inventory',  label: '🏠 Home Inventory' },
   { key: 'custom',          label: '📋 Custom Reports' },
 ]
 
@@ -2547,7 +2555,7 @@ function CostsByBrokerTab() {
   )
 }
 
-function InvPositionsSection({ startDate: initialStartDate }: { startDate: string }) {
+function InvPositionsSection() {
   const [tab, setTab] = usePersist('inv_positions_tab', 'Graph')
   // One-time migration: this sub-tab was labeled 'X-Ray' before the rename to
   // 'Portfolio Analysis' — a user with that value already persisted would
@@ -2562,9 +2570,10 @@ function InvPositionsSection({ startDate: initialStartDate }: { startDate: strin
   const presetRows = savedPresets as { preset_id: number; preset_name: string; account_ids: number[] }[]
   const compareIds: number[] | undefined | null = !comparePreset ? null : comparePreset === FULL_PORTFOLIO ? undefined : (presetRows.find(p => p.preset_name === comparePreset)?.account_ids ?? null)
 
-  // Default to Dec 31 of the previous calendar year
+  // "Reset" goes to Dec 31 of the previous calendar year; the date chosen is kept, like the other reports' dates
   const defaultDate = `${new Date().getFullYear() - 1}-12-31`
-  const [asOf, setAsOf] = useState(initialStartDate || defaultDate)
+  const [savedAsOf, setAsOf] = usePersist<string>('inv_positions_as_of', '2020-01-01')
+  const asOf = savedAsOf || defaultDate
 
   return (
     <div className="space-y-3">
@@ -6974,8 +6983,8 @@ function IncomeExpenseSection() {
   const openEdit = async (r: Row) => {
     if (!r.transaction_id) return
     const txId = Number(r.transaction_id)
-    type ApiTx = { id: number; accounts_id: number; date: string; description: string | null; total_amount: number; payees_id: number | null; is_draft: boolean; cleared: boolean; reconciled: boolean; transfer_account_id: number | null }
-    type ApiSplit = { id: number; categories_id: number | null; category: string; amount: number; memo: string | null }
+    type ApiTx = { id: number; accounts_id: number; date: string; description: string | null; total_amount: number; payees_id: number | null; labels_ids: number[] | null; is_draft: boolean; cleared: boolean; reconciled: boolean; transfer_account_id: number | null }
+    type ApiSplit = { id: number; categories_id: number | null; category: string; amount: number; memo: string | null; labels_ids: number[] | null }
     const [tx, txSplits] = await Promise.all([
       getTransactionById(txId) as Promise<ApiTx>,
       getSplits(txId) as Promise<ApiSplit[]>,
@@ -6985,6 +6994,7 @@ function IncomeExpenseSection() {
           categories_id: s.categories_id != null ? String(s.categories_id) : '',
           amount: String(s.amount),
           memo: s.memo ?? '',
+          labels_ids: txSplits.length > 1 ? s.labels_ids ?? [] : [],
         }))
       : [{ categories_id: '', amount: '0', memo: '' }]
     const splitsTotal = txSplits.reduce((sum, s) => sum + (s.amount || 0), 0)
@@ -7002,6 +7012,7 @@ function IncomeExpenseSection() {
       reconciled: Boolean(tx.reconciled),
       is_transfer: tx.transfer_account_id != null,
       transfer_account_id: tx.transfer_account_id != null ? String(tx.transfer_account_id) : '',
+      labels_ids: joinLabels(tx.labels_ids, txSplits.length === 1 ? txSplits[0].labels_ids : null),
     })
     setModalSplits(loadedSplits)
     setModalUseSplits(loadedSplits.length > 1)
@@ -7027,7 +7038,7 @@ function IncomeExpenseSection() {
 
     setModalSaving(true); setModalError(null)
     try {
-      const statusFields = { is_draft: modalForm.is_draft, cleared: modalForm.cleared, reconciled: modalForm.reconciled }
+      const statusFields = { is_draft: modalForm.is_draft, cleared: modalForm.cleared, reconciled: modalForm.reconciled, labels_ids: modalForm.labels_ids ?? [] }
       await updateTransaction(modalForm.id, {
         date: modalForm.date,
         description: modalForm.description || null,
@@ -7045,12 +7056,14 @@ function IncomeExpenseSection() {
           categories_id: s.categories_id ? Number(s.categories_id) : null,
           amount: parseFloat(s.amount),
           memo: s.memo || null,
+          labels_ids: s.labels_ids ?? [],
         })))
       } else {
         await upsertSplits(modalForm.id, [{
           categories_id: modalForm.categories_id ? Number(modalForm.categories_id) : null,
           amount: parseFloat(modalForm.total_amount),
           memo: modalForm.memo || modalForm.description || null,
+          labels_ids: [],
         }])
       }
       await qc.refetchQueries({ queryKey: ['ie-full'], type: 'active' })
@@ -7821,6 +7834,8 @@ function ytdMonthsBack(): number {
   return Math.max(2, new Date().getMonth())
 }
 const CF_COLOR_MAP: Record<string, string> = {
+  'Income · What-if':             '#A78BFA',
+  'Expense · What-if':            '#7C3AED',
   'Income · Scheduled':           '#2ECC71',
   'Expense · Scheduled':          '#E74C3C',
   'Income · Recurring Template':  '#3498DB',
@@ -7844,13 +7859,13 @@ type CfAlert = {
 }
 type CfAccountRow = {
   account_id: number; name: string; type: string; currency: string; balance_eur: number; floor_eur: number | null
-  min_balance_eur: number; min_date: string; end_balance_eur: number; status: 'ok' | 'warning' | 'critical' | 'excluded'; rate_pct: number
+  min_balance_eur: number; min_date: string; end_balance_eur: number; status: 'ok' | 'warning' | 'critical' | 'excluded'; rate_pct: number; series?: number[]
 }
 type CfCardPayment = {
   date: string; statement_date: string; label: string; from_account_id: number; from_name: string
   card_account_id: number; card_name: string; amount_eur: number
 }
-type CfAlerts = { min_balance: number; accounts: CfAccountRow[]; alerts: CfAlert[]; card_payments: CfCardPayment[]; notes: string[] }
+type CfAlerts = { from: string | null; min_balance: number; accounts: CfAccountRow[]; alerts: CfAlert[]; card_payments: CfCardPayment[]; notes: string[] }
 
 // Account-level cash-flow alerts: which day-to-day accounts are projected to run short within the
 // horizon, why, and which other account could cover it (computed by api/routers/cash_alerts.py).
@@ -8049,6 +8064,7 @@ function CashFlowSection() {
   const [includeBonds, setIncludeBonds] = usePersist<boolean>('cf_include_bonds', false)
   const [seasonal, setSeasonal] = usePersist<boolean>('cf_seasonal', true)
   const [mostMonths, setMostMonths] = usePersist<boolean>('cf_most_months', true)
+  const [whatIf, setWhatIf] = usePersist<WhatIfItem[]>('cf_what_if', [])
   const [highlighted, setHighlighted] = useState<string | null>(null)
   const [presetAccountIds, setPresetAccountIds] = useState<number[] | undefined>(undefined)
   // The query waits for the account preset to report its choice: starting it with "all accounts"
@@ -8087,6 +8103,9 @@ function CashFlowSection() {
     metrics: { sched_in: number; sched_out: number; tmpl_in: number; tmpl_out: number; recur_in: number; recur_out: number; seas_in?: number; seas_out?: number; div_in: number; int_in: number; bond_in: number; net_total: number }
   } | undefined
 
+  const whatIfRows = useMemo(() => whatIfFlows(whatIf, fromDate ?? todayLocal(), effectiveDays), [whatIf, fromDate, effectiveDays])
+  const whatIfTotal = whatIfRows.reduce((t, w) => t + w.amount, 0)
+
   // Build chart data: aggregate scheduled + templates + recurring + dividends by calendar month
   const chartTraces = useMemo(() => {
     if (!result) return []
@@ -8105,6 +8124,7 @@ function CashFlowSection() {
     for (const r of result.dividends ?? []) addRow(String(r.date), Number(r.amount_eur), 'Dividends (est.)')
     for (const r of result.interest ?? []) addRow(String(r.date), Number(r.amount_eur), 'Interest (est.)')
     if (includeBonds) for (const r of result.bonds ?? []) addRow(String(r.date), Number(r.amount_eur), 'Bonds (est.)')
+    for (const w of whatIfRows) addRow(w.date, w.amount, 'What-if')
 
     const allMonths = [...new Set([
       ...Object.values(bySeriesMonth).flatMap(m => Object.keys(m))
@@ -8117,7 +8137,7 @@ function CashFlowSection() {
       type: 'bar' as const,
       marker: { color: CF_COLOR_MAP[series] ?? '#94a3b8' },
     }))
-  }, [result, includeBonds])
+  }, [result, includeBonds, whatIfRows])
 
   const m = result?.metrics
   const scheduled = result?.scheduled ?? []
@@ -8139,7 +8159,7 @@ function CashFlowSection() {
   const interest = result?.interest ?? []
   const bonds = includeBonds ? (result?.bonds ?? []) : []
   const effectiveBondIn = includeBonds ? (m?.bond_in ?? 0) : 0
-  const effectiveNetTotal = m ? (includeBonds ? m.net_total : m.net_total - m.bond_in) : 0
+  const effectiveNetTotal = m ? (includeBonds ? m.net_total : m.net_total - m.bond_in) + whatIfTotal : 0
 
   const KPI_METRICS = m ? [
     { label: 'Scheduled In',  value: fmtEur(m.sched_in),  color: 'text-green-700', tip: 'Total income from explicitly scheduled future transactions within the horizon.', target: 'cf-scheduled' },
@@ -8152,6 +8172,7 @@ function CashFlowSection() {
     { label: 'Dividend Income', value: fmtEur(m.div_in),  color: 'text-purple-700', tip: 'Projected dividend income from currently-held securities within the horizon (Dividend Rate > Fwd Yield > Trailing 12m actual income).', target: 'cf-dividends' },
     { label: 'Interest Income', value: fmtEur(m.int_in),  color: 'text-teal-700', tip: "Projected interest within the horizon. Uses each account's manually-defined rate schedule (Static Data → Accounts → Interest Rates) where one exists, otherwise falls back to compounding the current balance forward at its last real interest period's APY% and payment cadence — same basis as the Savings tab's own Forecast view.", target: 'cf-interest' },
     { label: 'Bond Cash Flow', value: fmtEur(effectiveBondIn), color: 'text-amber-700', tip: includeBonds ? "Coupon payments and face-value maturity redemptions for currently-held bonds falling within the horizon. Zero-coupon instruments (e.g. T-Bills, Coupon Frequency = 'At Maturity') only contribute their face value at maturity — their return is embedded in the discount purchase price, not paid as a separate coupon." : "Excluded — enable 'Include Bonds' above to project bond coupon payments and maturity redemptions within the horizon.", target: 'cf-bonds' },
+    ...(whatIfRows.length ? [{ label: 'What-if', value: fmtEur(whatIfTotal), color: 'text-violet-700', tip: 'The possible purchases and income you are trying in “What if…” within the horizon. Included in Total Net and in the chart while they are ticked.', target: 'cf-whatif' }] : []),
     { label: 'Total Net',     value: fmtEur(effectiveNetTotal), color: effectiveNetTotal >= 0 ? 'text-green-700' : 'text-red-600', tip: `Net cash flow: sum of all scheduled, template, recurring, seasonal, dividend, and interest in/out amounts within the horizon${includeBonds ? ', plus bonds' : ' (bonds excluded — enable \'Include Bonds\' above)'}.`, target: 'cf-chart' },
   ] : []
 
@@ -8248,6 +8269,7 @@ function CashFlowSection() {
       {result && (<>
       {/* Account-level alerts */}
       {result.account_alerts && <CashFlowAlerts data={result.account_alerts} isDark={isDark} />}
+      {result.account_alerts?.from && <div id="cf-whatif"><CashWhatIf from={result.account_alerts.from} accounts={result.account_alerts.accounts} items={whatIf} onItems={setWhatIf} /></div>}
 
       {/* KPI metrics */}
       {KPI_METRICS.length > 0 && (
@@ -8605,6 +8627,7 @@ function CashFlowSection() {
 function BudgetReport() {
   const { isDark } = useTheme()
   const qc = useQueryClient()
+  const { readOnly } = useRole()
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [refYears, setRefYears] = useState(2)
@@ -8646,7 +8669,8 @@ function BudgetReport() {
   const totalPrior  = rows.reduce((s, r) => s + Number(r.prior_year_amount ?? 0), 0)
   const totalBudget = rows.reduce((s, r) => s + Number(r.budget_amount ?? 0), 0)
   const totalActual = rows.reduce((s, r) => s + Number(r.actual_amount ?? 0), 0)
-  const variance    = totalBudget - totalActual
+  const totalCarried = rows.reduce((s, r) => s + Number(r.carried_in ?? 0), 0)
+  const variance    = totalBudget + totalCarried - totalActual
   const totalIncome = Number((incomeData as { total_income_eur?: number } | undefined)?.total_income_eur ?? 0)
 
   // Budget rows with editable amounts
@@ -8660,8 +8684,11 @@ function BudgetReport() {
   // The saved budget: figures, colours and filters change only once an edit is saved, so a row neither
   // recalculates nor drops out of a filter while its new amount is still being typed.
   const budgetOf = (r: Row) => Number(r.budget_amount ?? 0)
+  // Carry-over: what earlier years left (or overspent) comes on top of this year's budget, all of it from January.
+  const carriedOf = (r: Row) => Number(r.carried_in ?? 0)
+  const anyCarry = rows.some(r => r.carry_over)
   // The budget a category is measured against: the annual one, or its prorated share to date.
-  const measureOf = (r: Row) => budgetOf(r) * (prorated ? pctOfYear : 1)
+  const measureOf = (r: Row) => budgetOf(r) * (prorated ? pctOfYear : 1) + carriedOf(r)
   // % used against that budget; an unbudgeted category with spending counts as over by any margin.
   const usedPct = (r: Row) => {
     const m = measureOf(r), act = Number(r.actual_amount ?? 0)
@@ -8690,6 +8717,12 @@ function BudgetReport() {
       setBudgetEdits({})
       setTimeout(() => setSaveMsg(null), 3000)
     },
+    onError: () => setSaveMsg('❌ Save failed'),
+  })
+
+  const carryMut = useMutation({
+    mutationFn: (v: { cat: number; on: boolean }) => setBudgetCarryOver(v.cat, year, v.on),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['budget-vs-actual'] }),
     onError: () => setSaveMsg('❌ Save failed'),
   })
 
@@ -8792,14 +8825,15 @@ function BudgetReport() {
       </div>
 
       {/* Summary KPIs */}
-      <div className={`grid grid-cols-2 sm:grid-cols-3 ${prorated ? 'lg:grid-cols-8' : 'lg:grid-cols-6'} gap-3`}>
+      <div className={`grid grid-cols-2 sm:grid-cols-3 ${prorated ? (anyCarry ? 'lg:grid-cols-9' : 'lg:grid-cols-8') : anyCarry ? 'lg:grid-cols-7' : 'lg:grid-cols-6'} gap-3`}>
         {[
           { label: avgCol,         value: fmtEur(totalAvg),    color: 'text-slate-700' },
           { label: priorLabel,     value: fmtEur(totalPrior),  color: 'text-slate-700' },
           { label: 'Annual Budget',value: fmtEur(totalBudget), color: 'text-blue-700'  },
+          ...(anyCarry ? [{ label: 'Carried Over', value: fmtEur(totalCarried), color: totalCarried < 0 ? 'text-red-600' : 'text-blue-700' }] : []),
           ...(prorated ? [{ label: 'Budget to Date', value: fmtEur(totalMeasure), color: 'text-blue-700' }] : []),
           { label: ytdLabel,       value: fmtEur(totalActual), color: 'text-slate-700' },
-          ...(prorated ? [{ label: 'Est. Annual', value: fmtEur(estAnnual), color: estAnnual > totalBudget ? 'text-red-600' : 'text-slate-700' }] : []),
+          ...(prorated ? [{ label: 'Est. Annual', value: fmtEur(estAnnual), color: estAnnual > totalBudget + totalCarried ? 'text-red-600' : 'text-slate-700' }] : []),
           { label: prorated ? 'Variance to Date' : 'Variance', value: fmtEur(prorated ? totalMeasure - totalActual : variance),
             color: (prorated ? totalMeasure - totalActual : variance) >= 0 ? 'text-green-700' : 'text-red-600' },
           { label: isCurrentYear ? 'YTD Income' : 'Annual Income', value: fmtEur(totalIncome), color: 'text-green-700' },
@@ -8834,7 +8868,8 @@ function BudgetReport() {
               <th className="px-3 py-2 text-right">{avgCol}</th>
               <th className="px-3 py-2 text-right">{priorLabel}</th>
               <th className="px-3 py-2 text-right">Budget (€) ✏️</th>
-              {prorated && <th className="px-3 py-2 text-right" title="The annual budget × the share of the year gone by">Budget to Date</th>}
+              <th className="px-3 py-2 text-right" title={`Tick a category to bring in what its ${year - 1} budget left over, or overspent, and so on for every year after. Off by default.`}>Carry over (€)</th>
+              {prorated && <th className="px-3 py-2 text-right" title="The annual budget × the share of the year gone by, and what was carried over">Budget to Date</th>}
               <th className="px-3 py-2 text-right">{ytdLabel}</th>
               {prorated && <th className="px-3 py-2 text-right" title="The spending so far, carried on at the same pace to the end of the year">Est. Annual</th>}
               <th className="px-3 py-2 text-right">{prorated ? 'Variance to Date' : 'Variance'}</th>
@@ -8842,7 +8877,7 @@ function BudgetReport() {
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {shownRows.length === 0 && (
-                <tr><td colSpan={prorated ? 9 : 7} className="px-3 py-6 text-center text-xs text-slate-400">No category matches this filter.</td></tr>
+                <tr><td colSpan={prorated ? 10 : 8} className="px-3 py-6 text-center text-xs text-slate-400">No category matches this filter.</td></tr>
               )}
               {shownRows.map(r => {
                 const catId = Number(r.categories_id)
@@ -8865,9 +8900,14 @@ function BudgetReport() {
                         className="w-28 text-right text-xs border border-slate-300 rounded px-2 py-1 focus:border-blue-400 focus:outline-none font-medium"
                       />
                     </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-xs whitespace-nowrap">
+                      {Boolean(r.carry_over) && <span className={`mr-1.5 ${carriedOf(r) < 0 ? 'text-red-600' : 'text-blue-700'}`} title={`Available in ${year}: ${fmtEur(budg + carriedOf(r))}`}>{fmtEur(carriedOf(r))}</span>}
+                      <input type="checkbox" checked={Boolean(r.carry_over)} disabled={readOnly || carryMut.isPending} aria-label={`Carry over ${String(r.categories_name)}`}
+                        onChange={e => carryMut.mutate({ cat: catId, on: e.target.checked })} />
+                    </td>
                     {prorated && <td className="px-3 py-1.5 text-right tabular-nums text-xs text-blue-700">{fmtEur(meas)}</td>}
                     <td className="px-3 py-1.5 text-right tabular-nums text-xs">{fmtEur(act)}</td>
-                    {prorated && <td className={`px-3 py-1.5 text-right tabular-nums text-xs ${est > budg ? 'text-red-600' : 'text-slate-500'}`}>{fmtEur(est)}</td>}
+                    {prorated && <td className={`px-3 py-1.5 text-right tabular-nums text-xs ${est > budg + carriedOf(r) ? 'text-red-600' : 'text-slate-500'}`}>{fmtEur(est)}</td>}
                     <td className={`px-3 py-1.5 text-right tabular-nums text-xs font-medium ${varE >= 0 ? 'text-green-600' : 'text-red-600'}`}>{fmtEur(varE)}</td>
                     <td className="px-3 py-1.5 text-right">
                       {pct != null ? (
@@ -8896,7 +8936,7 @@ function BudgetReport() {
             data={[
               { x: catNames, y: chartRows.map(r => Number(r.avg_annual_hist ?? 0)), name: `Avg (${refYears}y)`, type: 'bar', marker: { color: '#94a3b8' } },
               { x: catNames, y: chartRows.map(r => Number(r.prior_year_amount ?? 0)), name: `${year - 1} Actual`, type: 'bar', marker: { color: '#f59e0b' } },
-              { x: catNames, y: chartRows.map(r => Number(r.budget_amount ?? 0)), name: 'Budget', type: 'bar', marker: { color: '#3b82f6' } },
+              { x: catNames, y: chartRows.map(r => budgetOf(r) + carriedOf(r)), name: anyCarry ? 'Budget + carried over' : 'Budget', type: 'bar', marker: { color: '#3b82f6' } },
               { x: catNames, y: chartRows.map(r => Number(r.actual_amount ?? 0)), name: ytdLabel, type: 'bar', marker: { color: '#ef4444' } },
             ]}
             layout={{ barmode: 'group', height: 340, margin: { t: 10, r: 10, b: 100, l: 70 },
@@ -8912,11 +8952,11 @@ function BudgetReport() {
           <h3 className="text-sm font-semibold text-slate-700 mb-3">Progress per Category</h3>
           <div className="space-y-3">
             {budgetedRows.map((r, i) => {
-              const budget = budgetOf(r)
+              const budget = budgetOf(r) + carriedOf(r)
               const actual = Number(r.actual_amount ?? 0)
               const pct    = budget > 0 ? Math.min(actual / budget, 1) : 0
               const over   = Boolean(r.over_budget)
-              const expected = isCurrentYear ? budget * pctOfYear : null
+              const expected = isCurrentYear ? budgetOf(r) * pctOfYear + carriedOf(r) : null
               return (
                 <div key={i}>
                   <div className="flex justify-between text-xs mb-1">
@@ -11120,11 +11160,12 @@ function PlanningSection() {
   const [tab, setTab] = usePersist('planning_tab', 'Retirement Planner')
   return (
     <div>
-      <SubTabs tabs={['Retirement Planner', 'Goals', 'FIRE Calculator', 'Loan Amortization']} active={tab} onChange={setTab} />
+      <SubTabs tabs={['Retirement Planner', 'Goals', 'FIRE Calculator', 'Loan Amortization', 'Debt Plan']} active={tab} onChange={setTab} />
       {tab === 'Retirement Planner' && <RetirementPlanner renderPresetBar={onChange => <PortfolioPresetBar reportScope="net_worth" selectionKey="retirement" eligibleTypes={ALL_ACCOUNT_TYPES} onChange={onChange} />} />}
       {tab === 'Goals' && <GoalsTab />}
       {tab === 'FIRE Calculator' && <FireCalculatorTab />}
       {tab === 'Loan Amortization' && <LoanAmortizationTab />}
+      {tab === 'Debt Plan' && <DebtPlan />}
     </div>
   )
 }
@@ -11905,7 +11946,7 @@ function DividendSourceBadge({ source }: { source: string }) {
 
 export default function Reports() {
   const { isAdmin } = useRole()
-  const tabs = isAdmin ? REPORT_TABS : REPORT_TABS.filter(t => t.key !== 'private-funds' && t.key !== 'year-review' && t.key !== 'credit-cards')       // the household's private funds and its Year in Review stay with the admin
+  const tabs = isAdmin ? REPORT_TABS : REPORT_TABS.filter(t => t.key !== 'private-funds' && t.key !== 'home-inventory' && t.key !== 'year-review' && t.key !== 'credit-cards')       // the household's private funds and its Year in Review stay with the admin
   const [searchParams, setSearchParams] = useSearchParams()
   const [activeTab, setActiveTab] = usePersist('reports_active_tab', searchParams.get('tab') ?? 'net-worth')
   const [startDate, setStartDate] = useState('2020-01-01')
@@ -11958,7 +11999,7 @@ export default function Reports() {
           {['net-worth', 'inv-positions', 'inv-performance', 'securities', 'planning', 'custom'].includes(activeTab) && (
             <PricesUpdatedAuto className="ml-auto mr-4" />
           )}
-          {activeTab !== 'year-review' && activeTab !== 'credit-cards' && activeTab !== 'net-worth' && activeTab !== 'funds-flow' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
+          {activeTab !== 'year-review' && activeTab !== 'labels' && activeTab !== 'home-inventory' && activeTab !== 'credit-cards' && activeTab !== 'net-worth' && activeTab !== 'funds-flow' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
             <div className="flex items-center gap-2">
               <Input type="date" className="w-36 text-sm" value={startDate} onChange={e => setStartDate(e.target.value)} />
               <span className="text-slate-400 text-sm">to</span>
@@ -11981,7 +12022,7 @@ export default function Reports() {
               {activeTab === 'credit-cards' && <CreditCards />}
               {activeTab === 'net-worth' && <NetWorthSection />}
               {activeTab === 'funds-flow' && <FundsFlowSection />}
-              {activeTab === 'inv-positions' && <InvPositionsSection startDate={startDate} />}
+              {activeTab === 'inv-positions' && <InvPositionsSection />}
               {activeTab === 'inv-performance' && <InvPerformanceSection />}
               {activeTab === 'securities' && <SecuritiesSection />}
               {activeTab === 'income-expense' && <IncomeExpenseSection />}
@@ -11990,6 +12031,8 @@ export default function Reports() {
               {activeTab === 'tax' && <TaxSection />}
               {activeTab === 'planning' && <PlanningSection />}
               {activeTab === 'private-funds' && <PrivateFunds />}
+              {activeTab === 'labels' && <LabelsReport />}
+              {activeTab === 'home-inventory' && current?.key === 'home-inventory' && <HomeInventory />}
               {activeTab === 'custom' && <CustomReportsSection />}
             </CardBody>
           </Card>

@@ -179,6 +179,7 @@ CREATE TABLE Categories (
     Categories_Type         Categories_Type NOT NULL,
     embedding               vector(768),
     Exclude_From_Forecast   BOOLEAN DEFAULT FALSE,  -- opt-out: skip in Cash Flow Forecast's projected recurring payments
+    Seasonal                BOOLEAN DEFAULT FALSE,  -- Cash Flow Forecast's Seasonal spending: this category and those below it
     UNIQUE(Categories_Name, Categories_Id_Parent)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_id   ON Categories(Categories_Id);
@@ -414,6 +415,7 @@ CREATE TABLE IF NOT EXISTS Recurring_Templates (
                                                  -- Required (app-level) whenever Total_Occurrences
                                                  -- is set; same vocabulary as Periodicity minus
                                                  -- 'Once'.
+    Labels_Ids          INTEGER[],              -- go on every entry made from the template
     CONSTRAINT recurring_templates_total_occurrences_check
         CHECK (Total_Occurrences IS NULL OR Total_Occurrences >= 2)
 );
@@ -423,7 +425,8 @@ CREATE TABLE IF NOT EXISTS Recurring_Template_Splits (
     Templates_Id    INTEGER NOT NULL REFERENCES Recurring_Templates(Templates_Id) ON DELETE CASCADE,
     Categories_Id   INTEGER REFERENCES Categories(Categories_Id),
     Amount          NUMERIC(28, 18),
-    Memo            TEXT
+    Memo            TEXT,
+    Labels_Ids      INTEGER[]
 );
 
 CREATE INDEX IF NOT EXISTS idx_recurring_templates_due
@@ -456,6 +459,7 @@ CREATE TABLE Transactions (
     Draft_Installments      INTEGER,                  -- a pending draft's own choice: NULL = as its template,
                                                        -- 1 = single, 2+ = that many installments on confirm
     Draft_Installment_Frequency VARCHAR(20),          -- spacing when Draft_Installments is 2 or more
+    Labels_Ids              INTEGER[],                -- labels of the whole transaction (Labels); NULL = none
     embedding               vector(768)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_id       ON Transactions(Transactions_Id);
@@ -474,6 +478,7 @@ CREATE TABLE Splits (
     Categories_Id   INTEGER REFERENCES Categories(Categories_Id),
     Amount          NUMERIC(28, 18),
     Memo            TEXT,
+    Labels_Ids      INTEGER[],                        -- labels of this part only
     embedding       vector(768)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_splits_id       ON Splits(Splits_Id);
@@ -902,7 +907,32 @@ CREATE TABLE IF NOT EXISTS Sessions (
     Token_Hash  TEXT UNIQUE NOT NULL,
     Users_Id    INTEGER NOT NULL REFERENCES Users(Users_Id) ON DELETE CASCADE,
     Created_At  TIMESTAMPTZ DEFAULT now(),
-    Expires_At  TIMESTAMPTZ NOT NULL
+    Expires_At  TIMESTAMPTZ NOT NULL,
+    Mfa         BOOLEAN NOT NULL DEFAULT FALSE       -- opened with the second step done, or by a user without two-factor
+);
+
+-- Two-factor sign-in (api/mfa.py): the authenticator secret (encrypted with a key kept outside the database), when it was turned on,
+-- the recovery codes (hashed) and the last code's time step, since a code works once.
+ALTER TABLE Users ADD COLUMN IF NOT EXISTS Mfa_Secret_Enc TEXT;
+ALTER TABLE Users ADD COLUMN IF NOT EXISTS Mfa_Enabled_At TIMESTAMPTZ;
+ALTER TABLE Users ADD COLUMN IF NOT EXISTS Mfa_Recovery TEXT;
+ALTER TABLE Users ADD COLUMN IF NOT EXISTS Mfa_Last_Step BIGINT;
+-- Between the password and the code: a short-lived token in its own cookie (purpose 'code' or 'setup').
+CREATE TABLE IF NOT EXISTS Mfa_Pending (
+    Token_Hash TEXT PRIMARY KEY,
+    Users_Id   INTEGER NOT NULL REFERENCES Users(Users_Id) ON DELETE CASCADE,
+    Purpose    TEXT NOT NULL,
+    Expires_At TIMESTAMPTZ NOT NULL
+);
+-- Devices that skip the code for 30 days ("Trust this device"); the cookie's token is stored hashed.
+CREATE TABLE IF NOT EXISTS Trusted_Devices (
+    Trusted_Devices_Id SERIAL PRIMARY KEY,
+    Users_Id     INTEGER NOT NULL REFERENCES Users(Users_Id) ON DELETE CASCADE,
+    Token_Hash   TEXT UNIQUE NOT NULL,
+    Label        TEXT,
+    Created_At   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    Last_Used_At TIMESTAMPTZ,
+    Expires_At   TIMESTAMPTZ NOT NULL
 );
 
 -- Failed sign-ins, for the login lockout (api/routers/auth.py): a username or an address with too many
@@ -954,6 +984,15 @@ CREATE TABLE IF NOT EXISTS Annual_Budgets (
     Budget_Amount NUMERIC(15, 2) NOT NULL,
     UNIQUE(Year, Categories_Id)
 );
+
+-- Budget carry-over: a category whose leftover of a year goes into the next one; From_Year is the first year that counts.
+CREATE TABLE IF NOT EXISTS Budget_Carryover (
+    Budget_Carryover_Id SERIAL PRIMARY KEY,
+    Categories_Id  INTEGER NOT NULL REFERENCES Categories(Categories_Id) ON DELETE CASCADE,
+    Owner_Users_Id INTEGER REFERENCES Users(Users_Id) ON DELETE CASCADE,
+    From_Year      INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_budget_carryover ON Budget_Carryover (Categories_Id, (COALESCE(Owner_Users_Id, 0)));
 ALTER TABLE Annual_Budgets ADD COLUMN IF NOT EXISTS Owner_Users_Id INTEGER REFERENCES Users(Users_Id) ON DELETE CASCADE;
 ALTER TABLE Annual_Budgets DROP CONSTRAINT IF EXISTS annual_budgets_year_categories_id_key;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_annual_budgets_owner ON Annual_Budgets (Year, Categories_Id, (COALESCE(Owner_Users_Id, 0)));
@@ -983,6 +1022,7 @@ CREATE TABLE IF NOT EXISTS Import_Profiles (
     Invert_Amounts        BOOLEAN      DEFAULT FALSE,
     Installment_Column    VARCHAR(100) DEFAULT '',
     Secondary_Date_Column VARCHAR(100) DEFAULT '',
+    Fee_Columns           VARCHAR(300) DEFAULT '',
     Created_At            TIMESTAMP    DEFAULT NOW()
 );
 
@@ -1045,6 +1085,7 @@ CREATE TABLE IF NOT EXISTS Recurring_Matches (
     How                   VARCHAR(10) NOT NULL DEFAULT 'auto',
     Status                VARCHAR(10) NOT NULL DEFAULT 'linked',
     Matched_At            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    Labels_Added          INTEGER[],              -- the labels the entry got from the template, taken off again by "Not the same"
     UNIQUE (Templates_Id, Transactions_Id)
 );
 
@@ -1135,7 +1176,7 @@ CREATE TABLE IF NOT EXISTS Portfolio_Presets (
     Account_Ids  INTEGER[] NOT NULL DEFAULT '{}',
     Created_At   TIMESTAMP DEFAULT NOW(),
     Updated_At   TIMESTAMP DEFAULT NOW(),
-    UNIQUE (Report_Scope, Preset_Name)
+    CONSTRAINT portfolio_presets_scope_name_unique UNIQUE (Report_Scope, Preset_Name)
 );
 -- A preset is the household's (an admin's: no owner) or a restricted user's own.
 ALTER TABLE Portfolio_Presets ADD COLUMN IF NOT EXISTS Owner_Users_Id INTEGER REFERENCES Users(Users_Id) ON DELETE CASCADE;
@@ -1400,6 +1441,19 @@ CREATE TABLE IF NOT EXISTS Price_Feed_Status (
     Last_Failed_At   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     Last_Error       TEXT,
     PRIMARY KEY (Securities_Id, Source)
+);
+
+-- The broker's own closing price of each held security (IB Flex mark price), compared with Oikos's in Market Data → Price Feeds.
+CREATE TABLE IF NOT EXISTS Broker_Prices (
+    Securities_Id  INTEGER NOT NULL REFERENCES Securities(Securities_Id) ON DELETE CASCADE,
+    Source         VARCHAR(20) NOT NULL,          -- 'ib'
+    Price_Date     DATE NOT NULL,
+    Price          NUMERIC(20,8) NOT NULL,
+    Currency       VARCHAR(10),
+    Exchange       VARCHAR(30),
+    Symbol         VARCHAR(40),
+    Saved_At       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (Securities_Id, Source, Price_Date)
 );
 
 CREATE TABLE IF NOT EXISTS Securities_Quote (
@@ -1713,6 +1767,112 @@ FROM transactions t
 JOIN accounts a    ON a.accounts_id    = t.accounts_id
 JOIN currencies c  ON c.currencies_id  = a.currencies_id
 LEFT JOIN payees p ON p.payees_id      = t.payees_id;
+
+
+-- =============================================================================
+-- LABELS  (database/labels.py)
+-- =============================================================================
+
+-- A label's id is kept in Labels_Ids on Transactions, Splits, Recurring_Templates and Recurring_Template_Splits (above).
+CREATE TABLE IF NOT EXISTS Labels (
+    Labels_Id   SERIAL PRIMARY KEY,
+    Labels_Name VARCHAR(80) NOT NULL,
+    Notes       TEXT,
+    Is_Active   BOOLEAN NOT NULL DEFAULT TRUE,
+    Created_At  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_labels_name ON Labels (LOWER(Labels_Name));
+CREATE INDEX IF NOT EXISTS idx_transactions_labels ON Transactions (Transactions_Id) WHERE Labels_Ids IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_splits_labels ON Splits (Transactions_Id) WHERE Labels_Ids IS NOT NULL;
+
+-- =============================================================================
+-- HOME INVENTORY AND ATTACHED FILES  (database/inventory.py, database/attachments.py)
+-- =============================================================================
+
+-- Transactions_Id has no foreign key in either table: undoing the delete of a transaction brings its receipts and links back.
+CREATE TABLE IF NOT EXISTS Inventory_Items (
+    Inventory_Items_Id SERIAL PRIMARY KEY,
+    Name              VARCHAR(200) NOT NULL,
+    Item_Type         VARCHAR(80),
+    Location          VARCHAR(80),
+    Purchase_Date     DATE,
+    Price             NUMERIC(14,2),
+    Currency          VARCHAR(3) NOT NULL DEFAULT 'EUR',
+    Replacement_Value NUMERIC(14,2),
+    Warranty_Until    DATE,
+    Serial_Number     VARCHAR(120),
+    Status            VARCHAR(20) NOT NULL DEFAULT 'owned',
+    Notes             TEXT,
+    Transactions_Id   INTEGER,
+    Created_At        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS Attachments (
+    Attachments_Id     SERIAL PRIMARY KEY,
+    Transactions_Id    INTEGER,
+    Inventory_Items_Id INTEGER REFERENCES Inventory_Items(Inventory_Items_Id) ON DELETE CASCADE,
+    File_Name          VARCHAR(200) NOT NULL,
+    Mime               VARCHAR(40) NOT NULL,
+    Size_Bytes         INTEGER NOT NULL,
+    Sha256             CHAR(64) NOT NULL,
+    Data               BYTEA NOT NULL,
+    Created_At         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (num_nonnulls(Transactions_Id, Inventory_Items_Id) = 1)
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_tx ON Attachments (Transactions_Id) WHERE Transactions_Id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_attachments_item ON Attachments (Inventory_Items_Id) WHERE Inventory_Items_Id IS NOT NULL;
+
+-- =============================================================================
+-- CHANGE HISTORY  (database/change_log.py: undo, History, recovery from a backup)
+-- =============================================================================
+
+-- Every change to a transaction, split or investment, with the row before and after it. Kept for the days set in Tools → System → App Settings.
+CREATE TABLE IF NOT EXISTS Change_Log (
+    Change_Id    BIGSERIAL PRIMARY KEY,
+    Changed_At   TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    Action_Id    TEXT NOT NULL,
+    Users_Id     INTEGER,
+    Username     TEXT,
+    Source       TEXT,
+    Table_Name   TEXT NOT NULL,
+    Op           CHAR(1) NOT NULL,
+    Row_Id       INTEGER NOT NULL,
+    Accounts_Id  INTEGER,
+    Derived      BOOLEAN NOT NULL DEFAULT FALSE,
+    Old_Row      JSONB,
+    New_Row      JSONB
+);
+CREATE INDEX IF NOT EXISTS idx_change_log_action ON Change_Log (Action_Id, Change_Id);
+CREATE INDEX IF NOT EXISTS idx_change_log_time ON Change_Log (Changed_At);
+CREATE TABLE IF NOT EXISTS Change_Undos (
+    Action_Id  TEXT PRIMARY KEY,
+    Undone_By  TEXT NOT NULL,
+    Undone_At  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE OR REPLACE FUNCTION record_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+DECLARE
+    o record; n record; oj jsonb; nj jsonb; j jsonb;
+BEGIN
+    IF TG_OP <> 'INSERT' THEN o := OLD; o.embedding := NULL; oj := to_jsonb(o) - 'embedding'; END IF;
+    IF TG_OP <> 'DELETE' THEN n := NEW; n.embedding := NULL; nj := to_jsonb(n) - 'embedding'; END IF;
+    IF oj IS NOT DISTINCT FROM nj THEN RETURN NULL; END IF;
+    j := COALESCE(nj, oj);
+    INSERT INTO public.Change_Log (Action_Id, Users_Id, Username, Source, Table_Name, Op, Row_Id, Accounts_Id, Derived, Old_Row, New_Row)
+    VALUES (COALESCE(NULLIF(current_setting('oikos.action', true), ''), 'tx-' || pg_current_xact_id()::text),
+            NULLIF(current_setting('oikos.user_id', true), '')::int,
+            NULLIF(current_setting('oikos.username', true), ''),
+            COALESCE(NULLIF(current_setting('oikos.source', true), ''), NULLIF(current_setting('application_name', true), ''), 'database'),
+            TG_TABLE_NAME, left(TG_OP, 1), (j ->> TG_ARGV[0])::int, (j ->> 'accounts_id')::int,
+            COALESCE(current_setting('oikos.derived', true), '') = '1', oj, nj);
+    RETURN NULL;
+END $fn$;
+
+CREATE OR REPLACE TRIGGER trg_record_change AFTER INSERT OR UPDATE OR DELETE ON public.transactions
+    FOR EACH ROW EXECUTE FUNCTION record_change('transactions_id');
+CREATE OR REPLACE TRIGGER trg_record_change AFTER INSERT OR UPDATE OR DELETE ON public.splits
+    FOR EACH ROW EXECUTE FUNCTION record_change('splits_id');
+CREATE OR REPLACE TRIGGER trg_record_change AFTER INSERT OR UPDATE OR DELETE ON public.investments
+    FOR EACH ROW EXECUTE FUNCTION record_change('investments_id');
 
 
 -- =============================================================================

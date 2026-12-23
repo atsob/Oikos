@@ -3441,7 +3441,104 @@ def get_budget_vs_actual(year: int = Query(2024), ref_years: int = Query(2)):
     ensure_budgets_table()
     with get_db() as conn:
         df = pd.read_sql(query, conn, params={"year": year, "ref_years": ref_years, "owner": owner_now()})
-    return _df_to_list(df)
+        carried = _budget_carried(conn, year)
+    rows = _df_to_list(df)
+    for r in rows:
+        c = carried.get(int(r["categories_id"]))
+        r["carry_over"], r["carried_in"] = c is not None, c or 0.0
+        available, actual = float(r["budget_amount"]) + r["carried_in"], float(r["actual_amount"])
+        r["available_amount"] = round(available, 2)
+        if c:                                       # measured against what is there to spend: the year's budget and what earlier years left (or overspent)
+            r["variance_eur"], r["over_budget"] = round(available - actual, 2), actual > available
+            r["variance_pct"] = round(actual / available * 100, 1) if available > 0 else None
+    return rows
+
+
+def _budget_carried(conn, year: int) -> dict[int, float]:
+    """What each category with carry-over on brings into `year`: each year's budget and what came into it, less what was spent, from the first year chosen on. A year
+    without a budget ends the chain, so its spending is not held against the next. Same spending as the report: no transfers, in EUR at the latest rate."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT Categories_Id, From_Year FROM Budget_Carryover WHERE Owner_Users_Id IS NOT DISTINCT FROM %s", (owner_now(),))
+        since = {int(c): int(y) for c, y in cur.fetchall()}
+        ids = [c for c, y in since.items() if y < year]
+        out = {c: 0.0 for c in since}
+        if not ids:
+            return out
+        first = min(since[c] for c in ids)
+        cur.execute("""SELECT Categories_Id, Year, Budget_Amount FROM Annual_Budgets
+                       WHERE Owner_Users_Id IS NOT DISTINCT FROM %s AND Categories_Id = ANY(%s) AND Year >= %s AND Year < %s AND Budget_Amount > 0""", (owner_now(), ids, first, year))
+        budget = {(int(c), int(y)): float(b) for c, y, b in cur.fetchall()}
+        cur.execute("""
+            WITH fx AS (SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate FROM Historical_FX ORDER BY Currencies_Id_1, Date DESC)
+            SELECT s.Categories_Id, EXTRACT(year FROM t.Date)::int,
+                   -SUM(s.Amount * CASE WHEN cur.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE(fx.FX_Rate, 1) END)
+            FROM Splits s JOIN Transactions t ON t.Transactions_Id = s.Transactions_Id
+            JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id
+            LEFT JOIN fx ON fx.Currencies_Id_1 = a.Currencies_Id
+            WHERE t.Transfers_Id IS NULL AND s.Categories_Id = ANY(%s) AND t.Date >= make_date(%s, 1, 1) AND t.Date < make_date(%s, 1, 1)
+            GROUP BY 1, 2""", (ids, first, year))
+        spent = {(int(c), int(y)): float(v or 0) for c, y, v in cur.fetchall()}
+    for c in ids:
+        left = 0.0
+        for y in range(since[c], year):
+            left = left + budget[c, y] - spent.get((c, y), 0.0) if (c, y) in budget else 0.0
+        out[c] = round(left, 2)
+    return out
+
+
+@router.post("/budgets/carry-over")
+def set_budget_carry_over(data: dict):
+    """Turn carry-over on for a category — what `year`'s previous year leaves goes into `year`, and so on from there — or off."""
+    try:
+        cat, year = int(data["categories_id"]), int(data["year"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "categories_id and year are required")
+    if not 1990 <= year <= 2200:
+        raise HTTPException(400, "Unreadable year")
+    with get_db() as conn, conn.cursor() as cur:
+        if data.get("on"):
+            cur.execute("""INSERT INTO Budget_Carryover (Categories_Id, Owner_Users_Id, From_Year) VALUES (%s, %s, %s)
+                           ON CONFLICT (Categories_Id, (COALESCE(Owner_Users_Id, 0))) DO UPDATE SET From_Year = EXCLUDED.From_Year""", (cat, owner_now(), year - 1))
+        else:
+            cur.execute("DELETE FROM Budget_Carryover WHERE Categories_Id = %s AND Owner_Users_Id IS NOT DISTINCT FROM %s", (cat, owner_now()))
+    return {"ok": True}
+
+
+@router.get("/debts")
+def get_debts():
+    """What is owed on the active loans and credit cards, for the debt plan: the balance to date, the yearly rate and the payment, where Oikos knows them."""
+    with get_db() as conn, conn.cursor() as cur:
+        cur.execute("""
+            WITH fx AS (SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate FROM Historical_FX ORDER BY Currencies_Id_1, Date DESC)
+            SELECT a.Accounts_Id, a.Accounts_Name, a.Accounts_Type::text,
+                   (COALESCE(a.Accounts_Balance, 0) - COALESCE((SELECT SUM(t.Total_Amount) FROM Transactions t
+                        WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > CURRENT_DATE AND NOT COALESCE(t.Is_Draft, FALSE)), 0))
+                     * CASE WHEN c.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE(fx.FX_Rate, 1) END,
+                   CASE WHEN c.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE(fx.FX_Rate, 1) END,
+                   a.Loan_Interest_Rate_Pct, a.Loan_Original_Balance, a.Loan_Original_Length_Value, a.Loan_Original_Length_Unit,
+                   r.Purchase_Rate_Pct + r.Levy_Pct, r.Min_Payment_Pct, r.Min_Payment_Amount
+            FROM Accounts a JOIN Currencies c ON c.Currencies_Id = a.Currencies_Id
+            LEFT JOIN fx ON fx.Currencies_Id_1 = a.Currencies_Id
+            LEFT JOIN LATERAL (SELECT * FROM Card_Interest_Rates k WHERE k.Accounts_Id = a.Accounts_Id AND k.Effective_From <= CURRENT_DATE
+                               ORDER BY k.Effective_From DESC LIMIT 1) r ON TRUE
+            WHERE a.Is_Active AND a.Accounts_Type::text IN ('Loan', 'Credit Card') ORDER BY a.Accounts_Name""")
+        rows = cur.fetchall()
+    out = []
+    for aid, name, kind, bal, fx, loan_rate, orig, length, unit, card_rate, min_pct, min_amt in rows:
+        owed = -float(bal or 0)
+        if owed < 0.01:
+            continue
+        rate = loan_rate if kind == "Loan" else card_rate
+        pay = None
+        if kind == "Loan" and orig and length and rate is not None:
+            n = int(length) * (12 if str(unit or "").lower().startswith("year") else 1)
+            m, p = float(rate) / 1200, abs(float(orig)) * float(fx)
+            pay = p / n if m == 0 else p * m / (1 - (1 + m) ** -n)
+        elif kind != "Loan" and (min_pct or min_amt):
+            pay = max(owed * float(min_pct or 0) / 100, float(min_amt or 0) * float(fx))
+        out.append({"accounts_id": aid, "name": name, "type": kind, "balance_eur": round(owed, 2), "rate_pct": None if rate is None else round(float(rate), 4),
+                    "payment_eur": None if pay is None else round(min(pay, owed), 2)})
+    return out
 
 
 @router.get("/annual-income")

@@ -317,6 +317,19 @@ for k, (title, details) in enumerate([("Review the card statement", "Check every
                                        ("Compare home insurance quotes", None)]):
     cur.execute("""INSERT INTO Plan_Items (Plan_Name, Due_Date, Title, Details, Status, Sort_Order) VALUES (%s, %s, %s, %s, 'open', %s)""",
                 ("Household " + str(TODAY.year + (1 if TODAY.month == 12 else 0)), TODAY + dt.timedelta(days=3 + 9 * k), title, details, k))
+# Two kinds of label: one per summer holiday, and one for everything the home costs, which the Rent and Internet templates carry too.
+home = one("INSERT INTO Labels (Labels_Name, Notes) VALUES ('Home', 'What the flat costs') RETURNING Labels_Id")
+cur.execute("UPDATE Transactions t SET Labels_Ids = ARRAY[%s] FROM Splits s WHERE s.Transactions_Id = t.Transactions_Id AND s.Categories_Id = ANY(%s)",
+            (home, [C[c] for c in ("Rent", "Electricity", "Water", "Internet")]))
+cur.execute("UPDATE Recurring_Templates SET Labels_Ids = ARRAY[%s] WHERE Name IN ('Rent', 'Internet')", (home,))
+cur.execute("SELECT DISTINCT EXTRACT(YEAR FROM t.Date)::int FROM Transactions t JOIN Splits s USING (Transactions_Id) WHERE s.Categories_Id = %s ORDER BY 1", (C["Holidays"],))
+for (y,) in cur.fetchall():
+    trip = one("INSERT INTO Labels (Labels_Name) VALUES (%s) RETURNING Labels_Id", (f"Summer holiday {y}",))
+    cur.execute("""UPDATE Transactions t SET Labels_Ids = ARRAY[%s] FROM Splits s
+                   WHERE s.Transactions_Id = t.Transactions_Id AND s.Categories_Id = %s AND EXTRACT(YEAR FROM t.Date) = %s""", (trip, C["Holidays"], y))
+# What is left of these yearly budgets goes into the next year
+for cat in ("Holidays", "Clothing"):
+    cur.execute("INSERT INTO Budget_Carryover (Categories_Id, From_Year) VALUES (%s, %s)", (C[cat], TODAY.year - 1))
 cur.execute("""INSERT INTO Card_Interest_Rates (Accounts_Id, Effective_From, Purchase_Rate_Pct, Cash_Rate_Pct, Levy_Pct, Late_Surcharge_Pct)
                VALUES (%s, %s, 17.5, 19.5, 0.6, 2.5)""", (CARD, START))
 

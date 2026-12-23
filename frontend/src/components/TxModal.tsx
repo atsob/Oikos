@@ -2,6 +2,9 @@ import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getPayeeTopCategories } from '@/lib/api'
 import { Input, Button, AccountOptions, AmountCalculator } from '@/components/ui'
+import { LabelPicker } from '@/components/LabelPicker'
+import { Attachments } from '@/components/Attachments'
+import { joinLabels } from '@/lib/labels'
 import { useEscapeKey } from '@/lib/uiHooks'
 import { fmtEur, cn } from '@/lib/utils'
 import { getSettings } from '@/lib/settings'
@@ -28,9 +31,11 @@ export type TxForm = {
   reconciled: boolean
   is_transfer: boolean
   transfer_account_id: string
+  labels_ids?: number[]
+  files?: File[]          // chosen for a transaction not saved yet; sent once it is
 }
 
-export type SplitRow = { categories_id: string; amount: string; memo: string }
+export type SplitRow = { categories_id: string; amount: string; memo: string; labels_ids?: number[] }
 
 interface ModalProps {
   form: TxForm
@@ -345,7 +350,7 @@ export function TxModal({
 
   const addSplit = () => onSplitsChange([...splits, { categories_id: '', amount: '', memo: '' }])
   const removeSplit = (i: number) => onSplitsChange(splits.filter((_, j) => j !== i))
-  const setSplit = (i: number, k: keyof SplitRow, v: string) =>
+  const setSplit = (i: number, k: keyof SplitRow, v: string | number[]) =>
     onSplitsChange(splits.map((s, j) => j === i ? { ...s, [k]: v } : s))
 
   // Positive = incoming to this account (green), negative = outgoing (red) —
@@ -460,6 +465,11 @@ export function TxModal({
               <div className="flex items-center gap-2">
                 <input type="checkbox" id="use-splits" checked={useSplits} onChange={e => {
                   setUseSplits(e.target.checked)
+                  // one category again: the labels of the parts become the whole transaction's
+                  if (!e.target.checked && splits.some(s => s.labels_ids?.length)) {
+                    onFormChange({ ...form, labels_ids: joinLabels(form.labels_ids, ...splits.map(s => s.labels_ids)) })
+                    onSplitsChange(splits.map(s => ({ ...s, labels_ids: [] })))
+                  }
                   if (!e.target.checked && splits.length === 0) onSplitsChange([{ categories_id: '', amount: '', memo: '' }])
                 }} className="rounded" />
                 <label htmlFor="use-splits" className="text-sm text-slate-600">Split categories</label>
@@ -480,17 +490,20 @@ export function TxModal({
               ) : (
                 <div className="space-y-2 border border-slate-200 rounded-lg p-3">
                   <div className="text-xs font-medium text-slate-500 hidden sm:grid grid-cols-12 gap-2">
-                    <span className="col-span-5">Category</span>
+                    <span className="col-span-4">Category</span>
                     <span className="col-span-3">Amount</span>
                     <span className="col-span-3">Memo</span>
                   </div>
                   {splits.map((sp, i) => (
                     <div key={i} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center border-b border-slate-100 pb-2 sm:border-0 sm:pb-0">
-                      <CategorySelect className="col-span-2 sm:col-span-5" value={sp.categories_id} onChange={v => setSplit(i, 'categories_id', v)}
+                      <CategorySelect className="col-span-2 sm:col-span-4" value={sp.categories_id} onChange={v => setSplit(i, 'categories_id', v)}
                         categories={sortedCategories} onCategoryCreated={onCategoryCreated} />
                       <Input className="sm:col-span-3 text-xs py-1" type="number" step="0.01" value={sp.amount} onChange={e => setSplit(i, 'amount', e.target.value)} placeholder="0.00" />
                       <Input className="sm:col-span-3 text-xs py-1" value={sp.memo} onChange={e => setSplit(i, 'memo', e.target.value)} placeholder="Memo" />
-                      <button onClick={() => removeSplit(i)} className="col-span-2 sm:col-span-1 justify-self-end p-1 text-slate-400 hover:text-red-500" title="Remove this split"><X size={14} /></button>
+                      <div className="col-span-2 sm:col-span-2 justify-self-end flex items-center">
+                      <LabelPicker compact value={sp.labels_ids ?? []} onChange={v => setSplit(i, 'labels_ids', v)} />
+                      <button onClick={() => removeSplit(i)} className="p-1 text-slate-400 hover:text-red-500" title="Remove this split"><X size={14} /></button>
+                      </div>
                     </div>
                   ))}
                   <Button size="sm" variant="secondary" onClick={addSplit} className="mt-1"><Plus size={12} /> Add split</Button>
@@ -519,6 +532,12 @@ export function TxModal({
               <Input value={form.description} onChange={e => set('description', e.target.value)} placeholder="Description / note" />
             </div>
           )}
+
+          <div>
+            <label className="text-xs font-medium text-slate-500 block mb-1">Labels</label>
+            <LabelPicker value={form.labels_ids ?? []} onChange={v => set('labels_ids', v)} />
+          </div>
+          <Attachments owner="transaction" id={form.id} pending={form.files} onPending={v => set('files', v)} />
 
           {/* Status checkboxes */}
           <div className="flex items-center gap-5">

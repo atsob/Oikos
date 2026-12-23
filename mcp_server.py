@@ -293,9 +293,13 @@ ENDPOINTS = {
         "path": "/api/reports/tax-loss-harvesting", "params": [],
         "description": "Positions below cost: quantity, current price, cost basis, current value, unrealized loss in EUR and %.",
     },
+    "labels": {
+        "path": "/api/labels/report", "params": ["date_from", "date_to"],
+        "description": "Labels put on transactions (a trip, a renovation, a person): per label the money out, in and net in EUR to date, what is scheduled later, the count and the dates. /api/labels/{id}/lines lists one label's transactions.",
+    },
     "budget_vs_actual": {
         "path": "/api/reports/budget-vs-actual", "params": ["year", "ref_years"],
-        "description": "Per category for a year: historical average, prior year, budget, actual, variance (EUR and %) and an over-budget flag.",
+        "description": "Per category for a year: historical average, prior year, budget, what earlier years carried in (categories with carry-over on), the amount available, actual, variance (EUR and %) and an over-budget flag.",
     },
     "net_worth_by_account": {
         "path": "/api/reports/net-worth-by-account", "params": ["start_date", "end_date", "grouping"],

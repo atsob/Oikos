@@ -36,6 +36,10 @@ This page is the fast path.
   currencies), scheduled and future-dated entries, cleared/reconciled status,
   and the bank's own balance shown next to Oikos's. Credit cards show
   available credit and credit used.
+- **Labels** across categories, accounts and years (a trip, a renovation), and
+  **receipts** attached to transactions.
+- **Home inventory** for insurance: value, warranty end and receipts, linked to
+  the purchase.
 - **Recurring templates** for rent, subscriptions, salary and loan instalments,
   feeding the forecast and the upcoming bills. An entry already imported or
   typed before its template comes due is linked to the template instead of
@@ -80,14 +84,14 @@ This page is the fast path.
   interest and fees behind each figure, and recommendations, with an alert
   when the paying account cannot cover a statement.
 - Net worth history, income and expense by category with drill-down,
-  budget vs actual, spending trends, savings rate.
+  budget vs actual with optional carry-over, spending trends, savings rate.
 - **Cash flow forecast** from scheduled entries, recurring templates and
-  detected payment patterns.
+  detected payment patterns, with a what-if for a planned purchase.
 - **Tax**: capital gains, dividend and interest income, tax-loss harvesting,
   with tax rules you configure per instrument type. Greek-resident rules are
   seeded, and others can be added.
 - **Financial planning**: retirement planner with Monte Carlo projections,
-  goals, FIRE calculator, loan amortization.
+  goals, FIRE calculator, loan amortization, debt payoff plan.
 - **Custom reports** and account presets (one person, a company, a trust).
 
 **Market data and news**

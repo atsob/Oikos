@@ -2953,13 +2953,13 @@ def _maybe_expand_installment_series(cur, templates_id: int | None, tx_id: int, 
     total_occurrences, installment_frequency = series
 
     cur.execute("""
-        SELECT Installment_Group_Id, Accounts_Id, Payees_Id, Description, Total_Amount, Accounts_Id_Target
+        SELECT Installment_Group_Id, Accounts_Id, Payees_Id, Description, Total_Amount, Accounts_Id_Target, Labels_Ids
         FROM Transactions WHERE Transactions_Id = %s
     """, (tx_id,))
     row = cur.fetchone()
     if row is None or row[0] is not None:
         return  # already expanded (or the row vanished) -- not a trigger
-    _, accounts_id, payees_id, description, total_amount, target_acc = row
+    _, accounts_id, payees_id, description, total_amount, target_acc, labels_ids = row
 
     # The confirmed draft's own splits — as edited — are what the other installments copy. A draft
     # with none at all (not a transfer) falls back to the template's, as before.
@@ -2987,21 +2987,21 @@ def _maybe_expand_installment_series(cur, templates_id: int | None, tx_id: int, 
             INSERT INTO Transactions
                 (Accounts_Id, Date, Payees_Id, Description, Total_Amount,
                  Is_Draft, Templates_Id, Cleared, Accounts_Id_Target,
-                 Installment_Group_Id, Installment_Seq)
-            VALUES (%s, %s, %s, %s, %s, TRUE, %s, FALSE, %s, %s, %s)
+                 Installment_Group_Id, Installment_Seq, Labels_Ids)
+            VALUES (%s, %s, %s, %s, %s, TRUE, %s, FALSE, %s, %s, %s, %s)
             RETURNING Transactions_Id
         """, (accounts_id, next_date, payees_id, _seq_description(seq), amounts[seq - 1], templates_id,
-              target_acc, tx_id, seq))
+              target_acc, tx_id, seq, labels_ids))
         new_tx_id = cur.fetchone()[0]
         if own_splits:
             cur.execute("""
-                INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo)
-                SELECT %s, Categories_Id, Amount, Memo FROM Splits WHERE Transactions_Id = %s
+                INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo, Labels_Ids)
+                SELECT %s, Categories_Id, Amount, Memo, Labels_Ids FROM Splits WHERE Transactions_Id = %s
             """, (new_tx_id, tx_id))
         elif not target_acc:
             cur.execute("""
-                INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo)
-                SELECT %s, Categories_Id, Amount, Memo
+                INSERT INTO Splits (Transactions_Id, Categories_Id, Amount, Memo, Labels_Ids)
+                SELECT %s, Categories_Id, Amount, Memo, Labels_Ids
                 FROM Recurring_Template_Splits WHERE Templates_Id = %s
             """, (new_tx_id, templates_id))
         _fit_splits(cur, new_tx_id, amounts[seq - 1])
@@ -7939,6 +7939,9 @@ def check_triggered_alerts() -> list:
         _source('loan', _get_loan_payment_alerts)
         from database.private_funds import get_fund_call_alerts
         _source('fund', get_fund_call_alerts)
+        # a warranty that ends within a month (Reports → Home Inventory)
+        from database.inventory import get_warranty_alerts
+        _source('warranty', get_warranty_alerts)
         # a card statement due within a week that its paying account cannot cover (Reports → Credit Cards)
         from database.card_interest import get_alerts as get_card_due_alerts
         _source('card', get_card_due_alerts)
