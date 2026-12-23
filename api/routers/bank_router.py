@@ -403,6 +403,8 @@ def broker_reconcile(data: dict):
     IB: a trade typed in by hand is linked to the IB record of the same day, action and quantity (and ISIN, or price)
     even when its amount differs; IB's commission and total are then offered as a correction ("fixes": the commission,
     price, total and cash each Oikos row takes; a commission split over several rows is corrected row by row).
+    Saxo, Revolut: recognised the same way (the security by the importer's own match or its ticker, else by price), but only
+    the cash is corrected (a "cash_only" fix): their records do not give the commission apart, so the one typed in stays.
     amount_diff rows carry "descs", the preview records they cover; "tx_matches" maps each broker cash record found in
     Oikos to its entry ({desc: {tx_id, reconciled}}), so the preview can show one line per record.
     "reconcile" lists the cash entries not yet reconciled that match an IB record to the cent: trades' cash sides and,
@@ -449,6 +451,13 @@ def broker_reconcile(data: dict):
             return {"inv_id": inv_id, "tx_id": tx_id, "commission": float(r.get("commission") or 0),
                     "price": r.get("price"), "total": float(r["total_eur"]), "cash": _broker_cash(r)}
 
+        def _cash_fix(r, inv_id, tx_id, total, cash):
+            """Saxo, Revolut: the cash the broker booked. The trade's total follows when it was that same cash (not a margin trade's)."""
+            bc = _broker_cash(r)
+            follows = total is not None and cash is not None and abs(abs(float(total)) - abs(float(cash))) < 0.005
+            return {"inv_id": inv_id, "tx_id": tx_id, "commission": None, "price": None,
+                    "total": abs(bc) if follows else None, "cash": bc, "cash_only": True}
+
         # 1. amounts of what is already imported
         groups: dict = {}
         for r in recs:
@@ -488,7 +497,7 @@ def broker_reconcile(data: dict):
             cur.execute("""SELECT i.Investments_Id, i.Accounts_Id, i.Date::text, i.Action::text,
                                   COALESCE(i.Description, ''), i.Total_Amount_AccCur, i.Transactions_Id, t.Total_Amount,
                                   COALESCE(s.Ticker, ''), COALESCE(s.Securities_Name, ''),
-                                  i.Quantity, i.Price_Per_Share, i.Commission, COALESCE(s.ISIN, ''), t.Reconciled
+                                  i.Quantity, i.Price_Per_Share, i.Commission, COALESCE(s.ISIN, ''), t.Reconciled, i.Securities_Id
                            FROM Investments i
                            LEFT JOIN Transactions t ON t.Transactions_Id = i.Transactions_Id
                            LEFT JOIN Securities s ON s.Securities_Id = i.Securities_Id
@@ -513,12 +522,25 @@ def broker_reconcile(data: dict):
                     return isin.upper() == str(r["isin"]).upper()
                 return price is not None and r.get("price") is not None and abs(float(price) - float(r["price"])) <= 0.01 * max(float(r["price"]), 0.01)
 
-            # by amount first (any record), then by what was traded (IB) — so an exact match is never taken by a near one
+            sec_of: dict = {}        # Saxo, Revolut: the security the importer itself would book each symbol under
+            if not corrects and oikos_rows and free:
+                from importlib import import_module
+                mod = import_module("data.saxo_connector" if broker == "saxo" else "data.revolut_importer")
+                sec_of = {k: v[0] for k, v in mod.preview_security_matches(
+                    [{"name": "", "currency": "", "asset_category": "", **r} for r in free]).items()}
+
+            def _root(sym):
+                return re.split(r"[:.]", str(sym or "").upper())[0]
+
+            def _same_security(r, sec_id, ticker):
+                known = sec_of.get(r.get("symbol"))
+                return (known is not None and known == sec_id) or (bool(ticker) and _root(ticker) == _root(r.get("symbol")))
+
+            # by amount first (any record), then by what was traded — so an exact match is never taken by a near one.
+            # "trade" is the same security; "price" (Saxo, Revolut) only when the importer does not know the symbol
             links: dict = {}
-            for by in ("amount", "trade"):
-                if by == "trade" and not corrects:
-                    break
-                for iid, acc, dt, action, desc, tot, tid, cash, ticker, sname, qty, price, comm, isin, rec in oikos_rows:
+            for by in ("amount", "trade") if corrects else ("amount", "trade", "price"):
+                for iid, acc, dt, action, desc, tot, tid, cash, ticker, sname, qty, price, comm, isin, rec, sec_id in oikos_rows:
                     if iid in links:
                         continue
                     amount = float(cash) if cash is not None else None
@@ -530,22 +552,34 @@ def broker_reconcile(data: dict):
                             same_amt = bc is not None and amount is not None and abs(bc - amount) < 0.006
                             same_tot = r.get("total_eur") is not None and tot is not None and abs(abs(float(r["total_eur"])) - abs(float(tot))) < 0.006
                             hit = same_amt or same_tot
-                        else:
+                        elif corrects:
                             hit = _same_trade(r, qty, price, isin)
+                        elif not qty or abs(abs(float(qty)) - float(r.get("quantity") or 0)) > 0.00005:
+                            hit = False
+                        elif by == "trade":
+                            hit = _same_security(r, sec_id, ticker)
+                        else:
+                            hit = sec_of.get(r.get("symbol")) is None and _same_trade(r, qty, price, "")
                         if hit:
                             links[iid] = (r, by)
                             taken.add(r["desc"])
                             break
-            for iid, acc, dt, action, desc, tot, tid, cash, ticker, sname, qty, price, comm, isin, rec in oikos_rows:
+            for iid, acc, dt, action, desc, tot, tid, cash, ticker, sname, qty, price, comm, isin, rec, _sec in oikos_rows:
                 amount = float(cash) if cash is not None else None
                 link, by = links.get(iid, (None, None))
                 bc = _broker_cash(link) if link else None
                 differs = link is not None and bc is not None and amount is not None and abs(bc - amount) >= 0.005
-                fix = _fix(link, iid, tid) if differs and corrects and float(link.get("fx_rate") or 1) == 1 and tid else None
+                fix = None
+                if differs and tid and corrects:
+                    fix = _fix(link, iid, tid) if float(link.get("fx_rate") or 1) == 1 else None
+                elif differs and tid:
+                    fix = _cash_fix(link, iid, tid, tot, amount)
                 if link and not differs and tid and not rec:
                     reconcile[tid] = f"{dt} {action} {ticker}"
                 why = ""
-                if fix:
+                if link and by == "price":
+                    why = f"recognised by its price: check that it is {sname or ticker}"
+                elif fix and corrects:
                     o_comm, b_comm = float(comm or 0), float(link.get("commission") or 0)
                     parts = []
                     if abs(o_comm - b_comm) >= 0.005:
@@ -640,7 +674,8 @@ def broker_reconcile_apply(data: dict):
                    | {action: 'Update', fixes: [...]}                    IB: each trade takes IB's commission, price and
                                                                          total, and its cash side IB's cash
                    | {action: 'Link', inv_id, link_desc}                 the investment takes the broker's reference
-                   | {action: 'Link & correct', inv_id, link_desc, fixes}],   both
+                   | {action: 'Link & correct', inv_id, link_desc, fixes}],   both (a fix's empty commission, price or
+                                                                         total leaves the trade's own: Saxo, Revolut)
             reconcile_tx_ids: [int],     cash entries that match the broker to the cent: marked cleared and reconciled
             reconcile_fixed: bool}       the cash sides corrected here too
     """
@@ -666,17 +701,17 @@ def broker_reconcile_apply(data: dict):
         return acc
 
     def _correct(cur, fixes):
-        """IB's own figures for trades of the account's currency: commission, price, total, and the cash it booked."""
+        """The broker's own figures for trades of the account's currency: commission, price, total, and the cash it booked."""
         accs = set()
         for f in fixes:
             cash = round(float(f["cash"]), 8)
-            cur.execute("""UPDATE Investments SET Commission = %s, Price_Per_Share = COALESCE(%s, Price_Per_Share),
-                                  Total_Amount_AccCur = %s,
-                                  Total_Amount_SecCur = CASE WHEN COALESCE(FX_Rate, 1) = 1 THEN %s ELSE Total_Amount_SecCur END,
+            comm, total = (None if f.get(k) is None else round(float(f[k]), 8) for k in ("commission", "total"))
+            cur.execute("""UPDATE Investments SET Commission = COALESCE(%s, Commission), Price_Per_Share = COALESCE(%s, Price_Per_Share),
+                                  Total_Amount_AccCur = COALESCE(%s, Total_Amount_AccCur),
+                                  Total_Amount_SecCur = CASE WHEN COALESCE(FX_Rate, 1) = 1 THEN COALESCE(%s, Total_Amount_SecCur) ELSE Total_Amount_SecCur END,
                                   Booked_Cash_AccCur = %s
                            WHERE Investments_Id = %s""",
-                        (round(float(f["commission"]), 8), f.get("price"), round(float(f["total"]), 8),
-                         round(float(f["total"]), 8), cash, int(f["inv_id"])))
+                        (comm, f.get("price"), total, total, cash, int(f["inv_id"])))
             if f.get("tx_id"):
                 accs.add(_cash_to(cur, int(f["tx_id"]), cash))
                 fixed_tx.append(int(f["tx_id"]))

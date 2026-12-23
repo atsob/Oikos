@@ -1989,6 +1989,8 @@ function useBrokerReview({ broker, records, txRecords, brokerCash: ibCash, invAc
   const setAction = (r: Rec, a: string) => setActions(prev => ({ ...prev, [keyOf(r)]: a }))
   const titleOf = (a: string, r: Rec) => a === 'Update' ? (r.fixes ? `Give the trade ${brokerName}'s commission and total, and its cash side ${brokerName}'s cash`
       : `Give the cash side ${brokerName}'s amount, kept as the booked amount so later edits keep it`)
+    : a === 'Link & correct' && (r.fixes as Rec[] | null)?.[0]?.cash_only
+      ? `Give this investment the ${brokerName} record's reference, and its cash ${brokerName}'s amount; the price and commission you typed stay`
     : a === 'Link & correct' ? `Give this investment the ${brokerName} record's reference, and the trade ${brokerName}'s commission and total`
     : a === 'Link' ? `Give this investment the ${brokerName} record's reference, so the record counts as imported`
     : 'Leave it as it is'

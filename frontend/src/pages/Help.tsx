@@ -2102,7 +2102,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           records together. For Interactive Brokers a trade typed in by hand is also recognised when its amount
           is wrong — the same day, action, quantity and security (by ISIN, or the price) — and the row says what differs,
           such as "commission 0.00 in Oikos, 1.25 at IB". <b>Link &amp; correct</b> then gives it IB's reference and IB's
-          commission, price and total, and its cash side IB's cash; the holding's cost follows. For a record already
+          commission, price and total, and its cash side IB's cash; the holding's cost follows. Saxo and Revolut trades typed in by hand are recognised the same
+          way, even when the cash is a cent off: there <b>Link &amp; correct</b> gives the reference and the broker's cash, and
+          keeps the price and commission you typed. For a record already
           imported, <b>Update</b> does the same correction (for Saxo it gives the cash side the broker's amount), also
           when a commission is split over two fills: each row takes its own fill's figures. IB keeps cash in fractions of
           a cent, so a corrected trade can show an amount like −732.2522. Saxo books exact amounts, so all its records are

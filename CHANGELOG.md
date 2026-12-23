@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-23
+
+### Fixed
+- **Saxo and Revolut: trades you typed in are recognised even when a cent off.** In the review at the end of an import, a trade already in Oikos could be linked to the broker's record only when its cash matched to the cent. Otherwise it showed twice: as "Fuzzy Dup" in the preview and as "Only in Oikos" below. It is now recognised by day, action, quantity and security, and **Link & correct** gives it the broker's reference and exact cash, keeping the price and commission you typed.
+
 ## 2026-12-22
 
 ### Added
