@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-24
+
+### Fixed
+- **Security details are kept when Yahoo refuses to answer.** While Yahoo turned requests away, the daily refresh could replace a security's day and 52-week range, volume, P/E and market cap with blanks. They now stay as they were until Yahoo answers again.
+
 ## 2026-12-23
 
 ### Added

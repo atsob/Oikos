@@ -355,9 +355,10 @@ def _compute_fair_values(cur, eps_updates):
 
 
 class _YahooCrumbWatch(logging.Handler):
-    """Notes, per thread, that yfinance logged a 401 "Invalid Crumb". yfinance doesn't raise on
+    """Notes, per thread, that yfinance logged a 401: "Invalid Crumb", or "User is unable to access
+    this feature" while Yahoo refuses its details service altogether. yfinance doesn't raise on
     it: ticker.info just comes back partly empty, which would look like a security with no sector
-    and overwrite its quote with blanks. Happens to the first few parallel requests of a run,
+    and overwrite its quote with blanks. An invalid crumb happens to the first few parallel requests of a run,
     before yfinance has fetched its crumb."""
 
     def __init__(self):
@@ -365,7 +366,8 @@ class _YahooCrumbWatch(logging.Handler):
         self._local = threading.local()
 
     def emit(self, record):
-        if "Invalid Crumb" in record.getMessage():
+        msg = record.getMessage()
+        if "Invalid Crumb" in msg or "HTTP Error 401" in msg:
             self._local.hit = True
 
     def reset(self):
@@ -416,6 +418,8 @@ def download_securities_info_from_yahoo(target_sec_id=None):
             info   = ticker.info
             if crumb_watch.hit():
                 raise RuntimeError("Invalid Crumb (Yahoo 401)")
+            if len(info or {}) <= 1:      # refused without a word, or delisted: what is stored is better than nothing
+                raise RuntimeError("Yahoo returned no details")
 
             # ── Existing fields ────────────────────────────────────────────
             sector   = info.get('sector')   or None
@@ -596,11 +600,16 @@ def download_securities_info_from_yahoo(target_sec_id=None):
                     break
                 logging.info(f"Yahoo info: retrying {len(failed)} security(ies) after an Invalid Crumb error, in {delay}s…")
                 time.sleep(delay)
+                in_a_row = 0
                 for r in failed:
-                    results[results.index(r)] = _fetch(r[0], r[1], r[2])
+                    again = _fetch(r[0], r[1], r[2])
+                    results[results.index(r)] = again
+                    in_a_row = in_a_row + 1 if again[-1] else 0
+                    if in_a_row >= 5:     # Yahoo is refusing everything: asking for the rest would only prolong it
+                        break
             still_failed = [r[2] for r in results if r[-1] and "Invalid Crumb" in r[-1]]
             if still_failed:
-                logging.warning(f"Yahoo info: still an Invalid Crumb for {', '.join(still_failed)} — left unchanged this run.")
+                logging.warning(f"Yahoo info: still an Invalid Crumb for {len(still_failed)} security(ies): {', '.join(still_failed[:20])}{'…' if len(still_failed) > 20 else ''} — left unchanged this run.")
         finally:
             yf_logger.removeHandler(crumb_watch)
 
