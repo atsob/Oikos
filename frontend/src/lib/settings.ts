@@ -10,6 +10,7 @@ export interface AppSettings {
   bondAlertLeadDays: number // Dashboard heads-up window for bond maturity/coupon dates
   dividendAlertLeadDays: number // Dashboard heads-up window for security dividend payments
   loanAlertLeadDays: number // Dashboard heads-up window for an upcoming Loan payment (Loan_Next_Due_Date)
+  ratingCheckDays: number // Alerts: remind when the credit ratings of a bank or issuer were not checked for this long (0 = off)
   changeHistoryDays: number // how long the change history (Tools → Change History) keeps what was changed, so it can be undone
   liveRefreshSeconds: number // auto-refresh interval for price/balance-driven views (0 = off)
   riskFreeRateSource: string // 'eur_estr' | 'us_tbill' — Sharpe Ratio's risk-free rate proxy
@@ -40,6 +41,7 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   bondAlertLeadDays: 7,
   dividendAlertLeadDays: 3,
   loanAlertLeadDays: 7,
+  ratingCheckDays: 90,
   changeHistoryDays: 90,
   liveRefreshSeconds: 60,
   riskFreeRateSource: 'eur_estr',

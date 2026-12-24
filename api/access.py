@@ -68,7 +68,7 @@ RULES: list[Rule] = [
     _r("GET", r"^/api/preferences$"),
     _r("PUT", r"^/api/preferences/(?P<key>[^/]+)$", pref_key=True),
     # Static Data: read only (every change is closed). Counts and transaction lists are over the user's accounts.
-    _r("GET", r"^/api/static-data/(categories|payees|institutions|credit-ratings|issuers|accounts-master|securities|currencies|tax-category-rules|instrument-type-overrides)$"),
+    _r("GET", r"^/api/static-data/(categories|payees|institutions|credit-ratings|ratings-history|issuers|accounts-master|securities|currencies|tax-category-rules|instrument-type-overrides)$"),
     _r("GET", r"^/api/static-data/(payees|categories)/\d+/(top-categories|transactions)$"),
     _r("GET", r"^/api/static-data/account-interest-rates$", query_account="accounts_id"),
     # Market Data: prices, rates and currencies are everyone's; what is held, and the alerts on it, is the user's own
@@ -121,7 +121,7 @@ RULES: list[Rule] = [
     _r("DELETE", r"^/api/recurring/drafts/(?P<id>\d+)$", write=True, rows="tx_path"),
     # Reports. Each reads through the user's own accounts (the views, and the endpoints' own narrowing); the ones that change something shared are not listed.
     _r("GET", r"^/api/reports/(income-expense|top-categories|costs-by-broker|savings-rate|portfolio-summary|net-worth-report|pnl|pnl-period|income-expense-detail|dividends"
-              r"|dividend-recommendations|capital-gains|budget-vs-actual|debts|annual-income|ytd-expense-transactions|cash-flow-forecast|category-breakdown|net-worth-by-account"
+              r"|dividend-recommendations|capital-gains|budget-vs-actual|debts|annual-income|ytd-expense-transactions|cash-flow-forecast|category-breakdown|net-worth-by-account|credit-rating"
               r"|spending-by-payee|spending-trends|savings-rate-detail|benchmark-candidates|tax-loss-harvesting|tax-loss-harvesting/summary|price-changes|savings-accounts"
               r"|savings-forecast|savings-recommendations|correlation|portfolio-signals|action-signals|action-history|fundamental-scores|income-expense-full"
               r"|custom-report-presets|custom-report-filter-data|portfolio-presets|xray/asset-allocation-targets)$"),
@@ -284,7 +284,7 @@ def held_securities() -> set[int] | None:
 
 # Alerts a restricted user never sees: household-wide ones (allocation drift against your targets, private fund calls) and the trend ones, whose messages carry
 # the P&L of the whole position (get_portfolio_signals has no account filter).
-_HOUSEHOLD_ALERTS = {"allocation_drift", "fund_call", "warranty", "ma_cross", "trailing_stop"}
+_HOUSEHOLD_ALERTS = {"allocation_drift", "fund_call", "warranty", "rating_news", "rating_check", "ma_cross", "trailing_stop"}
 
 
 def restrict_alerts(alerts: list[dict]) -> list[dict]:

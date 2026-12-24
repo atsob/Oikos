@@ -8,6 +8,7 @@ import RetirementPlanner from '@/components/RetirementPlanner'
 import PrivateFunds from '@/components/PrivateFunds'
 import YearInReview from '@/components/YearInReview'
 import CreditCards from '@/components/CreditCards'
+import CreditRating from '@/components/CreditRating'
 import LabelsReport from '@/components/LabelsReport'
 import HomeInventory from '@/components/HomeInventory'
 import DebtPlan from '@/components/DebtPlan'
@@ -827,6 +828,10 @@ function NetWorthSection() {
       return isIncluded(r) && (showInactive || accountActive[n] !== false)
     }), [baselineRowsRaw, isIncluded, showInactive, accountActive])
 
+  const inactiveIds = useMemo(() => new Set(allRows.filter(r => r.is_active === false).map(r => Number(r.accounts_id))), [allRows])
+  const ratingIncludes = useCallback((id: number) =>
+    (presetAccountIds === undefined || presetAccountIds.includes(id)) && (showInactive || !inactiveIds.has(id)), [presetAccountIds, showInactive, inactiveIds])
+
   const hiddenZeroCount = useMemo(() =>
     allRows.filter((r, i, arr) => arr.findIndex(x => x.accounts_name === r.accounts_name) === i)
       .filter(r => isIncluded(r) && isZero(String(r.accounts_name)) && (showInactive || accountActive[String(r.accounts_name)] !== false)).length,
@@ -882,7 +887,7 @@ function NetWorthSection() {
       )}
 
       {/* Sub-tabs */}
-      <SubTabs tabs={['Overview', 'Account Balances', 'Summary per Type', 'Liquid / Illiquid', 'Detail Analysis']} active={String(tab)} onChange={v => setTab(v as typeof tab)} />
+      <SubTabs tabs={['Overview', 'Account Balances', 'Summary per Type', 'Liquid / Illiquid', 'Credit Rating', 'Detail Analysis']} active={String(tab)} onChange={v => setTab(v as typeof tab)} />
 
       {isLoading
         ? <div className="flex justify-center py-12"><Spinner /></div>
@@ -891,6 +896,7 @@ function NetWorthSection() {
             {tab === 'Account Balances'  && <NwAccountBalances rows={filteredRows} allPeriods={allPeriods} accountMeta={Object.fromEntries(Object.entries(accountMeta).filter(([n]) => filteredRows.some(r => String(r.accounts_name) === n)))} grouping={effGrouping} />}
             {tab === 'Summary per Type'  && <NwSummaryByType rows={filteredRows} allPeriods={allPeriods} grouping={effGrouping} />}
             {tab === 'Liquid / Illiquid' && <NwLiquidity rows={filteredRows} allPeriods={allPeriods} grouping={effGrouping} />}
+            {tab === 'Credit Rating'     && <CreditRating endDate={effEnd} includes={ratingIncludes} />}
             {tab === 'Detail Analysis'   && <NwDetailAnalysis rows={filteredRows} allPeriods={allPeriods} accountMeta={accountMeta} grouping={effGrouping} />}
           </>
       }

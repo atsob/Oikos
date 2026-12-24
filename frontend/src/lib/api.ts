@@ -463,6 +463,12 @@ export const upsertCategory = (data: Record<string, unknown>) =>
 export const upsertInstitution = (data: Record<string, unknown>) =>
   api.post('/static-data/institutions', data).then(r => r.data)
 
+export interface RatingHistoryRow { id: number; moodys: string | null; sp: string | null; fitch: string | null; valid_from: string | null }
+export const getRatingsHistory = (kind: 'institution' | 'issuer', id: number): Promise<RatingHistoryRow[]> =>
+  api.get('/static-data/ratings-history', { params: { kind, id } }).then(r => r.data)
+export const deleteRatingsHistory = (id: number) =>
+  api.delete(`/static-data/ratings-history/${id}`).then(r => r.data)
+
 export const getCreditRatings = () =>
   api.get('/static-data/credit-ratings').then(r => r.data)
 
@@ -1269,6 +1275,15 @@ export const deleteBudget = (id: number) =>
 
 export const getNetWorthByAccount = (startDate: string, endDate: string, grouping: string) =>
   api.get('/reports/net-worth-by-account', { params: { start_date: startDate, end_date: endDate, grouping } }).then(r => r.data)
+
+export interface RatingOf { band: string; rating: string; agency: string | null }
+export interface RatingLine {
+  accounts_id: number; account: string; account_type: string; holder: string | null; holder_rating: RatingOf | null
+  securities_id: number | null; security: string | null; kind: string; left_out: 'property' | 'owed' | null
+  own: RatingOf | null; own_name: string | null; own_by: 'bank' | 'issuer' | 'fund'; strict: boolean; value_eur: number
+}
+export const getCreditRating = (endDate: string): Promise<{ as_of: string; bands: string[]; lines: RatingLine[] }> =>
+  api.get('/reports/credit-rating', { params: { end_date: endDate } }).then(r => r.data)
 
 export const getInvestmentPositionsHistory = (startDate: string, accountIds?: number[]) =>
   api.get('/reports/investment-positions-history', { params: { start_date: startDate, account_ids: accountIds?.join(',') || undefined } }).then(r => r.data)

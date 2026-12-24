@@ -2467,6 +2467,17 @@ function AppSettingsPanel() {
             </p>
           </div>
 
+          {/* Credit ratings */}
+          <div>
+            <h3 className="text-sm font-semibold text-slate-700 mb-3">Credit Ratings</h3>
+            <label className="text-xs font-medium text-slate-500 block mb-1" htmlFor="rating-check-days">Remind me after (days)</label>
+            <input id="rating-check-days" type="number" min={0} max={3650} className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm max-w-xs"
+              value={form.ratingCheckDays} onChange={e => set('ratingCheckDays', Math.min(3650, Math.max(0, Math.floor(Number(e.target.value) || 0))))} />
+            <p className="mt-2 text-xs text-slate-400">
+              An alert when the ratings of a bank, broker or issuer you use (Static Data → Institutions and Issuers) were not checked for this long. 0 = no reminder.
+            </p>
+          </div>
+
           {/* Change history */}
           <div>
             <h3 className="text-sm font-semibold text-slate-700 mb-3">Change History</h3>

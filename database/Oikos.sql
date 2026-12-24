@@ -150,6 +150,8 @@ CREATE TABLE Institutions (
     Email             VARCHAR(100),
     Website           VARCHAR(255),
     Notes             TEXT,
+    Ratings_Checked   DATE,           -- when the ratings were last checked, and where
+    Ratings_Source    VARCHAR(500),
     embedding         vector(768)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_institutions_id   ON Institutions(Institutions_Id);
@@ -168,7 +170,23 @@ CREATE TABLE IF NOT EXISTS Issuers (
     Fitch        VARCHAR(4) REFERENCES Credit_Ratings_LT(Fitch),
     Notes        TEXT,
     Country      VARCHAR(2),      -- ISO alpha-2: where the issuer is based (exposure by country)
-    Is_Government BOOLEAN         -- TRUE = a state / government issuer; NULL = decide from the name
+    Is_Government BOOLEAN,        -- TRUE = a state / government issuer; NULL = decide from the name
+    Ratings_Checked DATE,         -- when the ratings were last checked, and where
+    Ratings_Source  VARCHAR(500)
+);
+
+-- What the ratings of an institution or issuer were before (database/ratings.py). Empty until one
+-- changes; Valid_From NULL = from the start. The newest row equals the current ratings.
+CREATE TABLE IF NOT EXISTS Credit_Rating_History (
+    Rating_History_Id SERIAL PRIMARY KEY,
+    Institutions_Id   INTEGER REFERENCES Institutions(Institutions_Id) ON DELETE CASCADE,
+    Issuers_Id        INTEGER REFERENCES Issuers(Issuers_Id) ON DELETE CASCADE,
+    Moodys            VARCHAR(4),
+    S_P               VARCHAR(4),
+    Fitch             VARCHAR(4),
+    Valid_From        DATE,
+    Recorded_At       TIMESTAMPTZ DEFAULT NOW(),
+    CHECK (num_nonnulls(Institutions_Id, Issuers_Id) = 1)
 );
 
 

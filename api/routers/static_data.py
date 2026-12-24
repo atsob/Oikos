@@ -32,7 +32,8 @@ def get_institutions(search: Optional[str] = Query(None)):
                    Institutions_Type AS type, BIC_Code AS bic,
                    Moodys AS moodys, S_P AS sp, Fitch AS fitch,
                    Contact AS contact, Phone AS phone,
-                   Email AS email, Website AS website, Notes AS notes
+                   Email AS email, Website AS website, Notes AS notes,
+                   Ratings_Checked::text AS ratings_checked, Ratings_Source AS ratings_source
             FROM Institutions
             WHERE 1=1 {clause}
             ORDER BY Institutions_Name ASC
@@ -466,6 +467,10 @@ def upsert_institution(data: dict):
     try:
         with get_db() as conn:
             cur = conn.cursor()
+            from database import ratings
+            extra = ratings.before_save(cur, 'institution', iid, (fields['moodys'], fields['sp'], fields['fitch']), data)
+            col_map.update({c: c for c in extra})
+            fields.update(extra)
             if iid:
                 sets = ", ".join(f"{col_map[k]}=%s" for k in fields)
                 vals = [fields[k] for k in fields] + [iid]
@@ -482,6 +487,8 @@ def upsert_institution(data: dict):
             return {"id": iid}
     except HTTPException:
         raise
+    except ValueError as e:
+        raise HTTPException(422, str(e))
     except Exception as e:
         log.exception("upsert_institution failed: %s", e)
         raise HTTPException(500, str(e))
@@ -525,6 +532,26 @@ def get_credit_ratings():
     return _df(df)
 
 
+@router.get("/ratings-history")
+def get_ratings_history(kind: str = Query(...), id: int = Query(...)):
+    from database import ratings
+    if kind not in ratings.KINDS:
+        raise HTTPException(422, "kind must be institution or issuer")
+    return ratings.history(kind, id)
+
+
+@router.delete("/ratings-history/{row_id}")
+def delete_ratings_history(row_id: int):
+    from database import ratings
+    try:
+        ratings.delete_history(row_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"deleted": row_id}
+
+
 # ── Issuers ────────────────────────────────────────────────────────────────────
 # Bond/fund issuers with Moody's/S&P/Fitch ratings — not just bonds, e.g. a fund
 # family can be recorded here too (originally shipped as "Bond Issuers").
@@ -539,7 +566,8 @@ def get_issuers(search: Optional[str] = Query(None)):
         df = pd.read_sql(f"""
             SELECT Issuers_Id AS id, Issuers_Name AS name,
                    Moodys AS moodys, S_P AS sp, Fitch AS fitch, Notes AS notes,
-                   Country AS country, Is_Government AS is_government
+                   Country AS country, Is_Government AS is_government,
+                   Ratings_Checked::text AS ratings_checked, Ratings_Source AS ratings_source
             FROM Issuers
             WHERE 1=1 {clause}
             ORDER BY Issuers_Name ASC
@@ -578,6 +606,10 @@ def upsert_issuer(data: dict):
     try:
         with get_db() as conn:
             cur = conn.cursor()
+            from database import ratings
+            extra = ratings.before_save(cur, 'issuer', iid, (fields['moodys'], fields['sp'], fields['fitch']), data)
+            col_map.update({c: c for c in extra})
+            fields.update(extra)
             if iid:
                 sets = ", ".join(f"{col_map[k]}=%s" for k in fields)
                 vals = [fields[k] for k in fields] + [iid]
@@ -594,6 +626,8 @@ def upsert_issuer(data: dict):
             return {"id": iid}
     except HTTPException:
         raise
+    except ValueError as e:
+        raise HTTPException(422, str(e))
     except Exception as e:
         log.exception("upsert_issuer failed: %s", e)
         raise HTTPException(500, str(e))

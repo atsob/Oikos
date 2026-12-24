@@ -11,7 +11,7 @@ export const ALERT_GROUPS: { id: string; label: string; hint: string }[] = [
   { id: 'signals', label: 'Signals', hint: 'Signal changes, golden/death cross, trailing stop and Altman Z-Score zone changes.' },
   { id: 'sr', label: 'Support / Resistance', hint: 'Holdings, Watchlist and the currencies you are exposed to approaching or breaking a support or resistance level (1-year daily closes).' },
   { id: 'portfolio', label: 'Portfolio', hint: 'Allocation drift beyond your thresholds.' },
-  { id: 'corporate', label: 'Corporate Actions & Data', hint: 'Stock splits and split-amount mismatches.' },
+  { id: 'corporate', label: 'Corporate Actions & Data', hint: 'Stock splits, split-amount mismatches, headlines about a credit rating that changed, and ratings to check again.' },
   { id: 'system', label: 'System', hint: 'Database replication to a standby that stopped or fell behind (Tools → Database → Replication), and in January the notice that the Year in Review of last year is ready. Dismissing one silences it until it happens again.' },
 ]
 

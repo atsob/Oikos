@@ -7945,6 +7945,10 @@ def check_triggered_alerts() -> list:
         # a card statement due within a week that its paying account cannot cover (Reports → Credit Cards)
         from database.card_interest import get_alerts as get_card_due_alerts
         _source('card', get_card_due_alerts)
+        # credit ratings: headlines about an upgrade or downgrade, and ratings not checked for a while
+        from database.ratings import get_check_alerts, get_news_alerts
+        _source('rating_news', get_news_alerts)
+        _source('rating_check', get_check_alerts)
 
         # ── support / resistance: holdings, Watchlist, exposed currencies ─────
         from database.sr_alerts import get_sr_alerts

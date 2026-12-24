@@ -4739,6 +4739,18 @@ def get_net_worth_by_account(
     return _df_to_list(df)
 
 
+@router.get("/credit-rating")
+def get_credit_rating(end_date: str = Query("2099-12-31")):
+    """Every bank account and holding with the rating behind it (database/credit_rating.py). All accounts: the page narrows them to the preset."""
+    from database.credit_rating import BANDS, lines
+    try:
+        as_of = min(_dt.date.fromisoformat(end_date), _dt.date.today()).isoformat()
+    except ValueError:
+        raise HTTPException(422, "end_date must be a date (YYYY-MM-DD)")
+    with get_db() as conn:
+        return {"as_of": as_of, "bands": BANDS, "lines": lines(conn, as_of)}
+
+
 # ── Investment Positions History ──────────────────────────────────────────────
 @router.get("/investment-positions-history")
 def get_investment_positions_history(start_date: str = Query("2020-01-01"), account_ids: Optional[str] = Query(None)):

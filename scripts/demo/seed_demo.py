@@ -142,6 +142,12 @@ def institution(name, kind):
 
 
 BANK, BROKER, PENSION = institution("Demo Bank", "Bank"), institution("Demo Broker", "Broker"), institution("Demo Pension Fund", "Pension Fund")
+# Net Worth → Credit Rating: made-up ratings for the made-up bank and broker, the real ones for the two companies
+cur.execute("UPDATE Institutions SET Moodys = 'Baa1', S_P = 'BBB', Fitch = 'BBB+', Ratings_Checked = CURRENT_DATE WHERE Institutions_Id = %s", (BANK,))
+cur.execute("UPDATE Institutions SET S_P = 'A-', Ratings_Checked = CURRENT_DATE WHERE Institutions_Id = %s", (BROKER,))
+for ticker, name, moodys, sp in (("AAPL", "Apple Inc", "Aaa", "AA+"), ("MSFT", "Microsoft Corp", "Aaa", "AAA")):
+    issuer = one("INSERT INTO Issuers (Issuers_Name, Moodys, S_P, Ratings_Checked) VALUES (%s, %s, %s, CURRENT_DATE) RETURNING Issuers_Id", (name, moodys, sp))
+    cur.execute("UPDATE Securities SET Issuer_Id = %s WHERE Ticker = %s", (issuer, ticker))
 
 
 def account(name, kind, inst, **kw):

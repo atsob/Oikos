@@ -289,6 +289,7 @@ def _seed_reference_data(conn) -> None:
            ON CONFLICT (Institutions_Name) DO NOTHING""",
         sd.INSTITUTIONS,
     )
+    cur.execute("UPDATE Institutions SET Ratings_Checked = %s WHERE COALESCE(Moodys, S_P, Fitch) IS NOT NULL", (sd.RATINGS_CHECKED,))
 
     # Oikos.sql already inserts a base set of Tax_Category_Rules / Instrument_Type_Tax_Override
     # rows (ON CONFLICT DO NOTHING there). This seed's set is a superset with a few refined
@@ -847,6 +848,22 @@ def _run_startup_migrations():
         "ALTER TABLE Corporate_Actions ADD COLUMN IF NOT EXISTS Reinvest_Price NUMERIC(18, 8)",
         "ALTER TABLE Issuers ADD COLUMN IF NOT EXISTS Country VARCHAR(2)",
         "ALTER TABLE Issuers ADD COLUMN IF NOT EXISTS Is_Government BOOLEAN",
+        # credit ratings: when they were last checked and where, and what they were before (database/ratings.py)
+        "ALTER TABLE Institutions ADD COLUMN IF NOT EXISTS Ratings_Checked DATE",
+        "ALTER TABLE Institutions ADD COLUMN IF NOT EXISTS Ratings_Source VARCHAR(500)",
+        "ALTER TABLE Issuers ADD COLUMN IF NOT EXISTS Ratings_Checked DATE",
+        "ALTER TABLE Issuers ADD COLUMN IF NOT EXISTS Ratings_Source VARCHAR(500)",
+        """CREATE TABLE IF NOT EXISTS Credit_Rating_History (
+               Rating_History_Id SERIAL PRIMARY KEY,
+               Institutions_Id   INTEGER REFERENCES Institutions(Institutions_Id) ON DELETE CASCADE,
+               Issuers_Id        INTEGER REFERENCES Issuers(Issuers_Id) ON DELETE CASCADE,
+               Moodys            VARCHAR(4),
+               S_P               VARCHAR(4),
+               Fitch             VARCHAR(4),
+               Valid_From        DATE,
+               Recorded_At       TIMESTAMPTZ DEFAULT NOW(),
+               CHECK (num_nonnulls(Institutions_Id, Issuers_Id) = 1)
+           )""",
         """CREATE TABLE IF NOT EXISTS Fund_Country_Exposure (
                Securities_Id INTEGER NOT NULL REFERENCES Securities(Securities_Id) ON DELETE CASCADE,
                Kind          VARCHAR(20) NOT NULL CHECK (Kind IN ('Stocks', 'Government Bonds', 'Corporate Bonds', 'Other')),

@@ -286,7 +286,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>Dismiss</b> / <b>Dismiss all N</b> button that leaves the other groups alone, by default in this order: <b>Price Alerts</b>,{' '}
           <b>Upcoming Events</b> (bond maturities/coupons, dividend and loan payments), <b>Action</b> (a held security's Action verdict moving between Reduce / Sell, Hold and Add), <b>Signals</b> (Signal Change, Golden/Death Cross, Trailing Stop,
           Financial Health Change), <b>Support / Resistance</b>, <b>Portfolio</b> (allocation drift), <b>Corporate Actions &amp; Data</b> (stock splits, split
-          mismatches) and <b>System</b> (database replication to a standby that stopped or fell behind). To put them in your own order, use the arrows in
+          mismatches, credit rating news and reminders) and <b>System</b> (database replication to a standby that stopped or fell behind). To put them in your own order, use the arrows in
           Tools → System → App Settings → <b>Dashboard Alerts</b>, then save; the Alerts page and Telegram follow it. Within a group the most
           serious alerts come first. Every alert has a <b>Dismiss</b> button, and what it does depends on the kind:
           Signal Change, Stock Split and Financial Health Change are acknowledged until the next real change; a Cross or
@@ -774,10 +774,19 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
 
         <H3>📊 Net Worth</H3>
         <P>
-          Historical net worth by Year/Quarter/Month grouping, or YTD mode. Four tabs: <b>Overview</b> (KPI
+          Historical net worth by Year/Quarter/Month grouping, or YTD mode. Six tabs: <b>Overview</b> (KPI
           cards + trend chart), <b>Account Balances</b> (per-account table with a Total row), <b>Summary per
-          Type</b>, <b>Liquid / Illiquid</b> and <b>Detail Analysis</b> (breakdown for one period with a donut chart).
+          Type</b>, <b>Liquid / Illiquid</b>, <b>Credit Rating</b> and <b>Detail Analysis</b> (breakdown for one period with a donut chart).
         </P>
+        <Note>
+          <b>Credit Rating</b> shows who stands behind your bank accounts and investments on the End Date, and how they are rated: the bank for
+          an account, the issuer for a bond, the company for a share, and the bonds inside a bond fund. The lowest of Moody's, S&amp;P and Fitch
+          counts. <b>Rate investments by</b> chooses what happens when a company has no rating: use the broker's (the default), leave it without
+          one, or look only at the banks and brokers. A bond never takes the broker's rating, because the broker does not pay it back. Click a
+          rating, a bank or a broker to see what is behind it. Ratings come from Static Data → <b>Institutions</b> and <b>Issuers</b>; link a
+          share or bond to its issuer in the security's Setup tab. Property, vehicles, other assets and what you owe are left out. For a past
+          date the rating of that day counts, once Oikos has seen it change; the bonds inside a fund always count at today's.
+        </Note>
         <Note>
           <b>Liquid / Illiquid</b> splits each period's net worth into what you could turn into cash within days — bank, cash, savings and
           investment accounts, less card balances — what you could not quickly — pensions, property, vehicles and other assets — and debts
@@ -1686,8 +1695,13 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <Ul>
           <li><b>Payees</b> — who you pay/receive from; supports merging duplicates, and a <b>Set Default Categories</b> button that recomputes every payee's Default Category from its own transaction history.</li>
           <li><b>Categories</b> — the Income/Expense/Transfer/etc. taxonomy; also mergeable.</li>
-          <li><b>Institutions</b> — banks, brokers, pension funds.</li>
-          <li><b>Issuers</b> — name + Moody's/S&amp;P/Fitch credit ratings for a security's issuer (bond issuers, fund providers, etc.); link one from a security's Setup tab — for bonds, this resolves Portfolio Analysis's Bond Quality view instead of "Direct / Unrated".</li>
+          <li><b>Institutions</b> — banks, brokers, pension funds, with their credit ratings.</li>
+          <li><b>Keeping credit ratings up to date</b> — in an institution's or issuer's window, <b>Last checked</b> and <b>Source</b> say when and where you
+            looked. When you change a rating, <b>Changed on</b> is the day the agency changed it; the old one is kept under <b>History</b>. Two alerts help: a
+            reminder when ratings were not checked for 90 days (change it in Tools → System → App Settings → <b>Credit Ratings</b>), and <b>Rating news</b> when a
+            headline in News says Moody's, S&amp;P, Fitch or DBRS changed the rating or outlook of a bank you use, a share you hold or a state whose bonds you hold.
+            News can miss some. Setting <b>Last checked</b> to the day of the headline or later clears the alert.</li>
+          <li><b>Issuers</b> — name + Moody's/S&amp;P/Fitch credit ratings for a security's issuer (bond issuers, fund providers, etc.); link one from a security's Setup tab — for bonds, this resolves Portfolio Analysis's Bond Quality view instead of "Direct / Unrated"; for shares too, it is the rating shown in Net Worth → Credit Rating.</li>
           <li><b>Accounts</b> — the full account list with type, currency, institution, active status, and a free-form <b>Notes</b> field (account type, holders, etc.), hidden by default in the grid. A credit card also has a <b>Statement day</b> (the day of the month its balance to be paid is issued — used by credit-card payment templates), and any cash or credit-card account can be set to <b>Exclude from balance alerts</b>.</li>
           <li><b>Tax Rules</b> — tax treatment per tax category: gains (rate and tax-return codes), dividends (rate, which is also the default when a dividend is entered, and codes) and interest (Interest Tax Rate, also used for crypto rewards). Double-click a cell to edit it.</li>
           <li><b>Instrument Tax</b> — overrides mapping a security's instrument type to a tax category.</li>

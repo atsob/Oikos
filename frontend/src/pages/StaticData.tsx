@@ -5,6 +5,7 @@ import { useShownCount, countText } from '@/lib/rowCount'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import AppGrid from '@/components/AppGrid'
 import CardRatesModal from '@/components/CardRates'
+import { RatingFields } from '@/components/RatingFields'
 import type { RowClickedEvent } from 'ag-grid-community'
 import {
   api,
@@ -14,12 +15,12 @@ import {
   getPayeeTransactions, getCategoryTransactions,
   getTaxCategoryRules, createTaxCategoryRule, updateTaxCategoryRule,
   getInstrumentTypeOverrides, createInstrumentTypeOverride, updateInstrumentTypeOverride,
-  getCreditRatings, getIssuers, upsertIssuer, getCountryList,
+  getIssuers, upsertIssuer, getCountryList,
   getAccountInterestRates, upsertAccountInterestRateSchedule, deleteAccountInterestRateSchedule,
 } from '@/lib/api'
 import { PageHeader, Input, Button, Spinner, Card, ColumnsMenu, CopyToExcelButton, AccountOptions } from '@/components/ui'
 import { useEscapeKey, AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
-import { fmtNum, fmtEur, todayLocal } from '@/lib/utils'
+import { fmtDate, fmtNum, fmtEur, todayLocal } from '@/lib/utils'
 import { INVESTMENT_ACCOUNT_TYPES, LINKABLE_ACCOUNT_TYPES, LOAN_LINKABLE_ASSET_TYPES, LOAN_TYPES, LOAN_LENGTH_UNITS } from '@/lib/accountTypes'
 import { PERIODICITIES } from '@/lib/txModal'
 import { Search, Plus, Trash2, Save, X, Pencil, ArrowRightLeft, Percent, Copy, Wand2, ArrowLeft } from 'lucide-react'
@@ -1320,18 +1321,6 @@ function InterestRatesModal({ account, onClose }: { account: Record<string, unkn
 }
 
 // ── Institutions modal for full edit ─────────────────────────────────────────
-// Shared Moody's/S&P/Fitch notch options, sourced from Credit_Ratings_LT — used
-// by both the Institutions modal and the Issuers modal below.
-function useRatingOptions() {
-  const { data = [] } = useQuery({ queryKey: ['credit-ratings'], queryFn: getCreditRatings, staleTime: Infinity })
-  const rows = data as Record<string, unknown>[]
-  return {
-    moodys: rows.map(r => String(r.moodys)),
-    sp: rows.map(r => String(r.sp)),
-    fitch: rows.map(r => String(r.fitch)),
-  }
-}
-
 function InstitutionsTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHandled }: {
   search: string; onSearchChange: (v: string) => void
   deepLinkEditId?: string | null; onDeepLinkHandled?: () => void
@@ -1342,7 +1331,6 @@ function InstitutionsTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHan
   const [form, setForm] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const ratingOptions = useRatingOptions()
 
   const { data = NO_ROWS, isLoading } = useQuery({ queryKey: ['institutions'], queryFn: () => getInstitutions() })
 
@@ -1398,6 +1386,7 @@ function InstitutionsTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHan
     try {
       await upsertInstitution({ id: editRow?.id ?? undefined, ...form })
       qc.invalidateQueries({ queryKey: ['institutions'] })
+      for (const k of ['ratings-history', 'credit-rating', 'triggered-alerts']) qc.invalidateQueries({ queryKey: [k] })
       setEditRow(null)
     } catch (e: unknown) {
       const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
@@ -1450,6 +1439,7 @@ function InstitutionsTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHan
     { field: 'moodys', headerName: "Moody's", width: 90 },
     { field: 'sp', headerName: 'S&P', width: 80 },
     { field: 'fitch', headerName: 'Fitch', width: 80 },
+    { field: 'ratings_checked', headerName: 'Ratings checked', width: 130, valueFormatter: (p: { value: unknown }) => p.value ? fmtDate(String(p.value)) : '' },
     { field: 'website', headerName: 'Website', flex: 1, minWidth: 140 },
     { field: 'contact', headerName: 'Contact', flex: 1, minWidth: 120 },
     {
@@ -1531,24 +1521,7 @@ function InstitutionsTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHan
               </select>
             </Field>
             <Field label="BIC Code"><Input value={form.bic ?? ''} onChange={e => set('bic', e.target.value)} placeholder="ABCDGRAA" maxLength={11} /></Field>
-            <Field label="Moody's">
-              <select className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" value={form.moodys ?? ''} onChange={e => set('moodys', e.target.value)}>
-                <option value="">— not rated —</option>
-                {ratingOptions.moodys.map(m => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </Field>
-            <Field label="S&P">
-              <select className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" value={form.sp ?? ''} onChange={e => set('sp', e.target.value)}>
-                <option value="">— not rated —</option>
-                {ratingOptions.sp.map(s => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </Field>
-            <Field label="Fitch">
-              <select className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" value={form.fitch ?? ''} onChange={e => set('fitch', e.target.value)}>
-                <option value="">— not rated —</option>
-                {ratingOptions.fitch.map(f => <option key={f} value={f}>{f}</option>)}
-              </select>
-            </Field>
+            <RatingFields kind="institution" saved={editRow} form={form} set={set} />
             <Field label="Contact"><Input value={form.contact ?? ''} onChange={e => set('contact', e.target.value)} /></Field>
             <Field label="Phone"><Input value={form.phone ?? ''} onChange={e => set('phone', e.target.value)} /></Field>
             <div className="col-span-2">
@@ -1571,16 +1544,18 @@ function InstitutionsTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHan
 }
 
 // ── Issuers Tab ───────────────────────────────────────────────────────────────
-function IssuersTab({ search, onSearchChange }: { search: string; onSearchChange: (v: string) => void }) {
+function IssuersTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHandled }: {
+  search: string; onSearchChange: (v: string) => void
+  deepLinkEditId?: string | null; onDeepLinkHandled?: () => void
+}) {
   const qc = useQueryClient()
   const [editRow, setEditRow] = useState<Record<string, unknown> | null>(null)
   const [form, setForm] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const ratingOptions = useRatingOptions()
   const { data: countryList = [] } = useQuery({ queryKey: ['country-list'], queryFn: getCountryList, staleTime: Infinity })
 
-  const { data = [], isLoading } = useQuery({ queryKey: ['issuers'], queryFn: () => getIssuers() })
+  const { data = NO_ROWS, isLoading } = useQuery({ queryKey: ['issuers'], queryFn: () => getIssuers() })
 
   const shownCount = useShownCount()
   const filtered = search
@@ -1593,6 +1568,15 @@ function IssuersTab({ search, onSearchChange }: { search: string; onSearchChange
     setError(null)
   }
 
+  // "?tab=Issuers&edit=123" (the credit rating alerts), as on Institutions.
+  if (useOnChange([deepLinkEditId, isLoading, data]) && deepLinkEditId && !isLoading) {
+    const row = (data as Record<string, unknown>[]).find(d => String(d.id) === deepLinkEditId)
+    if (row) openEdit(row)
+  }
+  useEffect(() => {
+    if (deepLinkEditId && !isLoading) onDeepLinkHandled?.()
+  }, [deepLinkEditId, isLoading]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const openNew = () => {
     setEditRow({})
     setForm({ name: '', moodys: '', sp: '', fitch: '', notes: '', country: '', is_government: '' })
@@ -1604,6 +1588,7 @@ function IssuersTab({ search, onSearchChange }: { search: string; onSearchChange
     try {
       await upsertIssuer({ id: editRow?.id ?? undefined, ...form })
       qc.invalidateQueries({ queryKey: ['issuers'] })
+      for (const k of ['ratings-history', 'credit-rating', 'triggered-alerts']) qc.invalidateQueries({ queryKey: [k] })
       setEditRow(null)
     } catch (e: unknown) {
       const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
@@ -1647,6 +1632,7 @@ function IssuersTab({ search, onSearchChange }: { search: string; onSearchChange
     { field: 'moodys', headerName: "Moody's", width: 90 },
     { field: 'sp', headerName: 'S&P', width: 80 },
     { field: 'fitch', headerName: 'Fitch', width: 80 },
+    { field: 'ratings_checked', headerName: 'Ratings checked', width: 130, valueFormatter: (p: { value: unknown }) => p.value ? fmtDate(String(p.value)) : '' },
     { field: 'country', headerName: 'Country', width: 90 },
     { field: 'is_government', headerName: 'Government', width: 110, valueFormatter: (p: { value: unknown }) => p.value == null ? '' : p.value ? 'Yes' : 'No' },
     { field: 'notes', headerName: 'Notes', flex: 2, minWidth: 160 },
@@ -1736,24 +1722,7 @@ function IssuersTab({ search, onSearchChange }: { search: string; onSearchChange
                 <option value="false">No — a company</option>
               </select>
             </Field>
-            <Field label="Moody's">
-              <select className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" value={form.moodys ?? ''} onChange={e => set('moodys', e.target.value)}>
-                <option value="">— not rated —</option>
-                {ratingOptions.moodys.map(m => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </Field>
-            <Field label="S&P">
-              <select className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" value={form.sp ?? ''} onChange={e => set('sp', e.target.value)}>
-                <option value="">— not rated —</option>
-                {ratingOptions.sp.map(s => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </Field>
-            <Field label="Fitch">
-              <select className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" value={form.fitch ?? ''} onChange={e => set('fitch', e.target.value)}>
-                <option value="">— not rated —</option>
-                {ratingOptions.fitch.map(f => <option key={f} value={f}>{f}</option>)}
-              </select>
-            </Field>
+            <RatingFields kind="issuer" saved={editRow} form={form} set={set} />
             <div className="col-span-2">
               <Field label="Notes">
                 <textarea className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm resize-none" rows={2} value={form.notes ?? ''} onChange={e => set('notes', e.target.value)} />
@@ -2241,7 +2210,8 @@ export default function StaticData() {
           {tab === 'Categories'   && <CategoriesTab search={search} onSearchChange={setSearch} />}
           {tab === 'Institutions' && <InstitutionsTab search={search} onSearchChange={setSearch}
             deepLinkEditId={deepLinkTab === 'Institutions' ? deepLinkEditId : null} onDeepLinkHandled={clearDeepLink} />}
-          {tab === 'Issuers' && <IssuersTab search={search} onSearchChange={setSearch} />}
+          {tab === 'Issuers' && <IssuersTab search={search} onSearchChange={setSearch}
+            deepLinkEditId={deepLinkTab === 'Issuers' ? deepLinkEditId : null} onDeepLinkHandled={clearDeepLink} />}
           {tab === 'Accounts'     && <AccountsTab search={search} onSearchChange={setSearch} />}
           {tab === 'Tax Rules'      && <TaxRulesTab />}
           {tab === 'Instrument Tax' && <InstrumentTaxTab />}

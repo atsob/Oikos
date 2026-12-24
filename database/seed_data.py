@@ -67,6 +67,9 @@ CURRENCIES = [('AED', 'EMIRATI DIRHAM'),
 # Retired currencies, kept for old transactions: Download_FX starts off, since Yahoo has no rate for them.
 CURRENCIES_NO_FX = ('CYP',)
 
+# When the ratings below were last checked: change it whenever they are.
+RATINGS_CHECKED = '2026-12-23'
+
 # (name, type, bic_code, website, notes, moodys, s_p, fitch)
 INSTITUTIONS = [('ABN AMRO BANK', 'Bank', 'ABNANL2A', 'www.abnamro.nl', None, 'Aa3', 'A', 'AA-'),
  ('CAPITAL.COM', 'Broker', 'CPLMCY22', 'www.capital.com', None, None, None, None),
