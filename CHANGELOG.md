@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-25
+
+### Improved
+- **Home Inventory: property and room are now separate.** Each item has a Property (a home, a holiday house, a storage unit) and a Room, with a column and a list to filter by for each. With more than one property, a table shows what you paid and the cost to replace for each, for example for its insurance. Places written as "Home - Kitchen" are separated for you; one without " - " becomes the property, so move it to Room if it was a room.
+
 ## 2026-12-24
 
 ### Added

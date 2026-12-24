@@ -1812,7 +1812,8 @@ CREATE TABLE IF NOT EXISTS Inventory_Items (
     Inventory_Items_Id SERIAL PRIMARY KEY,
     Name              VARCHAR(200) NOT NULL,
     Item_Type         VARCHAR(80),
-    Location          VARCHAR(80),
+    Location          VARCHAR(80),          -- the property; the room in it is Room
+    Room              VARCHAR(80),
     Purchase_Date     DATE,
     Price             NUMERIC(14,2),
     Currency          VARCHAR(3) NOT NULL DEFAULT 'EUR',

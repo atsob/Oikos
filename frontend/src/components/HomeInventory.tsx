@@ -13,17 +13,20 @@ import { usePhone } from '@/lib/useMedia'
 import { fmtCur, fmtDate, fmtEur } from '@/lib/utils'
 
 // Belongings for insurance and warranties, not part of net worth. Server side: database/inventory.py.
-type Form = Record<'name' | 'item_type' | 'location' | 'purchase_date' | 'price' | 'currency' | 'replacement_value' | 'warranty_until' | 'serial_number' | 'status' | 'notes', string>
+type Form = Record<'name' | 'item_type' | 'location' | 'room' | 'purchase_date' | 'price' | 'currency' | 'replacement_value' | 'warranty_until' | 'serial_number' | 'status' | 'notes', string>
   & { transactions_id: number | null; linked: string | null }
 const str = (v: unknown) => v == null ? '' : String(v)
 const txLabel = (date: unknown, payee: unknown, amount: unknown, currency: unknown, account: unknown) =>
   `${fmtDate(str(date))} · ${str(payee) || 'Transaction'} · ${fmtCur(Number(amount), str(currency) || 'EUR')} (${str(account)})`
 
 const formOf = (i: InventoryItem | null): Form => ({
-  name: str(i?.name), item_type: str(i?.item_type), location: str(i?.location), purchase_date: str(i?.purchase_date), price: str(i?.price), currency: i?.currency ?? 'EUR',
+  name: str(i?.name), item_type: str(i?.item_type), location: str(i?.location), room: str(i?.room), purchase_date: str(i?.purchase_date), price: str(i?.price), currency: i?.currency ?? 'EUR',
   replacement_value: str(i?.replacement_value), warranty_until: str(i?.warranty_until), serial_number: str(i?.serial_number), status: i?.status ?? 'owned', notes: str(i?.notes),
   transactions_id: i?.transactions_id ?? null, linked: i?.transactions_id ? txLabel(i.tx_date, i.tx_payee, i.tx_amount, i.tx_currency, i.tx_account) : null,
 })
+
+const names = (items: InventoryItem[], k: 'location' | 'room' | 'item_type') => [...new Set(items.map(i => i[k]).filter(v => v != null))].sort((a, b) => a.localeCompare(b))
+const NO_PLACE = ' '            // the choice for items without a property: names are saved trimmed, so none is a space
 
 function warranty(i: InventoryItem) {
   if (!i.warranty_until) return <span className="text-slate-400">—</span>
@@ -51,7 +54,7 @@ function PurchaseSearch({ onPick }: { onPick: (r: Record<string, unknown>) => vo
   )
 }
 
-function ItemWindow({ item, statuses, rooms, types, onClose }: { item: InventoryItem | null; statuses: string[]; rooms: string[]; types: string[]; onClose: () => void }) {
+function ItemWindow({ item, items, statuses, onClose }: { item: InventoryItem | null; items: InventoryItem[]; statuses: string[]; onClose: () => void }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [f, setF] = useState<Form>(() => formOf(item))
@@ -59,6 +62,9 @@ function ItemWindow({ item, statuses, rooms, types, onClose }: { item: Inventory
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEscapeKey(onClose)
+  const place = f.location.trim()
+  const known = items.some(i => i.location === place)
+  const rooms = names(known ? items.filter(i => i.location === place) : items, 'room')      // only the rooms of the property chosen, when it has items already
   const set = (k: keyof Form, v: string) => setF(o => ({ ...o, [k]: v }))
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['inventory'] }), qc.invalidateQueries({ queryKey: ['triggered-alerts'] })])
   const field = (k: keyof Form, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
@@ -102,7 +108,8 @@ function ItemWindow({ item, statuses, rooms, types, onClose }: { item: Inventory
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="sm:col-span-2">{field('name', 'Name *', { placeholder: 'e.g. Washing machine' })}</div>
-          {field('location', 'Room or place', { list: 'inv-rooms' })}
+          {field('location', 'Property', { list: 'inv-places', placeholder: 'e.g. Home' })}
+          {field('room', 'Room', { list: 'inv-rooms', placeholder: 'e.g. Kitchen' })}
           {field('item_type', 'Kind', { list: 'inv-types', placeholder: 'e.g. Appliances' })}
           {field('purchase_date', 'Bought on', { type: 'date' })}
           <div className="grid grid-cols-3 gap-2"><div className="col-span-2">{field('price', 'Price', { type: 'number', step: '0.01', min: 0 })}</div>{field('currency', 'Currency', { maxLength: 3 })}</div>
@@ -112,8 +119,9 @@ function ItemWindow({ item, statuses, rooms, types, onClose }: { item: Inventory
           <label className="text-xs font-medium text-slate-500 block">Status<Select className="mt-1 w-full" value={f.status} onChange={e => set('status', e.target.value)}>{statuses.map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</Select></label>
           <label className="text-xs font-medium text-slate-500 block sm:col-span-2">Notes<textarea className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm font-normal bg-transparent" rows={2} value={f.notes} onChange={e => set('notes', e.target.value)} /></label>
         </div>
+        <datalist id="inv-places">{names(items, 'location').map(r => <option key={r} value={r} />)}</datalist>
         <datalist id="inv-rooms">{rooms.map(r => <option key={r} value={r} />)}</datalist>
-        <datalist id="inv-types">{types.map(r => <option key={r} value={r} />)}</datalist>
+        <datalist id="inv-types">{names(items, 'item_type').map(r => <option key={r} value={r} />)}</datalist>
         <Attachments owner="item" id={item?.id} pending={files} onPending={setFiles} title="Files of this item" onChanged={() => void refresh()} />
         {item?.transactions_id && f.transactions_id === item.transactions_id && <Attachments owner="transaction" id={item.transactions_id} readOnly title="Receipts of the purchase transaction" />}
         {error && <p className="text-sm text-red-600">{error}</p>}
@@ -144,7 +152,8 @@ function columns(open: (i: Item) => void): Col[] {
     { colId: 'name', headerName: 'Item', ...TEXT, ...WRAP, sort: 'asc', flex: 2, minWidth: 150,
       valueGetter: p => p.data ? p.data.name + (p.data.status === 'owned' ? '' : ` (${p.data.status})`) : '',
       cellRenderer: ({ value, data }: { value: string; data: Item }) => <button className="font-medium text-blue-600 hover:underline text-left" onClick={() => open(data)}>{value}</button> },
-    { field: 'location', headerName: 'Room', ...TEXT, ...WRAP, flex: 1, minWidth: 100 },
+    { field: 'location', headerName: 'Property', ...TEXT, ...WRAP, flex: 1, minWidth: 96 },
+    { field: 'room', headerName: 'Room', ...TEXT, ...WRAP, flex: 1, minWidth: 90 },
     { field: 'item_type', headerName: 'Kind', ...TEXT, ...WRAP, flex: 1, minWidth: 94 },
     { field: 'purchase_date', headerName: 'Bought', ...DAY, width: 118,
       cellRenderer: ({ valueFormatted, data }: { valueFormatted: string; data: Item }) => <span className="whitespace-nowrap">{valueFormatted}{data.transactions_id && <span title="Linked to its transaction"><Link2 size={12} className="inline ml-1 text-slate-400" /></span>}</span> },
@@ -165,13 +174,14 @@ function columns(open: (i: Item) => void): Col[] {
 export default function HomeInventory() {
   const { data, isLoading } = useQuery({ queryKey: ['inventory'], queryFn: getInventory })
   const [q, setQ] = useState('')
+  const [place, setPlace] = useState('')
   const [room, setRoom] = useState('')
   const [kind, setKind] = useState('')
   const [gone, setGone] = useState(false)
   const [open, setOpen] = useState<InventoryItem | 'new' | null>(null)
   const phone = usePhone()                    // there the list is cards, without column filters
   const colDefs = useMemo(() => columns(setOpen), [])
-  const gridCols = useGridColumnState('home-inventory', colDefs)
+  const gridCols = useGridColumnState('home-inventory-places', colDefs)      // a new key when Property and Room became two columns: a layout kept from before would put Room last
   const gridScroll = useGridScrollState('home-inventory')
   const gridFilter = useGridFilterState('home-inventory')
   const { gridApi, onGridReady } = useGridApi(api => { if (gridFilter.filterModel) api.setFilterModel(gridFilter.filterModel) })
@@ -182,18 +192,22 @@ export default function HomeInventory() {
     setKept(old => old && old.size === ids.size && [...ids].every(id => old.has(id)) ? old : ids)      // a new Set each time would redraw the grid without end
   }, [])
   const items = useMemo(() => data?.items ?? [], [data])
-  const rooms = useMemo(() => [...new Set(items.map(i => i.location).filter(v => v != null))].sort(), [items])
-  const types = useMemo(() => [...new Set(items.map(i => i.item_type).filter(v => v != null))].sort(), [items])
+  const places = useMemo(() => names(items, 'location'), [items])
+  const at = useCallback((i: Item) => !place || (place === NO_PLACE ? !i.location : i.location === place), [place])
+  const rooms = useMemo(() => names(items.filter(at), 'room'), [items, at])
+  const types = useMemo(() => names(items, 'item_type'), [items])
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase()
-    return items.filter(i => (gone || i.status === 'owned') && (!room || i.location === room) && (!kind || i.item_type === kind)
-      && (!s || [i.name, i.item_type, i.location, i.serial_number, i.notes, i.tx_payee].some(v => v?.toLowerCase().includes(s))))
-  }, [items, q, room, kind, gone])
+    return items.filter(i => (gone || i.status === 'owned') && at(i) && (!room || i.room === room) && (!kind || i.item_type === kind)
+      && (!s || [i.name, i.item_type, i.location, i.room, i.serial_number, i.notes, i.tx_payee].some(v => v?.toLowerCase().includes(s))))
+  }, [items, q, at, room, kind, gone])
   if (isLoading) return <div className="flex justify-center py-12"><Spinner /></div>
   const shown = phone || !kept ? rows : rows.filter(i => kept.has(i.id))
   const owned = shown.filter(i => i.status === 'owned')
-  const paid = owned.reduce((t, i) => t + (i.price_eur ?? 0), 0)
-  const replace = owned.reduce((t, i) => t + (i.replacement_eur ?? i.price_eur ?? 0), 0)
+  const sums = (l: Item[]) => ({ count: l.length, paid: l.reduce((t, i) => t + (i.price_eur ?? 0), 0), replace: l.reduce((t, i) => t + (i.replacement_eur ?? i.price_eur ?? 0), 0) })
+  const { paid, replace } = sums(owned)
+  const perPlace = [...places, null].map(p => ({ place: p, ...sums(owned.filter(i => (i.location ?? null) === p)) })).filter(p => p.count)
+  const choosePlace = (p: string) => { setPlace(p); setRoom('') }
   const covered = owned.filter(i => (i.warranty_days ?? -1) >= 0)
   const soon = covered.filter(i => (i.warranty_days ?? 0) <= 30).length
   const noReceipt = owned.filter(i => !i.files).length
@@ -208,6 +222,7 @@ export default function HomeInventory() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <Input className="w-56" value={q} onChange={e => setQ(e.target.value)} placeholder="Search…" aria-label="Search the inventory" />
+        <Select className="w-44" value={place} onChange={e => choosePlace(e.target.value)} aria-label="Property"><option value="">Every property</option>{places.map(r => <option key={r}>{r}</option>)}{items.some(i => !i.location) && <option value={NO_PLACE}>No property</option>}</Select>
         <Select className="w-44" value={room} onChange={e => setRoom(e.target.value)} aria-label="Room"><option value="">Every room</option>{rooms.map(r => <option key={r}>{r}</option>)}</Select>
         <Select className="w-44" value={kind} onChange={e => setKind(e.target.value)} aria-label="Kind"><option value="">Every kind</option>{types.map(r => <option key={r}>{r}</option>)}</Select>
         <label className="flex items-center gap-1.5 text-sm text-slate-500"><input type="checkbox" checked={gone} onChange={e => setGone(e.target.checked)} /> Show items no longer owned</label>
@@ -216,6 +231,18 @@ export default function HomeInventory() {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {tiles.map(t => <div key={t.label} className="bg-slate-50 rounded-lg p-3"><p className="text-xs text-slate-500 mb-1">{t.label}</p><p className="text-sm font-bold tabular-nums">{t.value}</p>{t.sub && <p className="text-xs text-slate-400 mt-0.5">{t.sub}</p>}</div>)}
       </div>
+      {(perPlace.length > 1 || place) && (
+        <Card><CardBody>
+          <table className="w-full max-w-2xl text-sm">
+            <thead><tr className="text-xs text-slate-500 border-b border-slate-200"><th className="text-left font-medium py-1.5">Property</th><th className="text-right font-medium">Items</th><th className="text-right font-medium">Paid</th><th className="text-right font-medium">Cost to replace</th></tr></thead>
+            <tbody>{perPlace.map(p => (
+              <tr key={p.place ?? NO_PLACE} className="border-b border-slate-100 last:border-0">
+                <td className="py-1.5"><button className="text-blue-600 hover:underline text-left" title={place ? 'Show every property' : 'Show only this property'} onClick={() => choosePlace(place ? '' : p.place ?? NO_PLACE)}>{p.place ?? 'No property'}</button></td>
+                <td className="text-right tabular-nums">{p.count}</td><td className="text-right tabular-nums">{fmtEur(p.paid)}</td><td className="text-right tabular-nums">{fmtEur(p.replace)}</td>
+              </tr>))}</tbody>
+          </table>
+        </CardBody></Card>
+      )}
       <Card><CardBody>
         {!items.length ? <p className="text-sm text-slate-500 text-center py-8">Nothing here yet. Add what you would have to claim for or repair: appliances, electronics, furniture, jewellery.</p> : (
           <div data-sheet="Home inventory">
@@ -249,7 +276,7 @@ export default function HomeInventory() {
         )}
         <p className="text-xs text-slate-400 mt-2">A record for insurance and repairs. It is not counted in your net worth.</p>
       </CardBody></Card>
-      {open && <ItemWindow item={open === 'new' ? null : open} statuses={data?.statuses ?? ['owned']} rooms={rooms} types={types} onClose={() => setOpen(null)} />}
+      {open && <ItemWindow item={open === 'new' ? null : open} items={items} statuses={data?.statuses ?? ['owned']} onClose={() => setOpen(null)} />}
     </div>
   )
 }

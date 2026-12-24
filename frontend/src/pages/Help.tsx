@@ -1595,7 +1595,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
 
         <H3>🏠 Home Inventory</H3>
         <P>
-          Your belongings, for an insurance claim or a repair: what they are, the room, price, cost to replace, serial number and the end of the warranty, with receipts and photos. For admins only, and not part of Net Worth.
+          Your belongings, for an insurance claim or a repair: what they are, the property and the room, price, cost to replace, serial number and the end of the warranty, with receipts and photos. For admins only, and not part of Net Worth.
         </P>
         <Note>
           An item can be linked to the <b>transaction that paid for it</b>: find the purchase in the item's window, and its date and price are filled in and its receipts shown. The link is optional, for gifts and older things,
@@ -1604,8 +1604,13 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         </Note>
 
         <P>
+          <b>Property</b> is the home, holiday house or storage unit an item is in, and <b>Room</b> the room there; both suggest the names you used before. Choose a property above the list to see only its items and its rooms.
+          With more than one property, a table shows how many items each has, what you paid and what replacing them would cost, for example to insure each home for the right amount. Click a property in it to see only that one, and again to see them all.
+          If you wrote both in one field before, such as <i>Home - Kitchen</i>, they were separated for you; a place without <i> - </i> is now the property, so move it to Room if it was one.
+        </P>
+        <P>
           Click a <b>column header</b> to sort by it, and use the filter icon in the header to filter, for example a price above 500, a purchase date before 2020, or items <b>Without a receipt</b>. You can combine filters, and the totals at the top follow them.
-          Your sorting and column filters are kept for next time; <b>Clear Filters</b> removes the filters. <b>Columns</b> shows or hides columns, including Status and Notes. On a phone, use the search box, the room and kind lists and <b>Sort</b>.
+          Your sorting and column filters are kept for next time; <b>Clear Filters</b> removes the filters. <b>Columns</b> shows or hides columns, including Status and Notes. On a phone, use the search box, the property, room and kind lists and <b>Sort</b>.
         </P>
 
         <H3>🏖️ Financial Planning</H3>

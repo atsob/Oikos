@@ -262,7 +262,7 @@ export const attachmentUrl = (owner: FileOwner, id: number, fileId: number) => `
 
 // ── Home inventory ────────────────────────────────────────────────────────────
 export interface InventoryItem {
-  id: number; name: string; item_type: string | null; location: string | null; purchase_date: string | null; price: number | null; currency: string; replacement_value: number | null
+  id: number; name: string; item_type: string | null; location: string | null; room: string | null; purchase_date: string | null; price: number | null; currency: string; replacement_value: number | null
   warranty_until: string | null; warranty_days: number | null; serial_number: string | null; status: string; notes: string | null
   transactions_id: number | null; tx_date: string | null; tx_amount: number | null; tx_payee: string | null; tx_account: string | null; tx_currency: string | null
   files: number; price_eur: number | null; replacement_eur: number | null

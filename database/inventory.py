@@ -19,6 +19,7 @@ SCHEMA = [
         Name              VARCHAR(200) NOT NULL,
         Item_Type         VARCHAR(80),
         Location          VARCHAR(80),
+        Room              VARCHAR(80),
         Purchase_Date     DATE,
         Price             NUMERIC(14,2),
         Currency          VARCHAR(3) NOT NULL DEFAULT 'EUR',
@@ -30,6 +31,14 @@ SCHEMA = [
         Transactions_Id   INTEGER,
         Created_At        TIMESTAMPTZ NOT NULL DEFAULT now()
     )""",
+    # Location is the property (a home, a holiday house, a storage unit). It held the room as well until Room was added: "Home - Kitchen" is taken apart then, once.
+    """DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'inventory_items' AND column_name = 'room') THEN
+            ALTER TABLE Inventory_Items ADD COLUMN Room VARCHAR(80);
+            UPDATE Inventory_Items SET Location = btrim(split_part(Location, ' - ', 1)), Room = btrim(substr(Location, strpos(Location, ' - ') + 3))
+             WHERE btrim(split_part(Location, ' - ', 1)) <> '' AND btrim(substr(Location, strpos(Location, ' - ') + 3)) <> '' AND strpos(Location, ' - ') > 0;
+        END IF;
+    END $$""",
 ]
 
 
@@ -59,7 +68,7 @@ def list_items() -> dict:
         cur.execute("""
             WITH fx AS (SELECT DISTINCT ON (h.Currencies_Id_1) c.Currencies_ShortName AS code, h.FX_Rate FROM Historical_FX h
                         JOIN Currencies c ON c.Currencies_Id = h.Currencies_Id_1 ORDER BY h.Currencies_Id_1, h.Date DESC)
-            SELECT i.Inventory_Items_Id AS id, i.Name AS name, i.Item_Type AS item_type, i.Location AS location, i.Purchase_Date::text AS purchase_date,
+            SELECT i.Inventory_Items_Id AS id, i.Name AS name, i.Item_Type AS item_type, i.Location AS location, i.Room AS room, i.Purchase_Date::text AS purchase_date,
                    i.Price::float AS price, i.Currency AS currency, i.Replacement_Value::float AS replacement_value, i.Warranty_Until::text AS warranty_until,
                    (i.Warranty_Until - CURRENT_DATE) AS warranty_days, i.Serial_Number AS serial_number, i.Status AS status, i.Notes AS notes,
                    t.Transactions_Id AS transactions_id, t.Date::text AS tx_date, t.Total_Amount::float AS tx_amount,
@@ -91,7 +100,7 @@ def save(data: dict, item_id: int | None = None) -> int:
         raise ValueError("Unknown status")
     text = lambda k, n: (str(data.get(k) or "").strip()[:n] or None)
     tx = int(data["transactions_id"]) if data.get("transactions_id") else None
-    vals = {"Name": name[:200], "Item_Type": text("item_type", 80), "Location": text("location", 80), "Purchase_Date": _date(data.get("purchase_date"), "The purchase date"),
+    vals = {"Name": name[:200], "Item_Type": text("item_type", 80), "Location": text("location", 80), "Room": text("room", 80), "Purchase_Date": _date(data.get("purchase_date"), "The purchase date"),
             "Price": _money(data.get("price"), "The price"), "Currency": (text("currency", 3) or "EUR").upper(),
             "Replacement_Value": _money(data.get("replacement_value"), "The replacement value"), "Warranty_Until": _date(data.get("warranty_until"), "The end of the warranty"),
             "Serial_Number": text("serial_number", 120), "Status": status, "Notes": text("notes", 4000), "Transactions_Id": tx}
