@@ -784,7 +784,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           counts. <b>Rate investments by</b> chooses what happens when a company has no rating: use the broker's (the default), leave it without
           one, or look only at the banks and brokers. A bond never takes the broker's rating, because the broker does not pay it back. Click a
           rating, a bank or a broker to see what is behind it. Ratings come from Static Data → <b>Institutions</b> and <b>Issuers</b>; link a
-          share or bond to its issuer in the security's Setup tab. Property, vehicles, other assets and what you owe are left out. For a past
+          share or bond to its issuer in the security's Setup tab. Property, vehicles, other assets and what you owe
+          (overdrawn accounts too) are left out; <b>From here to your Net Worth</b> adds them back, so the page matches the other tabs. For a past
           date the rating of that day counts, once Oikos has seen it change; the bonds inside a fund always count at today's.
         </Note>
         <Note>

@@ -27,6 +27,13 @@ function rate(l: RatingLine, basis: Basis): Omit<Rated, 'key' | 'line' | 'holder
   return { band: NONE, rating: '—', by: '—', name: l.own_name ?? '—' }
 }
 
+/** How a left-out account is called in the breakdown that leads to Net Worth. */
+function leftOutLabel(l: RatingLine): string {
+  if (l.left_out === 'property') return ({ Vehicle: 'Vehicles', 'Real Estate': 'Real estate' } as Record<string, string>)[l.account_type] ?? 'Other assets'
+  return ({ 'Credit Card': 'Credit cards', Loan: 'Loans', Liability: 'Other liabilities', Margin: 'Margin loans' } as Record<string, string>)[l.account_type]
+    ?? `Overdrawn accounts (${l.account_type})`
+}
+
 function Kpi({ label, value, note, tone }: { label: string; value: string; note: string; tone: string }) {
   return (
     <div className="bg-white rounded-lg border border-slate-200 p-3">
@@ -44,9 +51,10 @@ export default function CreditRating({ endDate, includes }: { endDate: string; i
   const [holder, setHolder] = useState<string | null>(null)
   const { data, isLoading, error } = useQuery({ queryKey: ['credit-rating', endDate], queryFn: () => getCreditRating(endDate) })
 
-  const { rows, property, owed } = useMemo(() => {
+  const { rows, leftOut } = useMemo(() => {
     const mine = (data?.lines ?? []).filter(l => includes(l.accounts_id))
-    const left = (k: string) => mine.filter(l => l.left_out === k).reduce((s, l) => s + l.value_eur, 0)
+    const left = new Map<string, number>()
+    for (const l of mine) if (l.left_out) left.set(leftOutLabel(l), (left.get(leftOutLabel(l)) ?? 0) + l.value_eur)
     // one row per account, security and rating: a fund can hold two parts of the same rating
     const m = new Map<string, Rated>()
     for (const l of mine) {
@@ -57,7 +65,7 @@ export default function CreditRating({ endDate, includes }: { endDate: string; i
       if (had) had.value += l.value_eur
       else m.set(key, { key, line: l, ...r, holder: l.holder ?? 'No institution', kind: l.kind, value: l.value_eur })
     }
-    return { rows: [...m.values()], property: left('property'), owed: left('owed') }
+    return { rows: [...m.values()], leftOut: [...left].map(([label, value]) => ({ label, value })).filter(x => Math.abs(x.value) >= 0.005).sort((a, b) => b.value - a.value) }
   }, [data, includes, basis])
 
   const total = rows.reduce((s, r) => s + r.value, 0)
@@ -108,7 +116,8 @@ export default function CreditRating({ endDate, includes }: { endDate: string; i
         <Kpi label="No rating" value={fmtEur(none)} note={pct(none)} tone="text-slate-500" />
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        <div data-sheet="Credit rating">
+        <div className="space-y-6">
+          <div data-sheet="Credit rating">
           <h3 className="text-sm font-semibold text-slate-700 mb-2">By rating{holder ? ` — ${holder}` : ''}</h3>
           <div className="border border-slate-200 rounded-lg overflow-auto">
             <table className="w-full text-sm">
@@ -125,6 +134,23 @@ export default function CreditRating({ endDate, includes }: { endDate: string; i
               </tbody>
             </table>
           </div>
+        </div>
+        {leftOut.length > 0 && (
+          <div data-sheet="To Net Worth">
+            <h3 className="text-sm font-semibold text-slate-700 mb-2">From here to your Net Worth</h3>
+            <div className="border border-slate-200 rounded-lg overflow-auto">
+              <table className="w-full text-sm">
+                <thead className={HEAD}><tr><th className={TH}>Part of Net Worth</th><th className={THR}>Value (€)</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  <tr><td className={TD}>Bank accounts and investments</td><td className={TDR}>{fmtEur(total)}</td></tr>
+                  {leftOut.map(x => <tr key={x.label}><td className={TD}>{x.label}</td><td className={`${TDR} ${x.value < 0 ? 'text-red-600' : ''}`}>{fmtEur(x.value)}</td></tr>)}
+                  <tr className="font-semibold"><td className={TD}>Net Worth</td><td className={TDR}>{fmtEur(leftOut.reduce((s, x) => s + x.value, total))}</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs text-slate-400 mt-1">Property and other things you own have nobody who must pay you back, and debts are money you owe, so neither has a rating here.</p>
+          </div>
+        )}
         </div>
         <div data-sheet="Banks and brokers">
           <h3 className="text-sm font-semibold text-slate-700 mb-2">Where it is held{band ? ` — ${band}` : ''}</h3>
@@ -184,9 +210,6 @@ export default function CreditRating({ endDate, includes }: { endDate: string; i
         </div>
       </div>
       <p className="text-xs text-slate-400 max-w-4xl">
-        {(Math.abs(property) >= 0.005 || Math.abs(owed) >= 0.005) && <>Left out: {[
-          Math.abs(property) >= 0.005 && `property, vehicles and other assets (${fmtEur(property)})`, Math.abs(owed) >= 0.005 && `what you owe (${fmtEur(owed)})`,
-        ].filter(Boolean).join(' and ')}. </>}
         For a past date the rating of that day counts, once Oikos has seen it change; the bonds inside a fund always count at today's. Set ratings in Static Data → Institutions and Issuers, and link a share or bond to its issuer in the security's Setup tab. A bond without a rated issuer stays
         under No rating: the broker does not pay it back.
       </p>

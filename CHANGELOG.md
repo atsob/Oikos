@@ -9,6 +9,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Credit ratings that stay up to date.** An institution or issuer now has the day its ratings were last checked, a link to where, and a history of what they were before, which Credit Rating uses for past dates. An alert reminds you when ratings were not checked for 90 days (you can change this in App Settings), and another tells you when a headline in News says a rating or outlook changed for a bank you use, a share you hold or a state whose bonds you hold.
 
 ### Improved
+- **Credit Rating shows how it adds up to your Net Worth.** A small table starts from your bank accounts and investments, adds your property and other assets, takes off what you owe, overdrawn accounts included, and ends at the Net Worth of the other tabs.
 - **Labels is now a tab of Income & Expense,** next to Top Categories and Top Payees. It keeps its own dates, so a trip or a renovation is still added up across years. The tabs of Income & Expense are now above its filters.
 - **More to do in the Labels report.** YTD and Last Year next to the dates. Click a category, account or year to see only what belongs to it in the other tables and in the transactions; click it again to show all. Double-click a transaction, or use its pencil, to edit it there, for example to take the label off.
 - **Take a label off many transactions in the Labels report.** Tick some of the transactions shown, or all of them, and choose **Remove label**. Whatever the filters hide is left alone, and Undo brings the labels back.
