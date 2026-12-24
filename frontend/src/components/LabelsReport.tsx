@@ -4,11 +4,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { AccountLink, Button, Card, CardBody, Input, Spinner, Tooltip } from '@/components/ui'
 import { TxModal } from '@/components/TxModal'
-import { deleteLabel, getAccounts, getCategories, getLabelLines, getLabelsReport, getPayees, getTransactionById, saveLabel, type LabelLine, type LabelTotal } from '@/lib/api'
+import { batchSetLabels, deleteLabel, getAccounts, getCategories, getLabelLines, getLabelsReport, getPayees, getTransactionById, saveLabel, type LabelLine, type LabelTotal } from '@/lib/api'
 import { usePersist } from '@/lib/hooks'
 import { useRole } from '@/lib/auth'
 import { useExporting } from '@/lib/exportTable'
 import { useTxModal } from '@/lib/txModal'
+import { usePhone } from '@/lib/useMedia'
 import { fmtCur, fmtDate, fmtEur, todayLocal } from '@/lib/utils'
 
 // What each label adds up to, across accounts, categories and years. Server side: database/labels.py.
@@ -48,14 +49,16 @@ const byYear = (l: LabelLine) => l.date.slice(0, 4)
 const KEYS = [byCategory, byAccount, byYear]
 const TITLES = ['By category', 'By account', 'By year']
 
+const CHANGED = ['label-lines', 'labels-report', 'labels', 'register-cards', 'accounts', 'ie-full', 'global-search']
+const transactions = (n: number) => `${n} transaction${n === 1 ? '' : 's'}`
+
 function useLabelTx() {
   const qc = useQueryClient()
+  const refresh = () => { for (const k of CHANGED) void qc.invalidateQueries({ queryKey: [k] }) }
   const { data: payees = [] } = useQuery({ queryKey: ['payees'], queryFn: () => getPayees() })
   const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: () => getCategories() })
   const { data: accounts = [] } = useQuery({ queryKey: ['accounts'], queryFn: () => getAccounts() })
-  const tx = useTxModal({
-    onSaved: () => { for (const k of ['label-lines', 'labels-report', 'labels', 'register-cards', 'accounts', 'ie-full']) void qc.invalidateQueries({ queryKey: [k] }) },
-  })
+  const tx = useTxModal({ onSaved: refresh })
   const { openEdit } = tx
   const edit = async (id: number) => {
     const t = await getTransactionById(id)
@@ -67,14 +70,17 @@ function useLabelTx() {
       onSave={tx.handleSave} onDelete={tx.form.id ? tx.handleDelete : undefined} onDuplicate={tx.form.id ? tx.duplicate : undefined} onClose={tx.close}
       onPayeeCreated={added('payees')} onCategoryCreated={added('categories')} error={tx.saveError} />
   )
-  return { edit, modal }
+  return { edit, modal, refresh }
 }
 
 function LabelDetail({ label, from, to }: { label: LabelTotal; from: string; to: string }) {
   const navigate = useNavigate()
   const exporting = useExporting()
   const { readOnly } = useRole()
-  const { edit, modal } = useLabelTx()
+  const phone = usePhone()
+  const { edit, modal, refresh } = useLabelTx()
+  const [ticked, setTicked] = useState<Set<number>>(new Set())
+  const [removing, setRemoving] = useState(false)
   const [openError, setOpenError] = useState<string | null>(null)
   const { data: all = [], isLoading } = useQuery({ queryKey: ['label-lines', label.id, from, to], queryFn: () => getLabelLines(label.id, from, to), placeholderData: p => p })
   // The chosen row of each table (category, account, year). One that is no longer there, after an edit or other dates, counts as not chosen.
@@ -86,6 +92,26 @@ function LabelDetail({ label, from, to }: { label: LabelTotal; from: string; to:
   const shown = useMemo(() => matching(-1), [matching])
   const filtered = chosen.some(k => k !== null)
   const open = (id: number) => { setOpenError(null); edit(id).catch((e: unknown) => setOpenError(e instanceof Error ? e.message : 'Could not open the transaction')) }
+  // Only what is on screen counts as ticked: one hidden by a filter is left alone, and is ticked again when it comes back
+  const shownIds = [...new Set(shown.map(l => l.id))]
+  const selected = shownIds.filter(id => ticked.has(id))
+  const canTick = !readOnly && !exporting
+  const tick = (ids: number[], on: boolean) => setTicked(prev => { const next = new Set(prev); for (const id of ids) { if (on) next.add(id); else next.delete(id) } return next })
+  const takeOff = async () => {
+    // The label goes off a whole transaction. Say so when other splits of it, hidden by the filter, carry it too.
+    const lines = (of: LabelLine[]) => { const n = new Map<number, number>(); for (const l of of) n.set(l.id, (n.get(l.id) ?? 0) + 1); return n }
+    const every = lines(all), here = lines(shown)
+    const partly = selected.filter(id => every.get(id) !== here.get(id)).length
+    if (partly && !window.confirm(`${partly === selected.length ? (partly === 1 ? 'This transaction has' : 'These transactions have') : `${partly} of the ${selected.length} transactions ${partly === 1 ? 'has' : 'have'}`} other splits with this label that the filter hides. The label is taken off all their splits.\n\nTo change a single split, edit the transaction instead. Continue?`)) return
+    setOpenError(null); setRemoving(true)
+    try {
+      await batchSetLabels(selected, [], [label.id])
+      setTicked(new Set())
+      refresh()
+    } catch (e) { setOpenError(e instanceof Error ? e.message : 'The label was not removed') } finally { setRemoving(false) }
+  }
+  const tickAll = <input type="checkbox" aria-label="Tick all transactions shown" checked={selected.length > 0 && selected.length === shownIds.length}
+    ref={el => { if (el) el.indeterminate = selected.length > 0 && selected.length < shownIds.length }} onChange={e => tick(shownIds, e.target.checked)} />
   if (isLoading) return <div className="flex justify-center py-8"><Spinner /></div>
   if (!all.length) return <p className="text-sm text-slate-400 py-4">No transaction has this label{from || to ? ' in these dates' : ' yet'}. Add it in a transaction's window, or tick several in the Cash Register and choose Labels….</p>
   return (
@@ -104,16 +130,26 @@ function LabelDetail({ label, from, to }: { label: LabelTotal; from: string; to:
           </p>
         )}
         {openError && <p className="text-xs text-red-600 mb-1">{openError}</p>}
+        {canTick && (
+          <div className="flex flex-wrap items-center gap-3 min-h-8 mb-1 text-xs text-slate-500">
+            {phone && <label className="flex items-center gap-1.5">{tickAll} All shown</label>}
+            {selected.length ? <>
+              <span>{transactions(selected.length)} ticked</span>
+              <Button size="sm" variant="secondary" disabled={removing} onClick={() => void takeOff()}>Remove label</Button>
+            </> : <span>Tick transactions to remove the label from them.</span>}
+          </div>
+        )}
         <div className={`border border-slate-200 rounded-lg overflow-auto ${exporting ? '' : 'max-h-[60dvh]'}`}>
           <table data-cards className="w-full text-sm">
             <thead className={HEAD}><tr>
-              <th className={TH}>Date</th><th className={TH}>Payee</th><th className={TH}>Description</th><th className={TH}>Category</th><th className={TH}>Account</th>
+              {canTick && <th className={`${TH} w-8`}>{tickAll}</th>}<th className={TH}>Date</th><th className={TH}>Payee</th><th className={TH}>Description</th><th className={TH}>Category</th><th className={TH}>Account</th>
               <th className={THR}>Amount</th><th className={THR}>Amount (€)</th><th className={TH}>Note</th>{!readOnly && !exporting && <th />}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {shown.map((l, i) => (
                 <tr key={`${l.id}-${i}`} className={`hover:bg-slate-50 ${readOnly ? '' : 'cursor-pointer'} ${l.transfer || l.scheduled ? 'text-slate-400' : ''}`}
                   title={readOnly ? undefined : 'Double-click to edit'} onDoubleClick={readOnly ? undefined : () => open(l.id)}>
+                  {canTick && <td className={TD} onDoubleClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Tick ${l.payee ?? l.description ?? 'transaction'}, ${fmtDate(l.date)}`} checked={ticked.has(l.id)} onChange={e => tick([l.id], e.target.checked)} /></td>}
                   <td className={`${TD} whitespace-nowrap`}>
                     <button className="text-blue-600 hover:underline" title="Open this transaction in the Cash Register" onClick={() => navigate(`/register?accountsId=${l.accounts_id}&transactionId=${l.id}&from=report`)}>{fmtDate(l.date)}</button>
                   </td>

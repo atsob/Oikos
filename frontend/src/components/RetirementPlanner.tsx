@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
 import { Button, Card, CardBody, CardHeader, CardTitle, Input, Select, Spinner, Tooltip } from '@/components/ui'
 import { useTheme } from '@/lib/themeContext'
-import { usePersist } from '@/lib/hooks'
+import { useDebounced, usePersist } from '@/lib/hooks'
 import { fmtEur, plotLayout } from '@/lib/utils'
 import {
   compareRetirement, deleteRetirementPlan, getRetirementAssets, getRetirementPlans, getRetirementStart, projectRetirement, retirementLevers, saveRetirementPlan,
@@ -37,11 +37,6 @@ function fill<T extends Record<string, unknown>>(base: T, over: Record<string, u
   return out as T
 }
 
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t) }, [value, ms])
-  return v
-}
 
 const eur = (v: number | null | undefined) => v == null ? '—' : fmtEur(v)
 

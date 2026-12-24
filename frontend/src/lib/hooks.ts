@@ -351,3 +351,10 @@ export function useGridApi(onReady?: (api: GridApi) => void) {
   }, [onReady])
   return { gridApi, onGridReady } as const
 }
+
+/** The value once it has stayed the same for `ms`, so a query does not run on every keystroke. */
+export function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value)
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t) }, [value, ms])
+  return v
+}

@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
-import { usePersist, useGridColumnState, useLiveRefetchInterval } from '@/lib/hooks'
+import { usePersist, useDebounced, useGridColumnState, useLiveRefetchInterval } from '@/lib/hooks'
 import { useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { countText } from '@/lib/rowCount'
 import { AgGridReact } from 'ag-grid-react'
@@ -438,13 +438,22 @@ export default function Register() {
   if (useOnChange([phone, cards.data]) && phone && cards.data?.pages?.length) setTotalCount(cards.data.pages[0].total)
 
   const globalQ = globalSearch.trim()
+  const settledQ = useDebounced(globalQ, 250)
+  const [globalLimit, setGlobalLimit] = usePersist<number>('register_search_limit', 50)  // 0 = all
   const globalSearchQuery = useQuery({
-    queryKey: ['global-search', globalQ],
-    queryFn: () => searchAllTransactions(globalQ),
-    enabled: globalQ.length >= 2,
+    queryKey: ['global-search', settledQ, globalLimit],
+    queryFn: () => searchAllTransactions(settledQ, globalLimit),
+    enabled: settledQ.length >= 2,
     staleTime: 30_000,
+    // Another number of results keeps the current ones on screen until the new list is there.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === settledQ ? prev : undefined),
   })
+  const globalLoading = globalSearchQuery.isLoading || globalQ !== settledQ
   const globalResults = (globalSearchQuery.data as Record<string, unknown>[] | undefined) ?? []
+  const globalMatches = Number(globalResults[0]?.matches ?? 0)
+  // Only the rows scrolled to are drawn, so "All" stays quick with thousands of matches.
+  const [globalShown, setGlobalShown] = useState(100)
+  if (useOnChange([settledQ, globalLimit, globalOpen])) setGlobalShown(100)
   // Grouped by currency rather than netted into one figure — these amounts are each in
   // their own account's native currency (see the currency note elsewhere on this page),
   // so summing across currencies without a conversion would just be a meaningless number.
@@ -860,23 +869,43 @@ export default function Register() {
               <div className="flex flex-wrap gap-x-5 gap-y-1.5 px-4 py-2 border-b border-slate-100 bg-slate-50 text-xs">
                 {globalSummary.map(([currency, s]) => (
                   <div key={currency} className="flex items-center gap-3">
-                    <span className="font-semibold text-slate-600">{s.count} {globalSummary.length > 1 ? currency : ''} {s.count === 1 ? 'result' : 'results'}</span>
+                    <span className="font-semibold text-slate-600">{s.count.toLocaleString()} {globalSummary.length > 1 ? currency : ''} {s.count === 1 ? 'result' : 'results'}</span>
                     {s.income > 0 && <span className="text-green-700 tabular-nums">+{fmtCur(s.income, currency)}</span>}
                     {s.expense < 0 && <span className="text-red-600 tabular-nums">{fmtCur(s.expense, currency)}</span>}
                     <span className="text-slate-500 tabular-nums">net {fmtCur(s.income + s.expense, currency)}</span>
                   </div>
                 ))}
-                {globalResults.length >= 50 && (
-                  <span className="text-slate-400 italic">first 50 matches only — totals may be incomplete</span>
+                {globalMatches > globalResults.length && (
+                  <span className="text-slate-400 italic">latest {globalResults.length.toLocaleString()} of {globalMatches.toLocaleString()} matches — totals cover only these</span>
+                )}
+                {globalMatches > 50 && (
+                  <label className="ml-auto flex items-center gap-1.5 text-slate-500">
+                    Show
+                    <select
+                      className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs text-slate-700"
+                      value={globalLimit}
+                      onChange={e => setGlobalLimit(Number(e.target.value))}
+                    >
+                      {[50, 100, 200, 300].map(n => <option key={n} value={n}>{n}</option>)}
+                      <option value={0}>All</option>
+                    </select>
+                  </label>
                 )}
               </div>
             )}
-            <div className="overflow-y-auto">
-              {globalSearchQuery.isLoading && <div className="flex justify-center py-8"><Spinner /></div>}
-              {!globalSearchQuery.isLoading && (!globalSearchQuery.data?.length) && (
+            <div
+              key={`${settledQ}|${globalLimit}`}
+              className={`overflow-y-auto ${globalSearchQuery.isPlaceholderData ? 'opacity-50' : ''}`}
+              onScroll={e => {
+                const el = e.currentTarget
+                if (globalShown < globalResults.length && el.scrollHeight - el.scrollTop - el.clientHeight < 1500) setGlobalShown(globalShown + 200)
+              }}
+            >
+              {globalLoading && !globalResults.length && <div className="flex justify-center py-8"><Spinner /></div>}
+              {!globalLoading && !globalResults.length && (
                 <div className="text-center text-sm text-slate-400 py-10">No results for "{globalQ}"</div>
               )}
-              {globalResults.map((row, i) => (
+              {globalResults.slice(0, globalShown).map((row, i) => (
                 <button
                   key={i}
                   className="w-full flex items-center gap-4 px-4 py-3 hover:bg-slate-50 border-b border-slate-100 last:border-0 text-left"

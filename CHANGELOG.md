@@ -7,7 +7,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ### Improved
 - **Labels is now a tab of Income & Expense,** next to Top Categories and Top Payees. It keeps its own dates, so a trip or a renovation is still added up across years. The tabs of Income & Expense are now above its filters.
 - **More to do in the Labels report.** YTD and Last Year next to the dates. Click a category, account or year to see only what belongs to it in the other tables and in the transactions; click it again to show all. Double-click a transaction, or use its pencil, to edit it there, for example to take the label off.
+- **Take a label off many transactions in the Labels report.** Tick some of the transactions shown, or all of them, and choose **Remove label**. Whatever the filters hide is left alone, and Undo brings the labels back.
 - **The search across all accounts shows labels.** Each transaction found in the Cash Register's search window has its labels next to the category.
+- **The search across all accounts can show more than 50 results.** Choose 50, 100, 200, 300 or All above the results; your choice is kept. It also says how many matches there are in all.
 
 ### Fixed
 - **The search inside an account also looks at categories.** It only looked at the payee and the description, although the box says category. A parent category finds its subcategories, and in a split transaction every line counts, also in the search across all accounts.

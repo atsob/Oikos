@@ -823,9 +823,10 @@ def create_transfer(data: dict):
 @router.get("/search")
 def search_all_transactions(
     q: str = Query(..., min_length=2),
-    limit: int = Query(50),
+    limit: int = Query(50, ge=0),
 ):
-    """Full-text search across all accounts and transactions."""
+    """Full-text search across all accounts and transactions, newest first. limit=0 returns every match;
+    `matches` on each row is how many there are in all, also when the list is cut."""
     query = f"""
         WITH RECURSIVE cat_tree AS (
             SELECT categories_id, categories_name::TEXT AS full_path, categories_id_parent
@@ -849,7 +850,8 @@ def search_all_transactions(
             t.total_amount AS amount,
             cur.currencies_shortname AS currency,
             p.payees_name AS payee,
-            ct.full_path AS category
+            ct.full_path AS category,
+            COUNT(*) OVER () AS matches
         FROM Transactions t
         JOIN Accounts a ON a.accounts_id = t.accounts_id
         LEFT JOIN Currencies cur ON a.currencies_id = cur.currencies_id
@@ -861,7 +863,7 @@ def search_all_transactions(
         LIMIT %(limit)s
     """
     with get_db() as conn:
-        df = pd.read_sql(query, conn, params={**_search_params(q), "limit": limit})
+        df = pd.read_sql(query, conn, params={**_search_params(q), "limit": limit or None})
     extras = labels.marks([int(i) for i in df["id"]])
     df["labels"] = [extras.get(int(i), ([], 0))[0] for i in df["id"]]
     return _df_to_list(df)

@@ -443,7 +443,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           directly — the date range narrows automatically to make sure the transaction is actually on screen,
           and it's scrolled to and highlighted. Above the results, a summary shows the count and
           income/expense/net total for what matched, grouped by currency (each account's own, not converted) —
-          if 50 or more transactions match, a note flags that the totals only cover the ones shown.
+          with more than 50 matches, <b>Show</b> lets you choose 50, 100, 200, 300 or All (your choice is kept), and a note
+          says how many match in all when the totals only cover the ones shown.
         </Note>
         <Note>
           The <b>Transfer To Account</b> field, when recording a transfer, hides inactive accounts by
@@ -816,7 +817,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <P>
           <b>Labels</b> tab: what each label adds up to: spent, received and net, what is scheduled after today, and the first and last date, for all dates, <b>YTD</b>, <b>Last Year</b> or dates of your own (the filters of the other tabs do not apply here). Click a label for its totals by category, account and year,
           and its transactions. Click a category, account or year to see only what belongs to it in the other tables and in the transactions; choices in several tables combine, and a second click takes one off.
-          Double-click a transaction, or use its pencil, to edit it here, for example to take the label off; its date opens it in the Cash Register. A split label counts its own part only.
+          Double-click a transaction, or use its pencil, to edit it here, for example to take the label off; its date opens it in the Cash Register.
+          To take the label off several, tick them, or tick all with the box in the table's header, and choose <b>Remove label</b>: only transactions on screen are changed, so choose a category, account or year first to narrow them down. <b>Undo</b> brings the labels back. A split label counts its own part only.
         </P>
         <Note>
           Transfers are listed but not counted, since they move money rather than spend it. A transaction with two labels counts in both, so the labels do not add up to a total. Amounts are in EUR at the latest rate.
