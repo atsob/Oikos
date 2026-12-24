@@ -381,7 +381,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <P>
           The transaction ledger. Filter by account, date range, and search text; add, edit, split, clear, and
           reconcile transactions here. Supports transfers between two accounts (including cross-currency),
-          scheduled/future-dated entries, and draft transactions awaiting confirmation.
+          scheduled/future-dated entries, and draft transactions awaiting confirmation. The search looks at the payee, the
+          description and the category; a parent category finds its subcategories, and in a split transaction every line counts.
         </P>
         <Ul>
           <li><b>Cleared</b> marks a transaction as bank-confirmed — future/pending entries stay unmarked.</li>

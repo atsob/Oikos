@@ -32,6 +32,27 @@ def _refresh_balance(cur, *account_ids: int) -> None:
     crud.refresh_account_balance(cur, *[a for a in account_ids if a is not None])
 
 
+# What a search text is looked for in: the payee, the description, and the category of any split line.
+_MATCHES = """(t.description ILIKE %(search)s OR p.payees_name ILIKE %(search)s
+               OR t.transactions_id IN (SELECT ms.transactions_id FROM Splits ms WHERE ms.categories_id = ANY(%(search_cats)s::int[])))"""
+
+
+def _search_params(text: str) -> dict:
+    """The parameters of _MATCHES. A category matches on its full path, as shown in the list: a parent's name finds its subcategories too."""
+    like = f"%{text}%"
+    with get_db() as conn, conn.cursor() as cur:
+        cur.execute("""
+            WITH RECURSIVE cat_tree AS (
+                SELECT categories_id, categories_name::TEXT AS full_path FROM Categories WHERE categories_id_parent IS NULL
+                UNION ALL
+                SELECT c.categories_id, ct.full_path || ' : ' || c.categories_name
+                FROM Categories c JOIN cat_tree ct ON c.categories_id_parent = ct.categories_id
+            )
+            SELECT categories_id FROM cat_tree WHERE full_path ILIKE %s
+        """, (like,))
+        return {"search": like, "search_cats": [row[0] for row in cur.fetchall()]}
+
+
 # Whitelisted so sort_by can never be interpolated as raw SQL — maps the grid's
 # column id to the actual expression to order by. running_balance/status aren't
 # included: a running balance is inherently tied to chronological order, and the
@@ -66,10 +87,10 @@ def get_transactions(
         status_clause = "AND t.cleared = FALSE"
 
     search_clause = ""
-    search_param = None
+    search_params = {}
     if search:
-        search_clause = "AND (t.description ILIKE %(search)s OR p.payees_name ILIKE %(search)s)"
-        search_param = f"%{search}%"
+        search_clause = f"AND {_MATCHES}"
+        search_params = _search_params(search)
     label_clause = f"AND {labels.HAS_LABEL}" if label_id else ""
 
     _margin_schema()          # the tables the `managed` flag looks at (database/margin.py)
@@ -167,8 +188,7 @@ def get_transactions(
         "offset": offset,
         "label_id": label_id,
     }
-    if search_param:
-        params["search"] = search_param
+    params.update(search_params)
 
     with get_db() as conn:
         df = pd.read_sql(query, conn, params=params)
@@ -192,8 +212,7 @@ def get_transactions(
           {label_clause}
     """
     count_params = {k: v for k, v in params.items() if k in ("account_id", "from_date", "to_date", "label_id")}
-    if search_param:
-        count_params["search"] = search_param
+    count_params.update(search_params)
 
     with get_db() as conn:
         total = pd.read_sql(count_query, conn, params=count_params).iloc[0]["total"]
@@ -225,8 +244,8 @@ def get_transaction_ids(
     params = {"account_id": account_id, "from_date": from_date, "to_date": to_date, "label_id": label_id}
     label_clause = f"AND {labels.HAS_LABEL}" if label_id else ""
     if search:
-        search_clause = "AND (t.description ILIKE %(search)s OR p.payees_name ILIKE %(search)s)"
-        params["search"] = f"%{search}%"
+        search_clause = f"AND {_MATCHES}"
+        params.update(_search_params(search))
 
     query = f"""
         SELECT t.transactions_id
@@ -807,7 +826,7 @@ def search_all_transactions(
     limit: int = Query(50),
 ):
     """Full-text search across all accounts and transactions."""
-    query = """
+    query = f"""
         WITH RECURSIVE cat_tree AS (
             SELECT categories_id, categories_name::TEXT AS full_path, categories_id_parent
             FROM Categories WHERE categories_id_parent IS NULL
@@ -837,14 +856,12 @@ def search_all_transactions(
         LEFT JOIN Payees p ON t.payees_id = p.payees_id
         LEFT JOIN first_split fs ON fs.transactions_id = t.transactions_id
         LEFT JOIN cat_tree ct ON ct.categories_id = fs.categories_id
-        WHERE t.description ILIKE %(q)s
-           OR p.payees_name ILIKE %(q)s
-           OR ct.full_path ILIKE %(q)s
+        WHERE {_MATCHES}
         ORDER BY t.date DESC, t.transactions_id DESC
         LIMIT %(limit)s
     """
     with get_db() as conn:
-        df = pd.read_sql(query, conn, params={"q": f"%{q}%", "limit": limit})
+        df = pd.read_sql(query, conn, params={**_search_params(q), "limit": limit})
     return _df_to_list(df)
 
 
