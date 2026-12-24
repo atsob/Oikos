@@ -439,7 +439,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         </Note>
         <Note>
           The <b>search box in the top-right header</b> (separate from the account-scoped search below the
-          filters) searches every account at once. Clicking a result jumps to that account and transaction
+          filters) searches every account at once, and shows each transaction's labels. Clicking a result jumps to that account and transaction
           directly — the date range narrows automatically to make sure the transaction is actually on screen,
           and it's scrolled to and highlighted. Above the results, a summary shows the count and
           income/expense/net total for what matched, grouped by currency (each account's own, not converted) —
@@ -814,12 +814,13 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         </Note>
 
         <P>
-          <b>Labels</b> tab: what each label adds up to: spent, received and net, what is scheduled after today, and the first and last date, for all dates or a period of its own (the filters of the other tabs do not apply here). Click a label for its totals by category, account and year,
-          and its transactions; a date opens the transaction in the Cash Register. A split label counts its own part only.
+          <b>Labels</b> tab: what each label adds up to: spent, received and net, what is scheduled after today, and the first and last date, for all dates, <b>YTD</b>, <b>Last Year</b> or dates of your own (the filters of the other tabs do not apply here). Click a label for its totals by category, account and year,
+          and its transactions. Click a category, account or year to see only what belongs to it in the other tables and in the transactions; choices in several tables combine, and a second click takes one off.
+          Double-click a transaction, or use its pencil, to edit it here, for example to take the label off; its date opens it in the Cash Register. A split label counts its own part only.
         </P>
         <Note>
           Transfers are listed but not counted, since they move money rather than spend it. A transaction with two labels counts in both, so the labels do not add up to a total. Amounts are in EUR at the latest rate.
-          An admin creates, renames and deletes labels here. Untick <b>In use</b> to archive one: it keeps its transactions but is no longer offered. Other users can put the existing labels on their own transactions, and their totals cover their own accounts.
+          An admin creates, renames and deletes labels here. Untick <b>In use</b> to archive one: it keeps its transactions but is no longer offered, and is listed only with <b>Show archived</b>. Other users can put the existing labels on their own transactions, and their totals cover their own accounts.
         </Note>
 
         <H3>🔀 Funds Flow</H3>

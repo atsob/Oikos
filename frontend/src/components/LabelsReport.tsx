@@ -1,20 +1,22 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { AccountLink, Button, Card, CardBody, Input, Spinner, Tooltip } from '@/components/ui'
-import { deleteLabel, getLabelLines, getLabelsReport, saveLabel, type LabelLine, type LabelTotal } from '@/lib/api'
+import { TxModal } from '@/components/TxModal'
+import { deleteLabel, getAccounts, getCategories, getLabelLines, getLabelsReport, getPayees, getTransactionById, saveLabel, type LabelLine, type LabelTotal } from '@/lib/api'
 import { usePersist } from '@/lib/hooks'
 import { useRole } from '@/lib/auth'
 import { useExporting } from '@/lib/exportTable'
-import { fmtCur, fmtDate, fmtEur } from '@/lib/utils'
+import { useTxModal } from '@/lib/txModal'
+import { fmtCur, fmtDate, fmtEur, todayLocal } from '@/lib/utils'
 
 // What each label adds up to, across accounts, categories and years. Server side: database/labels.py.
 const tone = (v: number) => v < 0 ? 'text-red-600' : v > 0 ? 'text-green-700' : 'text-slate-500'
 const TH = 'px-3 py-2 text-left', THR = 'px-3 py-2 text-right', TD = 'px-3 py-1.5', TDR = 'px-3 py-1.5 text-right tabular-nums'
 const HEAD = 'sticky top-0 z-10 bg-slate-50 text-xs text-slate-500 uppercase tracking-wide'
 
-function Breakdown({ title, name, lines, keyOf }: { title: string; name: string; lines: LabelLine[]; keyOf: (l: LabelLine) => string }) {
+function Breakdown({ title, name, lines, keyOf, chosen, onChoose }: { title: string; name: string; lines: LabelLine[]; keyOf: (l: LabelLine) => string; chosen: string | null; onChoose: (k: string | null) => void }) {
   const rows = useMemo(() => {
     const sums = new Map<string, number>()
     for (const l of lines) sums.set(keyOf(l), (sums.get(keyOf(l)) ?? 0) + l.amount_eur)
@@ -27,7 +29,12 @@ function Breakdown({ title, name, lines, keyOf }: { title: string; name: string;
         <table className="w-full text-sm">
           <thead className={HEAD}><tr><th className={TH}>{title.slice(3)}</th><th className={THR}>Net (€)</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
-            {rows.map(([k, v]) => <tr key={k}><td className={TD}>{k}</td><td className={`${TDR} ${tone(v)}`}>{fmtEur(v)}</td></tr>)}
+            {rows.map(([k, v]) => (
+              <tr key={k} className={`cursor-pointer ${chosen === k ? 'bg-blue-50' : 'hover:bg-slate-50'}`} onClick={() => onChoose(chosen === k ? null : k)}>
+                <td className={TD}><button type="button" aria-pressed={chosen === k} className={`text-left ${chosen === k ? 'font-semibold text-blue-700' : ''}`}>{k}</button></td>
+                <td className={`${TDR} ${tone(v)}`}>{fmtEur(v)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
@@ -38,32 +45,75 @@ function Breakdown({ title, name, lines, keyOf }: { title: string; name: string;
 const byCategory = (l: LabelLine) => l.category ?? 'No category'
 const byAccount = (l: LabelLine) => l.account
 const byYear = (l: LabelLine) => l.date.slice(0, 4)
+const KEYS = [byCategory, byAccount, byYear]
+const TITLES = ['By category', 'By account', 'By year']
+
+function useLabelTx() {
+  const qc = useQueryClient()
+  const { data: payees = [] } = useQuery({ queryKey: ['payees'], queryFn: () => getPayees() })
+  const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: () => getCategories() })
+  const { data: accounts = [] } = useQuery({ queryKey: ['accounts'], queryFn: () => getAccounts() })
+  const tx = useTxModal({
+    onSaved: () => { for (const k of ['label-lines', 'labels-report', 'labels', 'register-cards', 'accounts', 'ie-full']) void qc.invalidateQueries({ queryKey: [k] }) },
+  })
+  const { openEdit } = tx
+  const edit = async (id: number) => {
+    const t = await getTransactionById(id)
+    await openEdit({ ...t, accounts_id_target: t.transfer_account_id }, Number(t.accounts_id))
+  }
+  const added = (key: string) => (x: object) => qc.setQueryData([key], (old: object[] | undefined) => [...(old ?? []), x])
+  const modal: ReactNode = tx.modalOpen && tx.form && (
+    <TxModal {...tx} form={tx.form} onFormChange={tx.setForm} onSplitsChange={tx.setSplits} payees={payees} categories={categories} accounts={accounts}
+      onSave={tx.handleSave} onDelete={tx.form.id ? tx.handleDelete : undefined} onDuplicate={tx.form.id ? tx.duplicate : undefined} onClose={tx.close}
+      onPayeeCreated={added('payees')} onCategoryCreated={added('categories')} error={tx.saveError} />
+  )
+  return { edit, modal }
+}
 
 function LabelDetail({ label, from, to }: { label: LabelTotal; from: string; to: string }) {
   const navigate = useNavigate()
   const exporting = useExporting()
-  const { data: all = [], isLoading } = useQuery({ queryKey: ['label-lines', label.id, from, to], queryFn: () => getLabelLines(label.id, from, to) })
-  const counted = useMemo(() => all.filter(l => !l.transfer && !l.scheduled), [all])
+  const { readOnly } = useRole()
+  const { edit, modal } = useLabelTx()
+  const [openError, setOpenError] = useState<string | null>(null)
+  const { data: all = [], isLoading } = useQuery({ queryKey: ['label-lines', label.id, from, to], queryFn: () => getLabelLines(label.id, from, to), placeholderData: p => p })
+  // The chosen row of each table (category, account, year). One that is no longer there, after an edit or other dates, counts as not chosen.
+  const [picked, setPicked] = useState<(string | null)[]>([null, null, null])
+  const chosen = useMemo(() => picked.map((k, i) => k !== null && all.some(l => KEYS[i](l) === k) ? k : null), [picked, all])
+  // A table is narrowed by what is chosen in the other two, not by its own row, so another one can be picked in it
+  const matching = useMemo(() => (except: number) => all.filter(l => KEYS.every((key, i) => i === except || chosen[i] === null || key(l) === chosen[i])), [all, chosen])
+  const tables = useMemo(() => KEYS.map((_, i) => matching(i).filter(l => !l.transfer && !l.scheduled)), [matching])
+  const shown = useMemo(() => matching(-1), [matching])
+  const filtered = chosen.some(k => k !== null)
+  const open = (id: number) => { setOpenError(null); edit(id).catch((e: unknown) => setOpenError(e instanceof Error ? e.message : 'Could not open the transaction')) }
   if (isLoading) return <div className="flex justify-center py-8"><Spinner /></div>
   if (!all.length) return <p className="text-sm text-slate-400 py-4">No transaction has this label{from || to ? ' in these dates' : ' yet'}. Add it in a transaction's window, or tick several in the Cash Register and choose Labels….</p>
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Breakdown title="By category" name={label.name} lines={counted} keyOf={byCategory} />
-        <Breakdown title="By account" name={label.name} lines={counted} keyOf={byAccount} />
-        <Breakdown title="By year" name={label.name} lines={counted} keyOf={byYear} />
+        {TITLES.map((title, i) => (
+          <Breakdown key={title} title={title} name={label.name} lines={tables[i]} keyOf={KEYS[i]} chosen={chosen[i]} onChoose={k => setPicked(chosen.map((c, j) => j === i ? k : c))} />
+        ))}
       </div>
       <div data-sheet={`${label.name} transactions`}>
         <p className="text-xs font-semibold text-slate-600 mb-1">Transactions</p>
+        {filtered && !exporting && (
+          <p className="text-xs text-slate-500 mb-1">
+            {chosen.filter(k => k !== null).join(' · ')}: {new Set(shown.map(l => l.id)).size} of {new Set(all.map(l => l.id)).size} transactions, net {fmtEur(shown.reduce((s, l) => l.transfer || l.scheduled ? s : s + l.amount_eur, 0))}
+            <button type="button" className="ml-2 text-blue-600 hover:underline" onClick={() => setPicked([null, null, null])}>Show all</button>
+          </p>
+        )}
+        {openError && <p className="text-xs text-red-600 mb-1">{openError}</p>}
         <div className={`border border-slate-200 rounded-lg overflow-auto ${exporting ? '' : 'max-h-[60dvh]'}`}>
           <table data-cards className="w-full text-sm">
             <thead className={HEAD}><tr>
               <th className={TH}>Date</th><th className={TH}>Payee</th><th className={TH}>Description</th><th className={TH}>Category</th><th className={TH}>Account</th>
-              <th className={THR}>Amount</th><th className={THR}>Amount (€)</th><th className={TH}>Note</th>
+              <th className={THR}>Amount</th><th className={THR}>Amount (€)</th><th className={TH}>Note</th>{!readOnly && !exporting && <th />}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {all.map((l, i) => (
-                <tr key={`${l.id}-${i}`} className={`hover:bg-slate-50 ${l.transfer || l.scheduled ? 'text-slate-400' : ''}`}>
+              {shown.map((l, i) => (
+                <tr key={`${l.id}-${i}`} className={`hover:bg-slate-50 ${readOnly ? '' : 'cursor-pointer'} ${l.transfer || l.scheduled ? 'text-slate-400' : ''}`}
+                  title={readOnly ? undefined : 'Double-click to edit'} onDoubleClick={readOnly ? undefined : () => open(l.id)}>
                   <td className={`${TD} whitespace-nowrap`}>
                     <button className="text-blue-600 hover:underline" title="Open this transaction in the Cash Register" onClick={() => navigate(`/register?accountsId=${l.accounts_id}&transactionId=${l.id}&from=report`)}>{fmtDate(l.date)}</button>
                   </td>
@@ -74,12 +124,14 @@ function LabelDetail({ label, from, to }: { label: LabelTotal; from: string; to:
                   <td className={TDR}>{fmtCur(l.amount, l.currency)}</td>
                   <td className={`${TDR} font-medium ${l.transfer ? '' : tone(l.amount_eur)}`}>{fmtEur(l.amount_eur)}</td>
                   <td className={`${TD} text-xs`}>{l.transfer ? 'Transfer, not counted' : l.scheduled ? 'Scheduled' : ''}</td>
+                  {!readOnly && !exporting && <td className={`${TD} text-right`}><button type="button" aria-label="Edit transaction" className="p-1 text-slate-400 hover:text-blue-600" onClick={() => open(l.id)} onDoubleClick={e => e.stopPropagation()}><Pencil size={13} /></button></td>}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </div>
+      {modal}
     </div>
   )
 }
@@ -113,12 +165,16 @@ export default function LabelsReport() {
   const { isAdmin } = useRole()
   const qc = useQueryClient()
   const exporting = useExporting()
-  const [from, setFrom] = usePersist('labels_from', '')
-  const [to, setTo] = usePersist('labels_to', '')
+  const [customFrom, setFrom] = usePersist('labels_from', '')
+  const [customTo, setTo] = usePersist('labels_to', '')
+  // As in the other tabs: the dates of YTD and Last Year are worked out each time, and the typed ones come back when it is unticked
+  const [preset, setPreset] = usePersist<'' | 'ytd' | 'last-year'>('labels_preset', '')
+  const today = todayLocal(), year = Number(today.slice(0, 4))
+  const [from, to] = preset === 'ytd' ? [`${year}-01-01`, today] : preset === 'last-year' ? [`${year - 1}-01-01`, `${year - 1}-12-31`] : [customFrom, customTo]
   const [open, setOpen] = usePersist<number | null>('labels_open', null)
   const [archived, setArchived] = usePersist('labels_archived', false)
   const [editing, setEditing] = useState<LabelTotal | 'new' | null>(null)
-  const { data = [], isLoading } = useQuery({ queryKey: ['labels-report', from, to], queryFn: () => getLabelsReport(from, to) })
+  const { data = [], isLoading } = useQuery({ queryKey: ['labels-report', from, to], queryFn: () => getLabelsReport(from, to), placeholderData: p => p })
   const rows = data.filter(l => archived || l.is_active)
   const chosen = rows.find(l => l.id === open) ?? null
 
@@ -131,10 +187,15 @@ export default function LabelsReport() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-sm text-slate-500">From</span><Input type="date" className="w-36" value={from} onChange={e => setFrom(e.target.value)} />
-        <span className="text-sm text-slate-500">to</span><Input type="date" className="w-36" value={to} onChange={e => setTo(e.target.value)} />
-        {(from || to) && <button className="text-xs text-blue-600 hover:underline" onClick={() => { setFrom(''); setTo('') }}>All dates</button>}
-        <label className="flex items-center gap-1.5 text-sm text-slate-500"><input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)} /> Show archived</label>
+        {([['ytd', 'YTD'], ['last-year', 'Last Year']] as const).map(([key, name]) => (
+          <label key={key} className="flex items-center gap-1.5 text-sm text-slate-500"><input type="checkbox" checked={preset === key} onChange={e => setPreset(e.target.checked ? key : '')} /> {name}</label>
+        ))}
+        <div className={`flex flex-wrap items-center gap-3 ${preset ? 'opacity-40 pointer-events-none' : ''}`}>
+          <span className="text-sm text-slate-500">From</span><Input type="date" className="w-36" disabled={!!preset} value={from} onChange={e => setFrom(e.target.value)} />
+          <span className="text-sm text-slate-500">to</span><Input type="date" className="w-36" disabled={!!preset} value={to} onChange={e => setTo(e.target.value)} />
+        </div>
+        {(from || to) && <button className="text-xs text-blue-600 hover:underline" onClick={() => { setPreset(''); setFrom(''); setTo('') }}>All dates</button>}
+        <label className="flex items-center gap-1.5 text-sm text-slate-500" title="Labels you no longer use: edit a label and untick “In use” to archive it. It keeps its transactions but is not offered for new ones."><input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)} /> Show archived</label>
         {isAdmin && <Button size="sm" className="ml-auto" onClick={() => setEditing('new')}><Plus size={13} /> New label</Button>}
       </div>
       {editing && <LabelForm key={editing === 'new' ? 'new' : editing.id} label={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />}
@@ -170,7 +231,7 @@ export default function LabelsReport() {
           <p className="text-xs text-slate-400 mt-2">Amounts in EUR at the latest rate. A transaction with two labels counts in both, so labels do not add up to a total. Transfers are listed but not counted: they move money, they do not spend it.</p>
         </CardBody></Card>
       )}
-      {chosen && <Card><CardBody><h3 className="text-sm font-semibold text-slate-800 mb-3">{chosen.name}</h3><LabelDetail label={chosen} from={from} to={to} /></CardBody></Card>}
+      {chosen && <Card><CardBody><h3 className="text-sm font-semibold text-slate-800 mb-3">{chosen.name}</h3><LabelDetail key={chosen.id} label={chosen} from={from} to={to} /></CardBody></Card>}
     </div>
   )
 }

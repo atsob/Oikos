@@ -96,7 +96,7 @@ const REPORT_TABS = [
 // ── SubTabs ───────────────────────────────────────────────────────────────────
 function SubTabs({ tabs, active, onChange }: { tabs: string[]; active: string; onChange: (t: string) => void }) {
   return (
-    <div className="flex gap-0.5 border-b border-slate-200 mb-4 overflow-x-auto">
+    <div className="flex gap-0.5 border-b border-slate-200 mb-4 overflow-x-auto overflow-y-hidden">
       {tabs.map(t => (
         <button key={t} onClick={() => onChange(t)}
           className={`px-3 py-1.5 pointer-coarse:py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors whitespace-nowrap ${active === t ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>

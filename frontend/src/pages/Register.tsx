@@ -80,7 +80,7 @@ function PayeeCell({ value, data }: { value?: string; data?: Record<string, unkn
 function LabelsCell({ data }: { data?: Record<string, unknown> }) {
   const labels = (data?.labels as string[] | undefined) ?? []
   if (!labels.length) return null
-  return <span title={labels.join('\n')} className="inline-flex gap-1">{labels.map(l => <span key={l} className="px-1.5 py-0.5 rounded-full text-xs leading-4 bg-violet-100 text-violet-800">{l}</span>)}</span>
+  return <span title={labels.join('\n')} className="inline-flex shrink-0 gap-1">{labels.map(l => <span key={l} className="px-1.5 py-0.5 rounded-full text-xs leading-4 bg-violet-100 text-violet-800">{l}</span>)}</span>
 }
 function DescriptionCell({ value, data }: { value?: string; data?: Record<string, unknown> }) {
   if (!data) return null
@@ -190,6 +190,7 @@ export default function Register() {
   const refreshGrid = useCallback(() => {
     gridRef.current?.api?.refreshInfiniteCache()
     qc.invalidateQueries({ queryKey: ['register-cards'] })      // the phone's list
+    qc.invalidateQueries({ queryKey: ['global-search'] })
   }, [qc])
 
   useEffect(() => { window.addEventListener('oikos-undone', refreshGrid); return () => window.removeEventListener('oikos-undone', refreshGrid) }, [refreshGrid])
@@ -909,6 +910,7 @@ export default function Register() {
                     <div className="flex items-center gap-2 mt-0.5">
                       <span className="text-xs text-slate-500 truncate">{String(row.account_name)}</span>
                       {Boolean(row.category) && <span className="text-xs text-slate-400 truncate">· {String(row.category)}</span>}
+                      <LabelsCell data={row} />
                     </div>
                   </div>
                   <span className={`text-sm font-semibold tabular-nums shrink-0 ${Number(row.amount) < 0 ? 'text-red-600' : 'text-green-700'}`}>

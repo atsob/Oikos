@@ -862,6 +862,8 @@ def search_all_transactions(
     """
     with get_db() as conn:
         df = pd.read_sql(query, conn, params={**_search_params(q), "limit": limit})
+    extras = labels.marks([int(i) for i in df["id"]])
+    df["labels"] = [extras.get(int(i), ([], 0))[0] for i in df["id"]]
     return _df_to_list(df)
 
 
