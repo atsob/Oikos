@@ -4,7 +4,7 @@ import { usePersist, useDebounced, useGridColumnState, useLiveRefetchInterval } 
 import { useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { countText } from '@/lib/rowCount'
 import { AgGridReact } from 'ag-grid-react'
-import type { ColDef, GridReadyEvent, GridApi, RowClickedEvent, IDatasource, IGetRowsParams } from 'ag-grid-community'
+import type { ColDef, GridReadyEvent, GridApi, RowClickedEvent, IDatasource, IGetRowsParams, SortChangedEvent } from 'ag-grid-community'
 import {
   getAccounts, getTransactions, getTransactionIds, getTransactionById, getPayees, getCategories,
   clearAccount, reconcileAccount, searchAllTransactions,
@@ -202,15 +202,44 @@ export default function Register() {
     },
   })
 
+  // A pending "jump to this transaction" request (a global search hit, or a link from a report) — imperative,
+  // not React state, since it's consumed once inside the datasource's getRows callback
+  // rather than driving a render.
+  const focusTxIdRef = useRef<number | null>(null)
+  const saveSort = useRef<((api: GridApi) => void) | null>(null)
+
+  // Show one transaction in its account's list. The account's own date filter (default: last month) usually won't
+  // cover it — and the list is sorted newest-first, capped to the first loaded block, so simply widening "from" to
+  // the beginning of time isn't enough on an active account: anything newer than the target still fills up that
+  // first block and pushes it off-screen. Capping "to" at the target's own date instead guarantees it's the newest
+  // (or tied-newest) row in range, so it's always in the first block the grid loads — but only if the grid is
+  // actually sorted by date; a user-applied sort on another column (e.g. Amount) would break that guarantee, so
+  // force it back to the default date-desc sort here too.
+  const showTransaction = (account: number, date: string, id: number) => {
+    const api = gridRef.current?.api
+    if (api) {
+      api.applyColumnState({ state: [{ colId: 'date', sort: 'desc' }], defaultState: { sort: null } })
+      saveSort.current?.(api)      // at once: the redraw for the new account would otherwise bring the old sort back
+    }
+    setAccountId(account)
+    setFromDate('1900-01-01')
+    setToDate(date)
+    setActivePeriod('All')
+    setSearch('')
+    setLabelId(null)
+    focusTxIdRef.current = id
+  }
+
   // Arriving here via a "?transactionId=123" deep link (e.g. Dashboard's Unusual
-  // Transactions panel, double-click) — open that transaction for editing straight
-  // away, rather than requiring you to find and click the account's row yourself.
+  // Transactions panel, double-click) — show that transaction in its account's list and
+  // open it for editing straight away, rather than requiring you to find and click the account's row yourself.
   // Consumed once, same reasoning as the accountsId effect above.
   useEffect(() => {
     const incoming = searchParams.get('transactionId')
     if (incoming == null) return
     setSearchParams(prev => { const p = new URLSearchParams(prev); p.delete('transactionId'); return p }, { replace: true })
     getTransactionById(Number(incoming)).then(t => {
+      showTransaction(Number(t.accounts_id), String(t.date), Number(incoming))
       tx.openEdit({ ...t, accounts_id_target: t.transfer_account_id }, Number(t.accounts_id))
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -289,10 +318,6 @@ export default function Register() {
   // Global search state
   const [globalSearch, setGlobalSearch] = useState('')
   const [globalOpen, setGlobalOpen] = useState(false)
-  // A pending "jump to this transaction" request from a global search hit — imperative,
-  // not React state, since it's consumed once inside the datasource's getRows callback
-  // rather than driving a render.
-  const focusTxIdRef = useRef<number | null>(null)
 
   // Clear state
   const [clearOpen, setClearOpen] = useState(false)
@@ -321,7 +346,7 @@ export default function Register() {
   const { data: accountsFuture = [] } = useQuery({ queryKey: ['accounts', 'future'], queryFn: () => getAccounts(true), refetchInterval: liveRefetchMs })
   const cashAccounts = (accounts as Record<string, unknown>[])
     .filter(a => CASH_ACCOUNT_TYPES.includes(String(a.type ?? '')) || Boolean(a.is_margin_financing))      // a Margin financing account can be opened here, to be read
-    .filter(a => showInactive || Boolean(a.is_active))
+    .filter(a => showInactive || Boolean(a.is_active) || a.id === accountId)      // the one shown is always in the list, also when closed
   const { data: payees = [] } = useQuery({ queryKey: ['payees', 'lite'], queryFn: () => getPayees(undefined, false) })
   const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: () => getCategories() })
 
@@ -405,11 +430,11 @@ export default function Register() {
         }
 
         // If a global-search result asked us to land on a specific transaction, the
-        // narrowed date range (see the search result's onClick) guarantees it's the
-        // newest row in range, so it should be in this very first block — check once
-        // and give up silently if not found, same as the old page-based version did.
+        // narrowed date range (see showTransaction) guarantees it's the
+        // newest row in range, so it should be in this very first block. A block that does not
+        // have it still belongs to the account or dates shown before: wait for the next one.
         const wantedId = focusTxIdRef.current
-        if (wantedId != null && params.startRow === 0) {
+        if (wantedId != null && result.transactions.some((t: Record<string, unknown>) => Number(t.id) === wantedId)) {
           focusTxIdRef.current = null
           requestAnimationFrame(() => {
             const node = gridRef.current?.api?.getRowNode(String(wantedId))
@@ -531,6 +556,8 @@ export default function Register() {
     ...makeColDefs(accountCurrency),
   ], [accountCurrency, allFilteredSelected, selectedIds.length, selectAllLoading, handleToggleSelectAll])
   const gridCols = useGridColumnState('register', colDefs)
+  const { onSortChanged } = gridCols
+  useEffect(() => { saveSort.current = api => onSortChanged({ api } as SortChangedEvent) }, [onSortChanged])
 
   return (
     <div className="flex flex-col h-full">
@@ -910,22 +937,7 @@ export default function Register() {
                   key={i}
                   className="w-full flex items-center gap-4 px-4 py-3 hover:bg-slate-50 border-b border-slate-100 last:border-0 text-left"
                   onClick={() => {
-                    setAccountId(Number(row.accounts_id))
-                    // The account's own date filter (default: last month) usually won't cover an
-                    // arbitrary search hit — and the transaction list needs to be sorted newest-first,
-                    // capped to the first loaded block, so simply widening "from" to the beginning of
-                    // time isn't enough on an active account: anything newer than the target still
-                    // fills up that first block and pushes it off-screen. Capping "to" at the target's
-                    // own date instead guarantees it's the newest (or tied-newest) row in range, so
-                    // it's always in the first block the grid loads — but only if the grid is actually
-                    // sorted by date; a user-applied sort on another column (e.g. Amount) would break
-                    // that guarantee, so force it back to the default date-desc sort here too.
-                    gridRef.current?.api?.applyColumnState({ state: [{ colId: 'date', sort: 'desc' }], defaultState: { sort: null } })
-                    setFromDate('1900-01-01')
-                    setToDate(String(row.date))
-                    setActivePeriod('All')
-                    setSearch('')
-                    focusTxIdRef.current = Number(row.id)
+                    showTransaction(Number(row.accounts_id), String(row.date), Number(row.id))
                     setGlobalOpen(false)
                     setGlobalSearch('')
                   }}

@@ -1603,6 +1603,11 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           instead of deleting it: it leaves the totals, and <b>Show items no longer owned</b> still lists it.
         </Note>
 
+        <P>
+          Click a <b>column header</b> to sort by it, and use the filter icon in the header to filter, for example a price above 500, a purchase date before 2020, or items <b>Without a receipt</b>. You can combine filters, and the totals at the top follow them.
+          Your sorting and column filters are kept for next time; <b>Clear Filters</b> removes the filters. <b>Columns</b> shows or hides columns, including Status and Notes. On a phone, use the search box, the room and kind lists and <b>Sort</b>.
+        </P>
+
         <H3>🏖️ Financial Planning</H3>
         <P>A Retirement Planner, goals tracking, a FIRE (Financial Independence) calculator, and loan amortization schedules.</P>
         <Note>

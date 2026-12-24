@@ -15,8 +15,10 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Take a label off many transactions in the Labels report.** Tick some of the transactions shown, or all of them, and choose **Remove label**. Whatever the filters hide is left alone, and Undo brings the labels back.
 - **The search across all accounts shows labels.** Each transaction found in the Cash Register's search window has its labels next to the category.
 - **The search across all accounts can show more than 50 results.** Choose 50, 100, 200, 300 or All above the results; your choice is kept. It also says how many matches there are in all.
+- **Home Inventory: sort and filter by any column.** Click a column header to sort, or use its filter, for example a price above 500 or items without a receipt. The totals at the top follow the filters. There is also a list to choose the kind, and Status and Notes can be shown as columns.
 
 ### Fixed
+- **Opening a transaction from a report shows it in the Cash Register.** The link in Home Inventory opened the transaction but left the list on the account you had open before, and the other reports left it on the last month. The list now goes to the right account and date with the transaction highlighted, also when the account is closed. The search across all accounts did not highlight its result when the list was sorted by another column than the date; it does now.
 - **The search inside an account also looks at categories.** It only looked at the payee and the description, although the box says category. A parent category finds its subcategories, and in a split transaction every line counts, also in the search across all accounts.
 - **Security details are kept when Yahoo refuses to answer.** While Yahoo turned requests away, the daily refresh could replace a security's day and 52-week range, volume, P/E and market cap with blanks. They now stay as they were until Yahoo answers again.
 

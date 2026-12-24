@@ -1,11 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link2, Paperclip, Plus, X } from 'lucide-react'
-import { Badge, Button, Card, CardBody, Input, Select, Spinner } from '@/components/ui'
+import type { ColDef, GridApi, RowClassRules } from 'ag-grid-community'
+import AppGrid from '@/components/AppGrid'
+import { Badge, Button, Card, CardBody, ColumnsMenu, CopyToExcelButton, Input, Select, Spinner } from '@/components/ui'
 import { Attachments } from '@/components/Attachments'
 import { addAttachment, deleteInventoryItem, getInventory, saveInventoryItem, searchAllTransactions, type InventoryItem } from '@/lib/api'
-import { useEscapeKey } from '@/lib/uiHooks'
+import { useGridApi, useGridColumnState, useGridFilterState, useGridScrollState } from '@/lib/hooks'
+import { AG_GRID_COLUMN_TYPES, useEscapeKey } from '@/lib/uiHooks'
+import { usePhone } from '@/lib/useMedia'
 import { fmtCur, fmtDate, fmtEur } from '@/lib/utils'
 
 // Belongings for insurance and warranties, not part of net worth. Server side: database/inventory.py.
@@ -24,7 +28,7 @@ const formOf = (i: InventoryItem | null): Form => ({
 function warranty(i: InventoryItem) {
   if (!i.warranty_until) return <span className="text-slate-400">—</span>
   const d = i.warranty_days ?? 0
-  return <span className="whitespace-nowrap">{fmtDate(i.warranty_until)} {i.status === 'owned' && <Badge label={d < 0 ? 'Ended' : d <= 30 ? `${d} days left` : 'Covered'} variant={d < 0 ? 'gray' : d <= 30 ? 'yellow' : 'green'} />}</span>
+  return <span><span className="whitespace-nowrap">{fmtDate(i.warranty_until)}</span> {i.status === 'owned' && <Badge label={d < 0 ? 'Ended' : d <= 30 ? `${d} days left` : 'Covered'} variant={d < 0 ? 'gray' : d <= 30 ? 'yellow' : 'green'} />}</span>
 }
 
 function PurchaseSearch({ onPick }: { onPick: (r: Record<string, unknown>) => void }) {
@@ -123,21 +127,70 @@ function ItemWindow({ item, statuses, rooms, types, onClose }: { item: Inventory
   )
 }
 
-const TH = 'px-3 py-2 text-left', TD = 'px-3 py-2'
+type Item = InventoryItem
+type Col = ColDef<Item>
+const sortText = (a: unknown, b: unknown) => str(a).localeCompare(str(b), undefined, { sensitivity: 'base', numeric: true })
+// Amounts sort by their value in euro, since items can be in different currencies
+const byEur = (k: 'price_eur' | 'replacement_eur'): Col['comparator'] => (_a, _b, x, y) => (x.data?.[k] ?? -1) - (y.data?.[k] ?? -1)
+const TEXT: Col = { filter: 'agTextColumnFilter', comparator: sortText }
+const WRAP: Col = { wrapText: true, autoHeight: true, cellStyle: { lineHeight: '1.35', paddingTop: '11px', paddingBottom: '9px', wordBreak: 'normal' } }
+const DAY: Col = { cellDataType: 'dateString', filter: 'agDateColumnFilter', valueFormatter: p => p.value ? fmtDate(str(p.value)) : '—' }
+
+const DEFAULT_COL: Col = { resizable: true, sortable: true, filter: true }
+const ROW_CLASSES: RowClassRules<Item> = { 'cursor-pointer': () => true, 'opacity-60': p => p.data?.status !== 'owned' }
+
+function columns(open: (i: Item) => void): Col[] {
+  return [
+    { colId: 'name', headerName: 'Item', ...TEXT, ...WRAP, sort: 'asc', flex: 2, minWidth: 150,
+      valueGetter: p => p.data ? p.data.name + (p.data.status === 'owned' ? '' : ` (${p.data.status})`) : '',
+      cellRenderer: ({ value, data }: { value: string; data: Item }) => <button className="font-medium text-blue-600 hover:underline text-left" onClick={() => open(data)}>{value}</button> },
+    { field: 'location', headerName: 'Room', ...TEXT, ...WRAP, flex: 1, minWidth: 100 },
+    { field: 'item_type', headerName: 'Kind', ...TEXT, ...WRAP, flex: 1, minWidth: 94 },
+    { field: 'purchase_date', headerName: 'Bought', ...DAY, width: 118,
+      cellRenderer: ({ valueFormatted, data }: { valueFormatted: string; data: Item }) => <span className="whitespace-nowrap">{valueFormatted}{data.transactions_id && <span title="Linked to its transaction"><Link2 size={12} className="inline ml-1 text-slate-400" /></span>}</span> },
+    { field: 'price', headerName: 'Price', type: 'numericColumn', filter: 'agNumberColumnFilter', width: 96, comparator: byEur('price_eur'), valueFormatter: p => p.value != null ? fmtCur(p.value, p.data?.currency ?? 'EUR') : '—' },
+    { field: 'replacement_value', headerName: 'To replace', type: 'numericColumn', filter: 'agNumberColumnFilter', width: 108, comparator: byEur('replacement_eur'), valueFormatter: p => p.value != null ? fmtCur(p.value, p.data?.currency ?? 'EUR') : '—' },
+    { field: 'warranty_until', headerName: 'Warranty', ...DAY, ...WRAP, width: 156, cellRenderer: ({ data }: { data: Item }) => warranty(data) },
+    { field: 'serial_number', headerName: 'Serial number', ...TEXT, width: 118, tooltipField: 'serial_number' },
+    { field: 'files', headerName: 'Receipt', width: 92, valueFormatter: p => p.value ? str(p.value) : 'None', filter: 'agNumberColumnFilter',
+      filterParams: { maxNumConditions: 1, filterOptions: ['empty',
+        { displayKey: 'with', displayName: 'With a receipt', numberOfInputs: 0, predicate: (_: unknown[], v: number | null) => !!v },
+        { displayKey: 'without', displayName: 'Without a receipt', numberOfInputs: 0, predicate: (_: unknown[], v: number | null) => !v }] },
+      cellRenderer: ({ value }: { value: number }) => value ? <span className="inline-flex items-center gap-1"><Paperclip size={12} />{value}</span> : <span className="text-slate-400">None</span> },
+    { field: 'status', headerName: 'Status', ...TEXT, width: 120, hide: true },
+    { field: 'notes', headerName: 'Notes', ...TEXT, width: 260, hide: true, tooltipField: 'notes' },
+  ]
+}
 
 export default function HomeInventory() {
   const { data, isLoading } = useQuery({ queryKey: ['inventory'], queryFn: getInventory })
   const [q, setQ] = useState('')
   const [room, setRoom] = useState('')
+  const [kind, setKind] = useState('')
   const [gone, setGone] = useState(false)
   const [open, setOpen] = useState<InventoryItem | 'new' | null>(null)
+  const phone = usePhone()                    // there the list is cards, without column filters
+  const colDefs = useMemo(() => columns(setOpen), [])
+  const gridCols = useGridColumnState('home-inventory', colDefs)
+  const gridScroll = useGridScrollState('home-inventory')
+  const gridFilter = useGridFilterState('home-inventory')
+  const { gridApi, onGridReady } = useGridApi(api => { if (gridFilter.filterModel) api.setFilterModel(gridFilter.filterModel) })
+  const [kept, setKept] = useState<Set<number> | null>(null)      // what the column filters leave, for the tiles
+  const onModelUpdated = useCallback((e: { api: GridApi<Item> }) => {
+    const ids = new Set<number>()
+    e.api.forEachNodeAfterFilter(n => { if (n.data) ids.add(n.data.id) })
+    setKept(old => old && old.size === ids.size && [...ids].every(id => old.has(id)) ? old : ids)      // a new Set each time would redraw the grid without end
+  }, [])
   const items = useMemo(() => data?.items ?? [], [data])
   const rooms = useMemo(() => [...new Set(items.map(i => i.location).filter(v => v != null))].sort(), [items])
   const types = useMemo(() => [...new Set(items.map(i => i.item_type).filter(v => v != null))].sort(), [items])
+  const rows = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    return items.filter(i => (gone || i.status === 'owned') && (!room || i.location === room) && (!kind || i.item_type === kind)
+      && (!s || [i.name, i.item_type, i.location, i.serial_number, i.notes, i.tx_payee].some(v => v?.toLowerCase().includes(s))))
+  }, [items, q, room, kind, gone])
   if (isLoading) return <div className="flex justify-center py-12"><Spinner /></div>
-  const s = q.trim().toLowerCase()
-  const shown = items.filter(i => (gone || i.status === 'owned') && (!room || i.location === room)
-    && (!s || [i.name, i.item_type, i.location, i.serial_number, i.notes, i.tx_payee].some(v => v?.toLowerCase().includes(s))))
+  const shown = phone || !kept ? rows : rows.filter(i => kept.has(i.id))
   const owned = shown.filter(i => i.status === 'owned')
   const paid = owned.reduce((t, i) => t + (i.price_eur ?? 0), 0)
   const replace = owned.reduce((t, i) => t + (i.replacement_eur ?? i.price_eur ?? 0), 0)
@@ -156,6 +209,7 @@ export default function HomeInventory() {
       <div className="flex flex-wrap items-center gap-3">
         <Input className="w-56" value={q} onChange={e => setQ(e.target.value)} placeholder="Search…" aria-label="Search the inventory" />
         <Select className="w-44" value={room} onChange={e => setRoom(e.target.value)} aria-label="Room"><option value="">Every room</option>{rooms.map(r => <option key={r}>{r}</option>)}</Select>
+        <Select className="w-44" value={kind} onChange={e => setKind(e.target.value)} aria-label="Kind"><option value="">Every kind</option>{types.map(r => <option key={r}>{r}</option>)}</Select>
         <label className="flex items-center gap-1.5 text-sm text-slate-500"><input type="checkbox" checked={gone} onChange={e => setGone(e.target.checked)} /> Show items no longer owned</label>
         <Button size="sm" className="ml-auto" onClick={() => setOpen('new')}><Plus size={13} /> New item</Button>
       </div>
@@ -163,27 +217,34 @@ export default function HomeInventory() {
         {tiles.map(t => <div key={t.label} className="bg-slate-50 rounded-lg p-3"><p className="text-xs text-slate-500 mb-1">{t.label}</p><p className="text-sm font-bold tabular-nums">{t.value}</p>{t.sub && <p className="text-xs text-slate-400 mt-0.5">{t.sub}</p>}</div>)}
       </div>
       <Card><CardBody>
-        {!shown.length ? <p className="text-sm text-slate-500 text-center py-8">{items.length ? 'Nothing matches.' : 'Nothing here yet. Add what you would have to claim for or repair: appliances, electronics, furniture, jewellery.'}</p> : (
-          <div className="overflow-x-auto" data-sheet="Home inventory">
-            <table data-cards className="w-full text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide"><tr>
-                <th className={TH}>Item</th><th className={TH}>Room</th><th className={TH}>Kind</th><th className={TH}>Bought</th><th className="px-3 py-2 text-right">Price</th>
-                <th className="px-3 py-2 text-right">To replace</th><th className={TH}>Warranty</th><th className={TH}>Serial number</th><th className={TH}>Receipt</th>
-              </tr></thead>
-              <tbody className="divide-y divide-slate-100">
-                {shown.map(i => (
-                  <tr key={i.id} onClick={() => setOpen(i)} className={`cursor-pointer hover:bg-slate-50 ${i.status === 'owned' ? '' : 'text-slate-400'}`}>
-                    <td className={TD}><button className="font-medium text-blue-600 hover:underline text-left">{i.name}</button>{i.status !== 'owned' && <span className="text-xs"> ({i.status})</span>}</td>
-                    <td className={TD}>{i.location ?? ''}</td><td className={TD}>{i.item_type ?? ''}</td>
-                    <td className={`${TD} whitespace-nowrap`}>{i.purchase_date ? fmtDate(i.purchase_date) : ''}{i.transactions_id && <span title="Linked to its transaction"><Link2 size={12} className="inline ml-1 text-slate-400" /></span>}</td>
-                    <td className={`${TD} text-right tabular-nums`}>{i.price != null ? fmtCur(i.price, i.currency) : '—'}</td>
-                    <td className={`${TD} text-right tabular-nums`}>{i.replacement_value != null ? fmtCur(i.replacement_value, i.currency) : '—'}</td>
-                    <td className={TD}>{warranty(i)}</td><td className={`${TD} text-xs`}>{i.serial_number ?? ''}</td>
-                    <td className={TD}>{i.files ? <span className="inline-flex items-center gap-1"><Paperclip size={12} />{i.files}</span> : <span className="text-slate-400">None</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {!items.length ? <p className="text-sm text-slate-500 text-center py-8">Nothing here yet. Add what you would have to claim for or repair: appliances, electronics, furniture, jewellery.</p> : (
+          <div data-sheet="Home inventory">
+            {!phone && (
+              <div className="flex items-center justify-end gap-2 mb-2">
+                {gridFilter.hasFilters && <button onClick={() => gridFilter.clearFilters(gridApi)} className="px-3 py-1.5 text-xs rounded border font-medium border-slate-300 text-slate-600 hover:bg-slate-50">✕ Clear Filters</button>}
+                <ColumnsMenu columns={gridCols.columns} onToggle={gridCols.toggleColumn} />
+                <CopyToExcelButton gridApi={gridApi} />
+              </div>
+            )}
+            <div className={phone ? '' : 'ag-theme-alpine'} style={phone ? undefined : { height: 'max(360px, 65dvh)', width: '100%', '--ag-cell-horizontal-padding': '9px' } as React.CSSProperties}>
+              <AppGrid
+                theme="legacy"
+                onGridReady={onGridReady}
+                rowData={rows} onModelUpdated={onModelUpdated}
+                getRowId={p => String(p.data.id)}
+                onRowClicked={e => { if (e.data) setOpen(e.data as Item) }}
+                rowClassRules={ROW_CLASSES}
+                initialState={gridScroll.initialState}
+                onStateUpdated={gridScroll.onStateUpdated}
+                onFilterChanged={gridFilter.onFilterChanged}
+                onColumnMoved={gridCols.onColumnMoved}
+                onColumnResized={gridCols.onColumnResized}
+                onSortChanged={gridCols.onSortChanged}
+                columnDefs={gridCols.colDefs}
+                overlayNoRowsTemplate="Nothing matches."
+                defaultColDef={DEFAULT_COL} columnTypes={AG_GRID_COLUMN_TYPES}
+              />
+            </div>
           </div>
         )}
         <p className="text-xs text-slate-400 mt-2">A record for insurance and repairs. It is not counted in your net worth.</p>
