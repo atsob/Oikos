@@ -12,6 +12,7 @@ Every alert from check_triggered_alerts() gets a `group` and a stable `key`:
   corporate  Corporate Actions & Data — stock splits, split-amount mismatches
   portfolio  Portfolio            — allocation drift
   system     System               — Postgres replication to a standby stopped or falling behind (database/replication.py);
+                                    a scheduled task whose last run failed (database/jobs.py);
                                     in January, last year's Year in Review being ready (ai/annual_summary.py)
 
 Dismissal keeps each type's own mechanism where it has one (Signal_Notifications,
@@ -56,7 +57,7 @@ TYPE_GROUP = {
     "signal_change": "signals", "action_change": "action", "ma_cross": "signals", "trailing_stop": "signals", "zone_change": "signals",
     "bond_maturity": "events", "bond_coupon": "events", "dividend_payment": "events", "loan_payment": "events", "fund_call": "events", "warranty": "events", "card_due": "events",
     "stock_split": "corporate", "split_mismatch": "corporate", "rating_news": "corporate", "rating_check": "corporate",
-    "db_replication": "system", "year_review": "system",
+    "db_replication": "system", "year_review": "system", "job_failed": "system",
     "import_pending": "imports", "import_problem": "imports",
 }
 
@@ -67,7 +68,7 @@ KEYED_SOURCE = {
     "price_alert": "main", "fx_alert": "main", "allocation_drift": "main",
     "bond_maturity": "bond", "bond_coupon": "bond", "dividend_payment": "dividend",
     "loan_payment": "loan", "split_mismatch": "split_mismatch", "fund_call": "fund", "warranty": "warranty", "card_due": "card", "rating_news": "rating_news", "rating_check": "rating_check",
-    "db_replication": "replication", "year_review": "year_review",
+    "db_replication": "replication", "year_review": "year_review", "job_failed": "jobs",
     "import_pending": "imports", "import_problem": "imports",
 }
 

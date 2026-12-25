@@ -286,7 +286,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>Dismiss</b> / <b>Dismiss all N</b> button that leaves the other groups alone, by default in this order: <b>Price Alerts</b>,{' '}
           <b>Upcoming Events</b> (bond maturities/coupons, dividend and loan payments), <b>Imports</b> (a bank account or broker with transactions to import, update or reconcile, see Importers → Background Checks), <b>Action</b> (a held security's Action verdict moving between Reduce / Sell, Hold and Add), <b>Signals</b> (Signal Change, Golden/Death Cross, Trailing Stop,
           Financial Health Change), <b>Support / Resistance</b>, <b>Portfolio</b> (allocation drift), <b>Corporate Actions &amp; Data</b> (stock splits, split
-          mismatches, credit rating news and reminders) and <b>System</b> (database replication to a standby that stopped or fell behind). To put them in your own order, use the arrows in
+          mismatches, credit rating news and reminders) and <b>System</b> (a scheduled task that failed, database replication to a standby that stopped or fell behind). To put them in your own order, use the arrows in
           Tools → System → App Settings → <b>Dashboard Alerts</b>, then save; the Alerts page and Telegram follow it. Within a group the most
           serious alerts come first. Every alert has a <b>Dismiss</b> button, and what it does depends on the kind:
           Signal Change, Stock Split and Financial Health Change are acknowledged until the next real change; a Cross or
@@ -1115,10 +1115,10 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           country”, and a fund with no rows is shown whole under “No country data” (a banner lists them) so totals
           always reconcile. Crypto and commodities sit under “Not country-specific”; a stock or bond with neither
           country nor ISIN under “Country unknown”. It follows the account preset and shows today's prices (no
-          compare date). <b>Fund breakdowns update themselves:</b> a monthly job (<b>Fund Country Exposure</b>, Tools →
+          compare date). <b>Fund breakdowns update themselves:</b> a scheduled task (<b>Fund Country Exposure</b>, monthly unless you change it in Tools →
           System; also <b>Download Country Exposure</b> on a security's Downloads tab and Market Data → Downloads, and{' '}
           <b>Update now</b> beside the fund's rows) fetches every held fund's breakdown from its provider — an{' '}
-          <b>iShares</b> product page → its daily holdings file aggregated by country (stocks, and bonds split into
+          <b>iShares</b> product page → its daily holdings aggregated by country (stocks, and bonds split into
           government / corporate / other), a <b>Vanguard</b> page → its market-allocation table, otherwise{' '}
           <b>justETF</b> by ISIN (top countries only, the fallback). Point a fund at a page with <b>Change source…</b>
           (paste the product page URL). Rows you typed in by hand are never overwritten automatically, and a less
@@ -1136,7 +1136,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           from the holdings list, and for a VanEck fund Yahoo has no holdings for, that whole list becomes the fund's <b>Top Holdings</b> on its Composition tab, refreshed with the monthly country update); a direct link to the provider's
           CSV/XLSX <b>holdings file</b> under <b>Change source…</b> — any file with a weight column and a country (or ISIN)
           column is read — for the full detail; or by pasting the table by hand. A fund tracking a one-country index
-          (S&amp;P 500, FTSE/Athex Large Cap) is set from the index and marked as such. For iShares you can paste either the product page or the link behind its <b>Download</b> (holdings CSV) button; a cash / money-market fund (iShares € Cash) is shown under <b>Other</b> by the country of its counterparties.
+          (S&amp;P 500, FTSE/Athex Large Cap) is set from the index and marked as such. For iShares paste the product page, from any of its country sites; a cash / money-market fund (iShares € Cash) is shown under <b>Other</b> by the country of its counterparties.
         </Note>
         <Note>
           <b>Currency Exposure</b> is the same tree for currencies — <b>currency → category → instrument</b> — looking
@@ -2489,8 +2489,14 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
             the digits (<code>13112026</code>) and the separators are added as you go; tapping the calendar icon opens the
             phone's own date picker. A date that does not exist is outlined in red and not used.
           </li>
+          <li>
+            <b>Scheduled Tasks: when one fails.</b> The Dashboard shows an alert in the group <b>System</b> with the reason; click it to see the log of that task only. The same log
+            opens from <b>Log</b> or <b>✗ Error</b> next to the task. A task that runs every few minutes alerts only after failing at least twice, for half an hour, because a single miss
+            puts itself right. The alert goes away when the task works again; a dismissed one comes back when it fails anew. To have it on your phone, tick <b>System</b> under App Settings → Telegram Alerts.
+            Tasks that run on a day (monthly, weekly or daily) keep to the schedule you set, and a task you switch off does not run until you switch it on again; you can still start it by hand with ▶.
+          </li>
           <li><b>📊 Market Data &amp; Prices</b> — fill missing prices from transactions, price quality checks, normalize investment prices, investment data quality.</li>
-          <li><b>📋 Logs</b> — log viewer for the app (<code>app.log</code>) and the scheduler (<code>scheduler.log</code>), filtered by level and keyword. Both files are written to the <code>logs</code> folder (<code>LOG_DIR</code> in Docker, mounted in both containers), up to 5 MB each with three older files kept. The web requests themselves are not logged there. A few <i>HTTP Error 401 … Invalid Crumb</i> lines at the start of the securities info refresh are expected: Yahoo turns away the first parallel requests until it has issued its access token, and those securities are retried on their own a few seconds later (<i>retrying N security(ies) after an Invalid Crumb error</i>); one that still fails is left as it was for that run.</li>
+          <li><b>📋 Logs</b> — log viewer for the app (<code>app.log</code>) and the scheduler (<code>scheduler.log</code>), filtered by level and keyword. <b>Show</b> narrows it to one scheduled task: its last run or all runs kept (about the last 1–2 MB), with the result on top. Both files are written to the <code>logs</code> folder (<code>LOG_DIR</code> in Docker, mounted in both containers), up to 5 MB each with three older files kept. The web requests themselves are not logged there. A few <i>HTTP Error 401 … Invalid Crumb</i> lines at the start of the securities info refresh are expected: Yahoo turns away the first parallel requests until it has issued its access token, and those securities are retried on their own a few seconds later (<i>retrying N security(ies) after an Invalid Crumb error</i>); one that still fails is left as it was for that run.</li>
         </Ul>
         <Note>
           <b>Backup &amp; Restore</b> is here — take a backup before running any of the bulk "Fix …" tools,

@@ -22,6 +22,7 @@ import logging
 import threading
 from datetime import date, datetime, timedelta
 
+from config import joblog
 from database.connection import get_connection, get_db
 
 log = logging.getLogger(__name__)
@@ -498,7 +499,9 @@ def start(importer: str, psu: tuple | None = None) -> bool:
 
     def work():
         try:
-            run(importer, psu=psu)
+            with joblog.run("import_checks", "from Importers → Background Checks"):
+                names = run(importer, psu=psu)
+                log.info("Import checks: %s", summary(names)[1] if names else "nothing read")
             pending()                            # so the page shows the result, not only that it was read
         except Exception as e:
             log.warning("Import check of %s failed: %s", importer, e)

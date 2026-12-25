@@ -1722,7 +1722,9 @@ CREATE TABLE IF NOT EXISTS Scheduler_Jobs (
     enabled      BOOLEAN NOT NULL DEFAULT TRUE,
     last_run     TIMESTAMPTZ,
     last_status  VARCHAR(20),
-    last_message TEXT
+    last_message TEXT,
+    Fail_Count    INTEGER NOT NULL DEFAULT 0,   -- failed runs in a row
+    Failing_Since TIMESTAMPTZ                   -- the first of them
 );
 
 

@@ -13,7 +13,7 @@ export const ALERT_GROUPS: { id: string; label: string; hint: string }[] = [
   { id: 'sr', label: 'Support / Resistance', hint: 'Holdings, Watchlist and the currencies you are exposed to approaching or breaking a support or resistance level (1-year daily closes).' },
   { id: 'portfolio', label: 'Portfolio', hint: 'Allocation drift beyond your thresholds.' },
   { id: 'corporate', label: 'Corporate Actions & Data', hint: 'Stock splits, split-amount mismatches, headlines about a credit rating that changed, and ratings to check again.' },
-  { id: 'system', label: 'System', hint: 'Database replication to a standby that stopped or fell behind (Tools → Database → Replication), and in January the notice that the Year in Review of last year is ready. Dismissing one silences it until it happens again.' },
+  { id: 'system', label: 'System', hint: 'Database replication to a standby that stopped or fell behind (Tools → Database → Replication), and in January the notice that the Year in Review of last year is ready, and a scheduled task that failed (click it to see the log of that task). Dismissing one silences it until it happens again.' },
 ]
 
 // The groups in the user's own order (Tools → App Settings → Dashboard Alerts). An empty order is the default one; a group it does not name goes to the end.

@@ -1,7 +1,7 @@
 """Download a fund's breakdown by country from its provider and keep Fund_Country_Exposure current.
 
 Where a fund's data comes from (Fund_Country_Sources, one row per fund; none = justETF by ISIN):
-    ishares   a product page on ishares.com / blackrock.com -> its daily holdings file, aggregated by the
+    ishares   a product page on ishares.com / blackrock.com -> its daily holdings, aggregated by the
               holding's country of risk. Full detail: equities as "Stocks"; bonds as Government /
               Corporate / Other by the issuer's sector.
     vaneck    a product page on vaneck.com (US ETFs) -> the "Country Weightings" and "Currency Exposure" tables of
@@ -27,6 +27,7 @@ from datetime import date, datetime
 import pandas as pd
 import requests
 
+from data.redact import redact_secrets
 from database.connection import get_connection
 from database.countries import country_name, isin_country, parse_country  # noqa: F401  (isin_country re-exported for callers)
 
@@ -68,26 +69,68 @@ def _get(url: str) -> requests.Response:
 
 # ── Providers ───────────────────────────────────────────────────────────────────
 
+# iShares' own data service, which its product pages read. The holdings file (…/latest-holdings.csv) is now served by the US site only.
+ISHARES_API = ("https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v2/get-product-data"
+               "?appType=PRODUCT_PAGE&appSubType=ISHARES&targetSite=ishares-{site}&locale={locale}&portfolioId={pid}&userType=individual&component=holdings")
+_ISHARES_SITES = {"uk": "en_GB", "ch": "en_CH", "de": "en_DE"}      # asked in English: country names are read from the answer
+_ISHARES_CHANGED = "The holdings weren't where expected (iShares may have changed its site)"
+
+
+def _ishares_api(pid: str, site: str) -> tuple[pd.DataFrame, date | None]:
+    """All holdings of a European fund, in the columns of the US site's holdings file. A fund is not on every country's site:
+    the one of its link is asked first."""
+    error: Exception = ValueError(_ISHARES_CHANGED)
+    for st in sorted(_ISHARES_SITES, key=lambda x: x != site):
+        try:
+            d = _get(ISHARES_API.format(site=st, locale=_ISHARES_SITES[st], pid=pid)).json()
+            dp = d["componentsByNameMap"]["holdings"]["containersByNameMap"]["all"]["dataPointsByNameMap"]
+            # A bond fund has thousands of lines that round to 0.00: the unrounded weights count them too.
+            exact, shown = dp["holdingPercent"].get("value"), dp["holdingPercent"]["formattedValue"]
+            df = pd.DataFrame({"Weight (%)": exact if isinstance(exact, list) and len(exact) == len(shown) else shown} | {
+                col: dp[k]["formattedValue"] for col, k in (("Location", "countryOfRisk"), ("Asset Class", "assetClass"),
+                                                            ("Sector", "sectorName"), ("Market Currency", "marketCurrencyCode"))})
+        except requests.RequestException as e:               # not JSON is one of these too
+            error = e
+            continue
+        except (KeyError, TypeError, ValueError):
+            continue
+        if df.empty:
+            continue
+        try:
+            as_of = datetime.strptime(str(dp["asOfDate"]["value"]), "%Y%m%d").date()
+        except (KeyError, TypeError, ValueError):
+            as_of = None
+        return df, as_of
+    raise error
+
+
 def fetch_ishares(url: str, kind_hint: str | None = None):
     """-> (rows[(kind, country, pct)], as_of date | None, note)"""
-    if re.search(r"fileType=csv", url, re.I):
-        csv_url = url                                        # a direct link to the holdings CSV ("…/1495092304805.ajax?fileType=csv…")
+    m = re.search(r"(https?://[^?#]*?/products/(\d+)(?:/[^/?#]+)?)", url)
+    if not m:
+        raise ValueError("Not an iShares/BlackRock product page URL (…/products/<id>/<name>)")
+    site = (re.search(r"https?://[^/]+/([a-z]{2})/", url, re.I) or [None, "us"])[1].lower()
+    if site != "us":
+        df, as_of = _ishares_api(m.group(2), site)
     else:
-        m = re.search(r"(https?://[^?#]*?/products/\d+(?:/[^/?#]+)?)", url)
-        if not m:
-            raise ValueError("Not an iShares/BlackRock product page URL (…/products/<id>/<name>) or a direct holdings CSV link")
-        csv_url = m.group(1).rstrip("/") + "/latest-holdings.csv"
-    raw = _get(csv_url).text
-    if "Ticker," not in raw:
-        raise ValueError("The holdings file wasn't where expected (iShares may have changed its site)")
-    as_of = None
-    head = raw.split("\n", 1)[0]
-    mo = re.search(r'"(\d{2}/\w{3}/\d{4})"', head)
-    if mo:
-        as_of = datetime.strptime(mo.group(1), "%d/%b/%Y").date()
-    df = pd.read_csv(io.StringIO(raw[raw.index("Ticker,"):]), thousands=",", dtype={"Weight (%)": str}).dropna(subset=["Weight (%)"])
+        raw = _get(url if re.search(r"fileType=csv", url, re.I) else m.group(1).rstrip("/") + "/latest-holdings.csv").text
+        if "Ticker," not in raw:
+            raise ValueError(_ISHARES_CHANGED)
+        as_of = None
+        head = raw.split("\n", 1)[0]
+        mo = re.search(r'"(\d{2}/\w{3}/\d{4})"', head)
+        if mo:
+            as_of = datetime.strptime(mo.group(1), "%d/%b/%Y").date()
+        elif mo := re.search(r'holdings as of,"(\w{3} \d{1,2}, \d{4})"', raw[:2000], re.I):
+            as_of = datetime.strptime(mo.group(1), "%b %d, %Y").date()
+        df = pd.read_csv(io.StringIO(raw[raw.index("Ticker,"):]), thousands=",", dtype={"Weight (%)": str, "Market Weight": str})
+        if "Weight (%)" not in df:                           # its name since late 2026
+            df = df.rename(columns={"Market Weight": "Weight (%)"})
+        if "Weight (%)" not in df:
+            raise ValueError(_ISHARES_CHANGED)
+    df = df.dropna(subset=["Weight (%)"])
     # The Swiss/other regional files write numbers with ’ or ' as the thousands separator.
-    df["Weight (%)"] = pd.to_numeric(df["Weight (%)"].str.replace(r"[’' ]", "", regex=True).str.replace(",", "", regex=False), errors="coerce")
+    df["Weight (%)"] = pd.to_numeric(df["Weight (%)"].astype(str).str.replace(r"[’' ]", "", regex=True).str.replace(",", "", regex=False), errors="coerce")
     df = df.dropna(subset=["Weight (%)"])
     df["c"] = df["Location"].map(_code)
 
@@ -477,6 +520,8 @@ def download_country_exposure(target_sec_id=None, force: bool = False, only_held
         funds = cur.fetchall()
         for sid, name, isin, ticker in funds:
             def done(status, msg):
+                msg = redact_secrets(msg)
+                log.log(logging.WARNING if status == "error" else logging.INFO, "Fund country exposure: %s: %s — %s", name, status, msg)
                 out["funds"].append({"id": sid, "name": name, "status": status, "message": msg})
                 out["updated" if status == "updated" else ("errors" if status == "error" else "skipped")] += 1
 
@@ -538,7 +583,6 @@ def download_country_exposure(target_sec_id=None, force: bool = False, only_held
                 done("skipped", str(e))
             except Exception as e:                      # one fund must not stop the rest
                 conn.rollback()
-                log.warning("Country exposure for %s failed: %s", name, e)
                 done("error", str(e)[:200])
         return out
     finally:

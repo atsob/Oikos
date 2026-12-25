@@ -7962,6 +7962,10 @@ def check_triggered_alerts() -> list:
         from database.replication import get_replication_alerts
         _source('replication', get_replication_alerts)
 
+        # ── a scheduled task whose last run failed (Tools → Scheduled Tasks) ────
+        from database.jobs import get_alerts as get_job_alerts
+        _source('jobs', get_job_alerts)
+
         # ── January: last year's Year in Review is written (Reports → Year in Review) ────
         from ai.annual_summary import get_alerts as get_year_review_alerts
         _source('year_review', get_year_review_alerts)

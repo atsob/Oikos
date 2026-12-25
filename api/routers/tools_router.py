@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, Form
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 import pandas as pd
+from database.jobs import ensure_columns
 from database.connection import get_db, get_connection
 
 router = APIRouter()
@@ -1673,6 +1674,7 @@ def _ensure_scheduler_table(cur):
             last_message TEXT
         )
     """)
+    ensure_columns(cur)
     cur.execute("DELETE FROM Scheduler_Jobs WHERE job_id = 'greece_watch'")     # replaced by local_watch
     for job_id, name, desc, schedule, enabled in _SEED_JOBS:
         cur.execute("""
@@ -1686,149 +1688,138 @@ def _ensure_scheduler_table(cur):
 
 
 def _run_scheduler_job_fn(job_id: str):
+    """Run a task now, in this process, and record its result."""
     import logging
-    conn = get_connection()
-    try:
-        if job_id == "market_data":
-            from data.downloaders import (
-                download_historical_prices_from_yahoo,
-                download_historical_prices_from_tradingview,
-                download_bond_prices_from_solidus,
-                download_historical_fx,
-            )
-            download_historical_prices_from_yahoo(tsperiod="1d")
-            download_historical_prices_from_tradingview(tsperiod="1d")
-            download_bond_prices_from_solidus()
-            download_historical_fx(tsperiod="3d")
-        elif job_id == "daily_backup":
-            from datetime import datetime, timedelta
-            from database.backup import DatabaseBackup
-            bm = DatabaseBackup()
-            bm.create_backup()
-            cutoff = datetime.now() - timedelta(days=30)
-            for b in bm.get_backup_history():
-                if b["modified"] < cutoff:
-                    bm.delete_backup(b["filename"])
-        elif job_id == "morning_maintenance":
-            from ai.update_vector import update_all_embeddings
-            mc = get_connection()
-            mc.autocommit = True
-            with mc.cursor() as cur:
-                cur.execute("VACUUM ANALYZE")
-            mc.close()
-            update_all_embeddings()
-        elif job_id == "weekly_summary":
-            from ai.weekly_summary import run as run_weekly_summary
-            run_weekly_summary()
-        elif job_id == "monthly_summary":
-            from ai.monthly_summary import run as run_monthly_summary
-            run_monthly_summary()
-        elif job_id == "annual_summary":
-            from ai.annual_summary import run_claimed as run_annual_summary
-            run_annual_summary()
-        elif job_id == "securities_info":
-            from data.downloaders import (
-                download_securities_info_from_yahoo,
-                download_securities_info_from_tradingview,
-            )
-            download_securities_info_from_yahoo()
-            download_securities_info_from_tradingview()
-        elif job_id == "dividend_history":
-            from data.downloaders import download_dividend_history
-            download_dividend_history()
-        elif job_id == "stock_splits":
-            from data.downloaders import download_stock_splits
-            download_stock_splits()
-        elif job_id == "morningstar":
-            from data.morningstar import download_morningstar
-            res = download_morningstar()
-            if res["errors"]:
-                raise RuntimeError(f"{res['errors']} fund(s) failed")
-        elif job_id == "fund_countries":
-            from data.country_exposure_downloader import download_country_exposure
-            res = download_country_exposure()
-            if res["errors"]:
-                raise RuntimeError(f"{res['errors']} fund(s) failed: " + "; ".join(f['name'] + ': ' + f['message'] for f in res['funds'] if f['status'] == 'error')[:300])
-        elif job_id == "local_watch_backtest":
-            from api.routers.local_watch import run_and_store as _lbt_run
-            _lbt_run("manual (scheduler)")
-        elif job_id == "local_watch":
-            from api.routers.local_watch import refresh_cache as _lw_refresh
-            _lw_refresh()
-        elif job_id == "market_watch_backtest":
-            from api.routers.market_watch import run_and_store
-            run_and_store("manual (scheduler)")
-        elif job_id == "market_watch":
-            from api.routers.market_watch import refresh_cache
-            refresh_cache()
-        elif job_id == "bank_balances":
-            from data.enablebanking import refresh_balances
-            refresh_balances()
-        elif job_id == "saxo_token_refresh":
-            from data.saxo_session import ensure_access_token
-            ensure_access_token(force=True)
-        elif job_id == "import_checks":
-            from data.import_checks import run as run_import_checks
-            run_import_checks()
-        elif job_id == "credit_card_payments":
-            from database.card_statements import refresh_card_payment_templates
-            refresh_card_payment_templates()
-        elif job_id == "recurring_drafts":
-            from database.crud import generate_draft_transactions
-            generate_draft_transactions()
-        elif job_id == "plan_reminders":
-            from database.plan import send_reminders
-            send_reminders(force=True)
-        elif job_id == "signal_notifications":
-            from database.queries import refresh_signal_notifications, refresh_fundamentals_notifications
-            refresh_signal_notifications()
-            refresh_fundamentals_notifications()
-            from database.action_signal import refresh_action_signals
-            refresh_action_signals()
-            from database.alert_groups import send_new_alert_telegrams
-            send_new_alert_telegrams()
-        elif job_id == "news_fetch":
-            from ai.news_fetch import run as run_news_fetch
-            run_news_fetch()
-        elif job_id == "fund_composition":
-            from data.downloaders import download_fund_composition
-            download_fund_composition()
-        elif job_id == "fundamentals":
-            from data.downloaders import download_securities_fundamentals
-            download_securities_fundamentals()
-        elif job_id == "shiller_cape":
-            from data.downloaders import download_shiller_cape, download_country_cape_ratios
-            download_shiller_cape()
-            download_country_cape_ratios()
-        elif job_id == "interest_rates":
-            from data.downloaders import download_interest_rates
-            result = download_interest_rates()
-            if result["errors"]:
-                raise RuntimeError("; ".join(result["errors"]))
-        else:
-            raise ValueError(f"No runnable function for custom job '{job_id}'")
-        # Record success
-        with conn.cursor() as cur:
-            cur.execute("""
-                UPDATE Scheduler_Jobs
-                SET last_run = NOW(), last_status = 'success', last_message = 'Completed OK'
-                WHERE job_id = %s
-            """, (job_id,))
-        conn.commit()
-    except Exception as e:
-        logging.error(f"Scheduler job failed [{job_id}]: {e}", exc_info=True)
+    from config import joblog
+    from database.jobs import record
+    with joblog.run(job_id, "by hand"):
         try:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    UPDATE Scheduler_Jobs
-                    SET last_run = NOW(), last_status = 'error', last_message = %s
-                    WHERE job_id = %s
-                """, (str(e)[:500], job_id))
-            conn.commit()
-        except Exception:
-            pass
-    finally:
-        conn.close()
+            _do_job(job_id)
+            record(job_id, "success", "Completed OK")
+        except Exception as e:
+            logging.error(f"Scheduler job failed [{job_id}]: {e}", exc_info=True)
+            record(job_id, "error", str(e))
+
+
+def _do_job(job_id: str):
+    if job_id == "market_data":
+        from data.downloaders import (
+            download_historical_prices_from_yahoo,
+            download_historical_prices_from_tradingview,
+            download_bond_prices_from_solidus,
+            download_historical_fx,
+        )
+        download_historical_prices_from_yahoo(tsperiod="1d")
+        download_historical_prices_from_tradingview(tsperiod="1d")
+        download_bond_prices_from_solidus()
+        download_historical_fx(tsperiod="3d")
+    elif job_id == "daily_backup":
+        from datetime import datetime, timedelta
+        from database.backup import DatabaseBackup
+        bm = DatabaseBackup()
+        bm.create_backup()
+        cutoff = datetime.now() - timedelta(days=30)
+        for b in bm.get_backup_history():
+            if b["modified"] < cutoff:
+                bm.delete_backup(b["filename"])
+    elif job_id == "morning_maintenance":
+        from ai.update_vector import update_all_embeddings
+        mc = get_connection()
+        mc.autocommit = True
+        with mc.cursor() as cur:
+            cur.execute("VACUUM ANALYZE")
+        mc.close()
+        update_all_embeddings()
+    elif job_id == "weekly_summary":
+        from ai.weekly_summary import run as run_weekly_summary
+        run_weekly_summary()
+    elif job_id == "monthly_summary":
+        from ai.monthly_summary import run as run_monthly_summary
+        run_monthly_summary()
+    elif job_id == "annual_summary":
+        from ai.annual_summary import run_claimed as run_annual_summary
+        run_annual_summary()
+    elif job_id == "securities_info":
+        from data.downloaders import (
+            download_securities_info_from_yahoo,
+            download_securities_info_from_tradingview,
+        )
+        download_securities_info_from_yahoo()
+        download_securities_info_from_tradingview()
+    elif job_id == "dividend_history":
+        from data.downloaders import download_dividend_history
+        download_dividend_history()
+    elif job_id == "stock_splits":
+        from data.downloaders import download_stock_splits
+        download_stock_splits()
+    elif job_id == "morningstar":
+        from data.morningstar import download_morningstar
+        res = download_morningstar()
+        if res["errors"]:
+            raise RuntimeError(f"{res['errors']} fund(s) failed")
+    elif job_id == "fund_countries":
+        from data.country_exposure_downloader import download_country_exposure
+        res = download_country_exposure()
+        if res["errors"]:
+            raise RuntimeError(f"{res['errors']} fund(s) failed: " + "; ".join(f['name'] + ': ' + f['message'] for f in res['funds'] if f['status'] == 'error'))
+    elif job_id == "local_watch_backtest":
+        from api.routers.local_watch import run_and_store as _lbt_run
+        _lbt_run("manual (scheduler)")
+    elif job_id == "local_watch":
+        from api.routers.local_watch import refresh_cache as _lw_refresh
+        _lw_refresh()
+    elif job_id == "market_watch_backtest":
+        from api.routers.market_watch import run_and_store
+        run_and_store("manual (scheduler)")
+    elif job_id == "market_watch":
+        from api.routers.market_watch import refresh_cache
+        refresh_cache()
+    elif job_id == "bank_balances":
+        from data.enablebanking import refresh_balances
+        refresh_balances()
+    elif job_id == "saxo_token_refresh":
+        from data.saxo_session import ensure_access_token
+        ensure_access_token(force=True)
+    elif job_id == "import_checks":
+        from data.import_checks import run as run_import_checks
+        run_import_checks()
+    elif job_id == "credit_card_payments":
+        from database.card_statements import refresh_card_payment_templates
+        refresh_card_payment_templates()
+    elif job_id == "recurring_drafts":
+        from database.crud import generate_draft_transactions
+        generate_draft_transactions()
+    elif job_id == "plan_reminders":
+        from database.plan import send_reminders
+        send_reminders(force=True)
+    elif job_id == "signal_notifications":
+        from database.queries import refresh_signal_notifications, refresh_fundamentals_notifications
+        refresh_signal_notifications()
+        refresh_fundamentals_notifications()
+        from database.action_signal import refresh_action_signals
+        refresh_action_signals()
+        from database.alert_groups import send_new_alert_telegrams
+        send_new_alert_telegrams()
+    elif job_id == "news_fetch":
+        from ai.news_fetch import run as run_news_fetch
+        run_news_fetch()
+    elif job_id == "fund_composition":
+        from data.downloaders import download_fund_composition
+        download_fund_composition()
+    elif job_id == "fundamentals":
+        from data.downloaders import download_securities_fundamentals
+        download_securities_fundamentals()
+    elif job_id == "shiller_cape":
+        from data.downloaders import download_shiller_cape, download_country_cape_ratios
+        download_shiller_cape()
+        download_country_cape_ratios()
+    elif job_id == "interest_rates":
+        from data.downloaders import download_interest_rates
+        result = download_interest_rates()
+        if result["errors"]:
+            raise RuntimeError("; ".join(result["errors"]))
+    else:
+        raise ValueError(f"No runnable function for custom job '{job_id}'")
 
 
 @router.get("/scheduler-jobs")
@@ -1840,7 +1831,7 @@ def get_scheduler_jobs():
             conn.commit()
             cur.execute("""
                 SELECT job_id, name, description, schedule, enabled,
-                       last_run::text, last_status, last_message
+                       last_run::text, last_status, last_message, Fail_Count, Failing_Since::text
                 FROM Scheduler_Jobs ORDER BY job_id
             """)
             cols = [d[0] for d in cur.description]
@@ -1848,6 +1839,15 @@ def get_scheduler_jobs():
         return rows
     finally:
         conn.close()
+
+
+@router.get("/scheduler-jobs/{job_id}/log")
+def get_scheduler_job_log(job_id: str, all_runs: bool = False, level: Optional[str] = None, search: Optional[str] = None, lines: int = 2000):
+    """The log lines of one task: its last run, or every run kept."""
+    from config import joblog
+    if not joblog.valid_id(job_id):
+        raise HTTPException(404, "Job not found")
+    return joblog.read(job_id, last_run=not all_runs, levels=[x.strip() for x in (level or "").split(",") if x.strip()], search=search or "", lines=lines)
 
 
 @router.post("/scheduler-jobs")

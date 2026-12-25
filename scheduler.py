@@ -26,6 +26,7 @@ warnings.filterwarnings("ignore", message="No runtime found", module="streamlit"
 warnings.filterwarnings("ignore", message="pandas only supports SQLAlchemy", category=UserWarning)
 warnings.filterwarnings("ignore", message="pandas only supports SQLAlchemy connectable")
 
+import calendar
 import sys
 import logging
 import re
@@ -67,7 +68,10 @@ from database.connection import get_connection
 from database.crud import generate_draft_transactions
 from database.queries import refresh_signal_notifications, refresh_fundamentals_notifications
 
+from database.jobs import record as record_job
+
 import os as _os
+from config import joblog
 from config.logfile import file_handler
 logging.basicConfig(
     level=logging.INFO,
@@ -81,6 +85,7 @@ logging.basicConfig(
     # The ai.* modules imported above already called basicConfig, which would make this one a no-op.
     force=True,
 )
+joblog.install("scheduler")          # and each task's lines to its own file
 
 # ── Fallback defaults (used when DB row is missing or unparseable) ────────────
 MARKET_REFRESH_INTERVAL_MINUTES = 5   # Every 5 min, 24×7
@@ -158,39 +163,29 @@ def _is_market_open(now: datetime) -> bool:
 
 def _record_job(job_id: str, status: str, message: str = ""):
     """Write last_run / last_status back to Scheduler_Jobs so the UI stays accurate."""
-    try:
-        conn = get_connection()
-        with conn.cursor() as cur:
-            cur.execute("""
-                INSERT INTO Scheduler_Jobs (job_id, name, last_run, last_status, last_message)
-                VALUES (%s, %s, NOW(), %s, %s)
-                ON CONFLICT (job_id) DO UPDATE
-                    SET last_run = NOW(), last_status = EXCLUDED.last_status,
-                        last_message = EXCLUDED.last_message
-            """, (job_id, job_id, status, message[:500]))
-        conn.commit()
-        conn.close()
-    except Exception as exc:
-        logging.warning(f"Could not record job status for '{job_id}': {exc}")
+    record_job(job_id, status, message)
 
 
 _DAYS = {'monday': 0, 'tuesday': 1, 'wednesday': 2, 'thursday': 3,
          'friday': 4, 'saturday': 5, 'sunday': 6}
 
 _schedule_cache: dict[str, str] = {}
+_disabled: set[str] = set()                # tasks switched off in Tools → Scheduled Tasks
 _schedule_cache_ts: datetime = datetime.min
 
 
 def _get_all_schedules() -> dict[str, str]:
     """Read all job schedules from DB, cached for one tick interval."""
-    global _schedule_cache, _schedule_cache_ts
+    global _schedule_cache, _schedule_cache_ts, _disabled
     if (datetime.now() - _schedule_cache_ts).total_seconds() < TICK_SECONDS:
         return _schedule_cache
     try:
         conn = get_connection()
         with conn.cursor() as cur:
-            cur.execute("SELECT job_id, schedule FROM Scheduler_Jobs")
-            _schedule_cache = {r[0]: str(r[1] or '') for r in cur.fetchall()}
+            cur.execute("SELECT job_id, schedule, enabled FROM Scheduler_Jobs")
+            rows = cur.fetchall()
+            _schedule_cache = {r[0]: str(r[1] or '') for r in rows}
+            _disabled = {r[0] for r in rows if r[2] is False}
         conn.close()
         _schedule_cache_ts = datetime.now()
     except Exception as exc:
@@ -226,6 +221,29 @@ def _parse_monthly(s: str, dd: int, dh: int, dm: int) -> tuple[int, int, int]:
     if m:
         return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
     return (dd, dh, dm)
+
+
+def _due(s: str, now: datetime, last: date | None, default: str) -> bool:
+    """Is a job that runs on a day, at a time, due? s is its schedule: '5th of month at 07:30', 'Sunday at 07:15' or
+    'Daily at 07:15'; anything else counts as default. It may start up to an hour late, when a longer job held it up.
+    last = the day it last ran."""
+    if last == now.date():
+        return False
+    for text in (s, default):
+        wd, h, m = _parse_weekly(text, -1, 0, 0)
+        if wd >= 0:
+            today = now.weekday() == wd
+            break
+        day, h, m = _parse_monthly(text, -1, 0, 0)
+        if day >= 0:                                         # the 31st is the last day in a shorter month
+            today = now.day == min(day, calendar.monthrange(now.year, now.month)[1])
+            break
+        if re.search(r'\bdaily\s+at\s+\d', text, re.IGNORECASE):
+            today, (h, m) = True, _parse_daily(text, 0, 0)
+            break
+    else:
+        return False
+    return today and 0 <= (now.hour * 60 + now.minute) - (h * 60 + m) < 60
 
 
 def _parse_january(s: str, ddays: tuple[int, ...], dh: int, dm: int) -> tuple[tuple[int, ...], int, int]:
@@ -305,12 +323,19 @@ def _check_stuck():
 
 def _guard(job_id: str, fn) -> bool:
     """Run a job under the watchdog. False when it was skipped or did not finish in time."""
+    _get_all_schedules()
+    if job_id in _disabled:
+        return False
     prev = _workers.get(job_id)
     if prev and prev[0].is_alive():
         logging.error(f"Skipping '{job_id}': the previous run is still stuck.")
         return False
     limit = JOB_TIMEOUT_MIN.get(job_id, DEFAULT_JOB_TIMEOUT_MIN)
-    done, _err = _call_with_timeout(job_id, fn, limit)
+
+    def logged():
+        with joblog.run(job_id):
+            fn()
+    done, _err = _call_with_timeout(job_id, logged, limit)
     if not done:
         msg = f"timed out after {limit} min — abandoned, will retry on the next run"
         logging.error(f"Job '{job_id}' {msg}.")
@@ -371,7 +396,7 @@ def _market_data_job():
             logging.error(f"{label}: the previous run is still stuck — skipped.")
             errors.append(f"{label}: previous run still stuck")
             return
-        done, err = _call_with_timeout(f"market_data:{key}", fn, STEP_TIMEOUT_MIN[key])
+        done, err = _call_with_timeout(f"market_data:{key}", joblog.as_job(fn), STEP_TIMEOUT_MIN[key])
         if not done:
             logging.error(f"{label} timed out after {STEP_TIMEOUT_MIN[key]} min — skipped.")
             errors.append(f"{label} timed out after {STEP_TIMEOUT_MIN[key]} min")
@@ -489,8 +514,6 @@ def _fund_countries_job():
     try:
         from data.country_exposure_downloader import download_country_exposure
         res = download_country_exposure()
-        for fnd in res["funds"]:
-            logging.info(f"Fund country exposure: {fnd['name']}: {fnd['status']} — {fnd['message']}")
         msg = f"{res['updated']} updated, {res['skipped']} kept, {res['errors']} failed"
         bad = "; ".join(f"{x['name']}: {x['message']}" for x in res["funds"] if x["status"] == "error")
         _record_job("fund_countries", "error" if res["errors"] else "success", msg + (": " + bad if bad else ""))
@@ -727,6 +750,7 @@ def _import_checks_job():
         done = run(only_due=True)
         if done:                                 # nothing due: the job's last result stays
             ok, msg = summary(done)
+            logging.info(f"Import checks: {msg}")
             _record_job("import_checks", "success" if ok else "error", msg)
     except Exception as e:
         logging.warning(f"Import checks failed: {e}")
@@ -915,10 +939,10 @@ if __name__ == "__main__":
     _last_securities_info_date: date = date.today()
 
     # Dividend history: weekly — skip if already ran this week
-    _last_dividend_history_week: date = date.min
+    _last_dividend_history_date: date | None = None
 
     # Stock splits: weekly — skip if already ran this week
-    _last_stock_splits_week: date = date.min
+    _last_stock_splits_date: date | None = None
 
     # Monthly summary: skip if already ran this month
     _last_monthly_summary_month: int = -1
@@ -927,19 +951,19 @@ if __name__ == "__main__":
     _last_annual_summary_date: date = date.min
 
     # Fund country exposure: skip if already ran this month
-    _last_fund_countries_month: int = -1
+    _last_fund_countries_date: date | None = None
 
     # Morningstar category / style box: skip if already ran this month
-    _last_morningstar_month: int = -1
+    _last_morningstar_date: date | None = None
 
     # Fund composition: skip if already ran this month
-    _last_fund_composition_month: int = -1
+    _last_fund_composition_date: date | None = None
 
     # Fundamentals (F-Score/Z-Score): skip if already ran this month
-    _last_fundamentals_month: int = -1
+    _last_fundamentals_date: date | None = None
 
     # Shiller CAPE: skip if already ran this month
-    _last_shiller_cape_month: int = -1
+    _last_shiller_cape_date: date | None = None
 
     # Signal notifications: first run deferred to tick loop
     _last_signal_refresh: datetime = datetime.min
@@ -1041,47 +1065,39 @@ if __name__ == "__main__":
             _last_annual_summary_date = date.today()
 
         # ── Dividend history: weekly ──────────────────────────────────────────
-        _this_week_start = _current_week_start()
-        dh_wd, dh_h, dh_m = _parse_weekly(sc.get('dividend_history', ''), DIVIDEND_HISTORY_WEEKDAY, DIVIDEND_HISTORY_HOUR, DIVIDEND_HISTORY_MINUTE)
-        if now.weekday() == dh_wd and _in_window(now, dh_h, dh_m) and _last_dividend_history_week != _this_week_start:
+        if _due(sc.get('dividend_history', ''), now, _last_dividend_history_date, 'Sunday at 06:30'):
             _guard('dividend_history', _dividend_history_job)
-            _last_dividend_history_week = _this_week_start
+            _last_dividend_history_date = now.date()
 
         # ── Stock splits: weekly ───────────────────────────────────────────────
-        ss_wd, ss_h, ss_m = _parse_weekly(sc.get('stock_splits', ''), STOCK_SPLITS_WEEKDAY, STOCK_SPLITS_HOUR, STOCK_SPLITS_MINUTE)
-        if now.weekday() == ss_wd and _in_window(now, ss_h, ss_m) and _last_stock_splits_week != _this_week_start:
+        if _due(sc.get('stock_splits', ''), now, _last_stock_splits_date, 'Sunday at 07:00'):
             _guard('stock_splits', _stock_splits_job)
-            _last_stock_splits_week = _this_week_start
+            _last_stock_splits_date = now.date()
 
-        # ── Fund country exposure: monthly ────────────────────────────────────
-        fx_d, fx_h, fx_m = _parse_monthly(sc.get('fund_countries', ''), FUND_COUNTRIES_DAY, FUND_COUNTRIES_HOUR, FUND_COUNTRIES_MINUTE)
-        if now.day == fx_d and _in_window(now, fx_h, fx_m) and _last_fund_countries_month != now.month:
+        # ── Fund country exposure: monthly by default ───────────────────
+        if _due(sc.get('fund_countries', ''), now, _last_fund_countries_date, '5th of month at 07:30'):
             _guard('fund_countries', _fund_countries_job)
-            _last_fund_countries_month = now.month
+            _last_fund_countries_date = now.date()
 
-        # ── Morningstar category / style box: monthly ─────────────────────────
-        ms_d, ms_h, ms_m = _parse_monthly(sc.get('morningstar', ''), MORNINGSTAR_DAY, MORNINGSTAR_HOUR, MORNINGSTAR_MINUTE)
-        if now.day == ms_d and _in_window(now, ms_h, ms_m) and _last_morningstar_month != now.month:
+        # ── Morningstar category / style box: monthly by default ───────────────────
+        if _due(sc.get('morningstar', ''), now, _last_morningstar_date, '6th of month at 07:30'):
             _guard('morningstar', _morningstar_job)
-            _last_morningstar_month = now.month
+            _last_morningstar_date = now.date()
 
-        # ── Fund composition (Portfolio X-Ray): monthly ───────────────────────
-        fc_d, fc_h, fc_m = _parse_monthly(sc.get('fund_composition', ''), FUND_COMPOSITION_DAY, FUND_COMPOSITION_HOUR, FUND_COMPOSITION_MINUTE)
-        if now.day == fc_d and _in_window(now, fc_h, fc_m) and _last_fund_composition_month != now.month:
+        # ── Fund composition (Portfolio X-Ray): monthly by default ───────────────────
+        if _due(sc.get('fund_composition', ''), now, _last_fund_composition_date, '2nd of month at 07:30'):
             _guard('fund_composition', _fund_composition_job)
-            _last_fund_composition_month = now.month
+            _last_fund_composition_date = now.date()
 
-        # ── Fundamentals (F-Score/Z-Score): monthly ───────────────────────────
-        fn_d, fn_h, fn_m = _parse_monthly(sc.get('fundamentals', ''), FUNDAMENTALS_DAY, FUNDAMENTALS_HOUR, FUNDAMENTALS_MINUTE)
-        if now.day == fn_d and _in_window(now, fn_h, fn_m) and _last_fundamentals_month != now.month:
+        # ── Fundamentals (F-Score/Z-Score): monthly by default ───────────────────
+        if _due(sc.get('fundamentals', ''), now, _last_fundamentals_date, '3rd of month at 07:30'):
             _guard('fundamentals', _fundamentals_job)
-            _last_fundamentals_month = now.month
+            _last_fundamentals_date = now.date()
 
-        # ── Shiller CAPE: monthly ──────────────────────────────────────────────
-        sh_d, sh_h, sh_m = _parse_monthly(sc.get('shiller_cape', ''), SHILLER_CAPE_DAY, SHILLER_CAPE_HOUR, SHILLER_CAPE_MINUTE)
-        if now.day == sh_d and _in_window(now, sh_h, sh_m) and _last_shiller_cape_month != now.month:
+        # ── Shiller CAPE: monthly by default ───────────────────
+        if _due(sc.get('shiller_cape', ''), now, _last_shiller_cape_date, '4th of month at 07:30'):
             _guard('shiller_cape', _shiller_cape_job)
-            _last_shiller_cape_month = now.month
+            _last_shiller_cape_date = now.date()
 
         # ── Signal notifications: every N minutes ─────────────────────────────
         minutes_since_signal = (now - _last_signal_refresh).total_seconds() / 60

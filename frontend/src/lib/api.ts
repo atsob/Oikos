@@ -1263,6 +1263,10 @@ export const getLogs = (lines: number, level?: string, search?: string, file?: s
 export const getSchedulerJobs = () =>
   api.get('/tools/scheduler-jobs').then(r => r.data)
 
+export type JobLog = { text: string; lines: number; runs: number; more: number; running: boolean }
+export const getSchedulerJobLog = (jobId: string, params: { all_runs: boolean; level?: string; search?: string; lines: number }) =>
+  api.get<JobLog>(`/tools/scheduler-jobs/${jobId}/log`, { params }).then(r => r.data)
+
 export const createSchedulerJob = (data: Record<string, unknown>) =>
   api.post('/tools/scheduler-jobs', data).then(r => r.data)
 

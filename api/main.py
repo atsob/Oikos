@@ -43,6 +43,9 @@ logging.getLogger().addHandler(_app_log)
 if logging.getLogger().level > logging.INFO:
     logging.getLogger().setLevel(logging.INFO)
 logging.getLogger("uvicorn").addHandler(_app_log)
+# A scheduled task started by hand runs here: its lines also go to the task's own log
+from config import joblog
+joblog.install("app")
 
 
 @asynccontextmanager

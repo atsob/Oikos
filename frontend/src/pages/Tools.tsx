@@ -1,5 +1,5 @@
-import { useState, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { usePersist, useSettings } from '@/lib/hooks'
 import { SETTINGS_DEFAULTS } from '@/lib/settings'
 import ChangeHistory from '@/components/ChangeHistory'
@@ -7,14 +7,14 @@ import RecoverRows from '@/components/RecoverRows'
 import { orderedAlertGroups } from '@/lib/alerts'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { AppSettings } from '@/lib/settings'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   getDbHealth, runDbMaintenance, getReferentialIntegrity, toolsSyncBalances,
   runSql, exportExcel, runBackup,
   getToolsPriceAnomalies, deleteHistoricalPrices,
   getMissingTxPrices, insertMissingPrices,
   getDummyPrices, normalizeInvestments, refreshHoldings,
-  getSchedulerJobs, updateSchedulerJob, triggerSchedulerJob,
+  getSchedulerJobs, updateSchedulerJob, triggerSchedulerJob, getSchedulerJobLog,
   getBackupDbInfo, getReplicationStatus, listBackups, downloadBackupUrl, deleteBackup, restoreBackup, restoreBackupUpload,
   getInvestmentConsistency, updateInvestmentRow,
   getMissingTransferMirrors, fixTransferMirrors,
@@ -2099,7 +2099,114 @@ function FixDuplicateInvCashLinks() {
 }
 
 // ── Log Viewer ─────────────────────────────────────────────────────────────────
+const LOG_LEVELS = ['ERROR', 'WARNING', 'INFO', 'DEBUG']
+
+// `job` in the address (/tools?log=<task>) shows the log of that scheduled task only.
 function LogViewer() {
+  const [params, setParams] = useSearchParams()
+  const job = params.get('log') ?? ''
+  const navigate = useNavigate()
+  const opened = useLocation().key !== 'default'          // from a link in the app: Back returns there
+  const pickJob = (id: string) => setParams({ log: id }, { replace: true })
+  const { data: jobs = [] } = useQuery<Row[]>({ queryKey: ['scheduler-jobs'], queryFn: getSchedulerJobs, staleTime: 15_000 })
+  return (
+    <Card>
+      <CardHeader><CardTitle>📋 Log Viewer</CardTitle></CardHeader>
+      <CardBody className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="log-task" className="text-sm font-medium">Show:</label>
+          <select id="log-task" value={job} onChange={e => pickJob(e.target.value)}
+            className="border border-slate-300 rounded-md px-2 py-1.5 text-sm max-w-full">
+            <option value="">Everything</option>
+            <optgroup label="One scheduled task">
+              {[...jobs].sort((a, b) => String(a.name).localeCompare(String(b.name))).map(j =>
+                <option key={String(j.job_id)} value={String(j.job_id)}>{String(j.name)}</option>)}
+            </optgroup>
+          </select>
+          {job && opened && <Button size="sm" variant="secondary" onClick={() => navigate(-1)}>← Back</Button>}
+        </div>
+        {job ? <TaskLog key={job} job={job} row={jobs.find(j => j.job_id === job)} /> : <FullLog />}
+      </CardBody>
+    </Card>
+  )
+}
+
+function LevelButtons({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-sm font-medium">Level:</span>
+      <div className="flex gap-1">
+        {LOG_LEVELS.map(l => (
+          <button key={l}
+            className={cn('px-2 py-0.5 rounded text-xs border transition-colors',
+              value.includes(l) ? 'bg-blue-100 border-blue-400 text-blue-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50')}
+            onClick={() => onChange(value.includes(l) ? value.filter(x => x !== l) : [...value, l])}>
+            {l}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function saveLog(text: string, name: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
+  a.download = name
+  a.click()
+}
+
+const LOG_BOX = 'bg-slate-900 text-green-400 text-xs rounded-lg p-4 overflow-auto max-h-[calc(100dvh-380px)] min-h-32 whitespace-pre-wrap break-words'
+
+function TaskLog({ job, row }: { job: string; row?: Row }) {
+  const [allRuns, setAllRuns] = useState(false)
+  const [levels, setLevels] = useState<string[]>([])
+  const [search, setSearch] = useState('')
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
+    queryKey: ['scheduler-job-log', job, allRuns, levels.join(','), search],
+    queryFn: () => getSchedulerJobLog(job, { all_runs: allRuns, level: levels.join(',') || undefined, search: search || undefined, lines: 5000 }),
+    staleTime: 5_000, placeholderData: keepPreviousData, refetchInterval: q => (q.state.data?.running ? 3_000 : false),
+  })
+  const qc = useQueryClient()
+  const running = !!data?.running
+  const ended = !!data && !running
+  useEffect(() => { if (ended) qc.invalidateQueries({ queryKey: ['scheduler-jobs'] }) }, [ended, qc])          // read its result
+  const failed = row?.last_status === 'error'
+  return (
+    <div className="space-y-4">
+      {running ? <Alert type="info">Running now. The log below updates by itself.</Alert> : row && (row.last_run
+        ? <Alert type={failed ? 'error' : 'success'}>
+            <b>{failed ? 'The last run failed' : 'The last run went well'}</b> ({String(row.last_run).slice(0, 16)})
+            {row.last_message && row.last_message !== 'Completed OK' ? <>: <span className="break-words">{String(row.last_message)}</span></> : '.'}
+          </Alert>
+        : <Alert type="info">This task has not run yet.</Alert>)}
+      <div className="flex flex-wrap gap-4 items-center">
+        <div className="flex gap-1">
+          {([[false, 'Last run'], [true, 'All runs']] as const).map(([v, label]) => (
+            <button key={label} onClick={() => setAllRuns(v)}
+              className={cn('px-2.5 py-0.5 rounded text-xs border transition-colors',
+                allRuns === v ? 'bg-blue-100 border-blue-400 text-blue-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50')}>{label}</button>
+          ))}
+        </div>
+        <LevelButtons value={levels} onChange={setLevels} />
+        <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…" aria-label="Search in the log"
+          className="border border-slate-300 rounded-md px-2 py-1.5 text-sm w-40" />
+        <Button size="sm" variant="secondary" onClick={() => refetch()}>{isFetching ? <Spinner size={12} /> : null} Refresh</Button>
+      </div>
+      {error ? <Alert type="error">Could not read the log.</Alert> : isLoading ? <Spinner /> : (
+        <>
+          {!!data?.runs && <p className="text-xs text-slate-500">{data.lines} line(s) shown · {data.runs} run(s) kept{data.more ? ` · ${data.more} older line(s) left out` : ''}</p>}
+          <pre className={LOG_BOX}>
+            {data?.text || (data?.runs ? '(no lines match the current filters)' : '(nothing kept yet: the log of a task starts with its next run)')}
+          </pre>
+          {data?.text && <Button size="sm" variant="secondary" onClick={() => saveLog(data.text, `${job}.log`)}>⬇️ Download log</Button>}
+        </>
+      )}
+    </div>
+  )
+}
+
+function FullLog() {
   const [lines, setLines] = useState(500)
   const [levelFilter, setLevelFilter] = useState<string[]>(['ERROR', 'WARNING'])
   const [search, setSearch] = useState('')
@@ -2111,24 +2218,12 @@ function LogViewer() {
     staleTime: 10_000,
   })
 
-  const LEVELS = ['ERROR', 'WARNING', 'INFO', 'DEBUG']
   const logs = data as { sources_found?: Record<string, string>; lines?: number } | undefined
   const sourcesFound: Record<string, string> = logs?.sources_found ?? {}
   const noFilesFound = Object.keys(sourcesFound).length === 0
 
-  function downloadLog() {
-    if (!data?.text) return
-    const blob = new Blob([data.text], { type: 'text/plain' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = fileFilter === 'all' ? 'combined.log' : `${fileFilter}.log`
-    a.click()
-  }
-
   return (
-    <Card>
-      <CardHeader><CardTitle>📋 Log Viewer</CardTitle></CardHeader>
-      <CardBody className="space-y-4">
+    <div className="space-y-4">
         <p className="text-xs text-slate-500">Shows application and scheduler logs from the app data directory.</p>
 
         <div className="flex flex-wrap gap-4 items-center">
@@ -2157,19 +2252,7 @@ function LogViewer() {
               onChange={e => setLines(Number(e.target.value))}
               className="w-24 border border-slate-300 rounded-md px-2 py-1.5 text-sm" />
           </div>
-          <div className="flex items-center gap-2">
-            <label className="text-sm font-medium">Level:</label>
-            <div className="flex gap-1">
-              {LEVELS.map(l => (
-                <button key={l}
-                  className={cn('px-2 py-0.5 rounded text-xs border transition-colors',
-                    levelFilter.includes(l) ? 'bg-blue-100 border-blue-400 text-blue-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50')}
-                  onClick={() => setLevelFilter(prev => prev.includes(l) ? prev.filter(x => x !== l) : [...prev, l])}>
-                  {l}
-                </button>
-              ))}
-            </div>
-          </div>
+          <LevelButtons value={levelFilter} onChange={setLevelFilter} />
           <div className="flex items-center gap-2">
             <label className="text-sm font-medium">Search:</label>
             <input type="text" value={search} onChange={e => setSearch(e.target.value)}
@@ -2192,16 +2275,15 @@ function LogViewer() {
                 · {logs?.lines ?? 0} line(s) shown
               </p>
             )}
-            <pre className="bg-slate-900 text-green-400 text-xs rounded-lg p-4 overflow-auto max-h-[calc(100dvh-380px)] whitespace-pre-wrap">
+            <pre className={LOG_BOX}>
               {data?.text || '(no lines match the current filters)'}
             </pre>
             {data?.text && (
-              <Button size="sm" variant="secondary" onClick={downloadLog}>⬇️ Download log</Button>
+              <Button size="sm" variant="secondary" onClick={() => saveLog(data.text, fileFilter === 'all' ? 'combined.log' : `${fileFilter}.log`)}>⬇️ Download log</Button>
             )}
           </>
         )}
-      </CardBody>
-    </Card>
+    </div>
   )
 }
 
@@ -2931,13 +3013,13 @@ function ScheduledTasks() {
                         <div className="text-xs text-slate-400 font-mono">{jid}</div>
                       </td>
                       <td className="px-3 py-2 text-xs text-slate-600 max-w-xs">{String(r.description ?? '')}</td>
-                      <td className="px-3 py-2 text-xs font-mono text-slate-700 whitespace-nowrap">{String(r.schedule ?? '—')}</td>
+                      <td className="px-3 py-2 text-xs font-mono text-slate-700 min-w-36 max-w-52">{String(r.schedule ?? '—')}</td>
                       <td className="px-3 py-2 text-xs text-slate-500 whitespace-nowrap">
                         {r.last_run ? String(r.last_run).slice(0, 16).replace('T', ' ') : '—'}
                       </td>
                       <td className="px-3 py-2 text-xs whitespace-nowrap">
                         {status === 'success' && <span className="text-green-600 font-medium">✓ OK</span>}
-                        {status === 'error' && <span className="text-red-600 font-medium" title={String(r.last_message ?? '')}>✗ Error</span>}
+                        {status === 'error' && <Link to={`/tools?log=${jid}`} className="text-red-600 font-medium underline" title={`${String(r.last_message ?? '')}\n\nClick to see the log`}>✗ Error</Link>}
                         {!status && <span className="text-slate-400">—</span>}
                       </td>
                       <td className="px-3 py-2 text-center">
@@ -2951,6 +3033,7 @@ function ScheduledTasks() {
                           </Button>
                           <button className="text-blue-500 hover:text-blue-700 text-xs underline"
                             onClick={() => openEdit(r)}>Edit</button>
+                          <Link to={`/tools?log=${jid}`} className="text-blue-500 hover:text-blue-700 text-xs underline" title="The log of this task">Log</Link>
                         </div>
                       </td>
                     </tr>
@@ -3186,7 +3269,11 @@ export default function Tools() {
   const [tool, setTool] = usePersist<Record<string, string>>('tools_tool', TOOL_DEFAULTS)
 
   // A category or tool saved before it was renamed or removed falls back to the default.
-  const activeCat = CATEGORIES[category] ? category : '💾 Database'
+  // A link to a task's log (/tools?log=…) opens the Log Viewer without changing what is remembered.
+  const [params, setParams] = useSearchParams()
+  const taskLog = params.has('log')
+  const activeCat = taskLog ? '📋 Logs' : CATEGORIES[category] ? category : '💾 Database'
+  const leave = () => { if (taskLog) setParams({}, { replace: true }) }
   const toolsInCategory = CATEGORIES[activeCat]
   const currentTool = toolsInCategory.includes(tool[activeCat]) ? tool[activeCat] : TOOL_DEFAULTS[activeCat]
   const ToolComponent = TOOL_COMPONENTS[currentTool]
@@ -3206,7 +3293,7 @@ export default function Tools() {
                   ? 'bg-blue-600 border-blue-600 text-white'
                   : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50',
               )}
-              onClick={() => setCategory(cat)}>
+              onClick={() => { setCategory(cat); leave() }}>
               {cat}
             </button>
           ))}
