@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { getFxRates, getLinkedAccount, getHoldings } from '@/lib/api'
 import { Input, Button, AccountOptions } from '@/components/ui'
 import { useEscapeKey } from '@/lib/uiHooks'
-import { X, Save } from 'lucide-react'
+import { Copy, X, Save } from 'lucide-react'
 import { ACTIONS, CASH_ACTIONS, INSTRUMENT_TYPES } from '@/lib/invTransaction'
 
 // Actions that act on shares/units you must already hold in this account —
@@ -35,7 +35,7 @@ export interface InvFormData {
   cash_account_id: string
 }
 
-export function InvTransactionModal({ form, onChange, accounts, allAccounts, securities, onSave, onDelete, onClose, saving, error, editId }: {
+export function InvTransactionModal({ form, onChange, accounts, allAccounts, securities, onSave, onDelete, onDuplicate, onClose, saving, error, editId }: {
   form: InvFormData
   onChange: (f: InvFormData) => void
   accounts: Record<string, unknown>[]
@@ -43,6 +43,7 @@ export function InvTransactionModal({ form, onChange, accounts, allAccounts, sec
   securities: Record<string, unknown>[]
   onSave: () => void
   onDelete?: () => void
+  onDuplicate?: () => void
   onClose: () => void
   saving: boolean
   error: string | null
@@ -110,8 +111,13 @@ export function InvTransactionModal({ form, onChange, accounts, allAccounts, sec
     if (!sec || !acc) return
     const secCurrency = String(sec.currency ?? '')
     const accCurrency = String(acc.currency ?? '')
+    // Not saved yet (new, or a duplicate with today's date): the total in the account's currency goes with the rate. A saved one keeps its own.
+    const withRate = (rate: string): InvFormData => {
+      const total = parseFloat(form.total_amount_seccur)
+      return { ...form, fx_rate: rate, ...(editId == null && total && Number(rate) !== Number(form.fx_rate) ? { total_amount_acccur: (total * Number(rate)).toFixed(2) } : {}) }
+    }
     if (!secCurrency || !accCurrency || secCurrency === accCurrency) {
-      onChange({ ...form, fx_rate: '1' })
+      onChange(withRate('1'))
       return
     }
     getFxRates(undefined, '2015-01-01').then((rows: { date: string; currency: string; rate: number }[]) => {
@@ -132,7 +138,7 @@ export function InvTransactionModal({ form, onChange, accounts, allAccounts, sec
         const rAcc = onOrBefore(accCurrency)
         if (rSec && rAcc) fx = rSec / rAcc
       }
-      if (fx !== null) onChange({ ...form, fx_rate: fx.toFixed(6) })
+      if (fx !== null) onChange(withRate(fx.toFixed(6)))
     }).catch(() => {})
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.date, form.securities_id, form.accounts_id])
@@ -302,7 +308,10 @@ export function InvTransactionModal({ form, onChange, accounts, allAccounts, sec
         </div>
 
         <div className="flex items-center justify-between px-5 py-2.5 border-t border-slate-200">
-          <div>{editId && onDelete && <Button variant="destructive" size="sm" onClick={onDelete} disabled={saving}>Delete</Button>}</div>
+          <div className="flex gap-2">
+            {editId && onDelete && <Button variant="destructive" size="sm" onClick={onDelete} disabled={saving}>Delete</Button>}
+            {editId && onDuplicate && <Button variant="secondary" size="sm" onClick={onDuplicate} disabled={saving}><Copy size={13} /> Duplicate</Button>}
+          </div>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={onClose}>Cancel</Button>
             <Button onClick={onSave} disabled={saving}><Save size={14} /> {saving ? 'Saving…' : 'Save'}</Button>

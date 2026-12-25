@@ -35,7 +35,7 @@ import {
   getAlertsDefinitions, saveAlert, toggleAlert, deleteAlert,
 } from '@/lib/api'
 import { InvTransactionModal } from '@/components/InvTransactionModal'
-import { emptyInvForm, createInvestment, updateInvestment, deleteInvestment } from '@/lib/invTransaction'
+import { duplicateInvForm, emptyInvForm, createInvestment, updateInvestment, deleteInvestment } from '@/lib/invTransaction'
 import type { InvFormData } from '@/components/InvTransactionModal'
 import { InvTransferModal } from '@/components/InvTransferModal'
 import { SecurityFormFields } from '@/components/SecurityForm'
@@ -1065,6 +1065,7 @@ function InvestmentTransactionsTab({ secId }: { secId: number }) {
           securities={securities}
           onSave={handleSave}
           onDelete={editId ? handleDelete : undefined}
+          onDuplicate={editId ? () => { setForm(duplicateInvForm(form)); setEditId(null); setSaveError(null) } : undefined}
           onClose={() => { setModalOpen(false); setEditId(null); setSaveError(null) }}
           saving={saving}
           error={saveError}

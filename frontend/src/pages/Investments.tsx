@@ -22,7 +22,7 @@ import { TransferCell } from '@/components/TransferCell'
 import { Plus, Save, RefreshCw, ArrowLeftRight, ArrowLeft, Search, X, Download } from 'lucide-react'
 import { InvTransferModal } from '@/components/InvTransferModal'
 import { InvTransactionModal } from '@/components/InvTransactionModal'
-import { emptyInvForm, ACTIONS, createInvestment, updateInvestment, deleteInvestment } from '@/lib/invTransaction'
+import { duplicateInvForm, emptyInvForm, ACTIONS, createInvestment, updateInvestment, deleteInvestment } from '@/lib/invTransaction'
 import type { InvFormData } from '@/components/InvTransactionModal'
 import { TxModal } from '@/components/TxModal'
 import { useTxModal } from '@/lib/txModal'
@@ -1145,6 +1145,7 @@ export default function Investments() {
           securities={securities as Record<string,unknown>[]}
           onSave={handleSave}
           onDelete={editId ? handleInvDelete : undefined}
+          onDuplicate={editId ? () => { setForm(duplicateInvForm(form)); setEditId(null); setSaveError(null) } : undefined}
           onClose={() => { setModalOpen(false); setEditId(null) }}
           saving={saving}
           error={saveError}

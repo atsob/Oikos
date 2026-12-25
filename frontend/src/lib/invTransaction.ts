@@ -32,6 +32,9 @@ export const emptyInvForm = (): InvFormData => ({
   cash_account_id: '',
 })
 
+/** A copy to save as a new transaction, dated today (without the id, the form saves a new one). */
+export const duplicateInvForm = (form: InvFormData): InvFormData => ({ ...form, date: todayLocal() })
+
 export const createInvestment = (data: Record<string, unknown>) =>
   api.post('/investments/transactions', data).then(r => { invalidatePnl(); return r.data })
 

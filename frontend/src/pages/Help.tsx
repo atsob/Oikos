@@ -467,6 +467,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           description, category/split breakdown, and amount into a new, unsaved transaction dated today, with
           Draft/Cleared/Reconciled all reset, so a similar entry (another purchase from the same payee, say)
           doesn't need retyping from scratch. The original transaction is untouched; Save creates a new row.
+          Investment transactions have it too (in Investments and on a security's page): everything is copied, dated today. Set the quantity and price of the new trade before saving. When the security is in another
+          currency, the exchange rate and the total in the account's currency follow the date.
         </Note>
         <Note>
           A <b>Payee</b> name in the register is a link: clicking it opens that payee in <b>Static Data → Payees</b>
