@@ -29,6 +29,11 @@ function Kpi({ label, value, sub, tip, color }: { label: string; value: string; 
   )
 }
 
+const PENSION_TIP = 'What your pension accounts gained or lost: the change in their value, plus what was paid out to your bank account, less what you paid in from it. Growth and employer contributions raise it; tax and fees taken off a payout lower it. Savings accounts are not here: money put aside is in Saved.'
+const ASSETS_TIP = 'The change in value of property, vehicles and other assets, without what you paid for them or received for them from your accounts.'
+const MOVED_TIP = "Transfers between the preset's accounts and accounts outside it: + came in, − went out. Within the preset (cash to a brokerage, say) a transfer changes nothing."
+const REST_TIP = "What the other figures do not cover: currency moves on foreign-currency cash, uncategorised transactions, and cash in investment accounts that is not part of a security's result (fees, cash interest)."
+
 function Section({ title, tip, children }: { title: string; tip?: string; children: React.ReactNode }) {
   return (
     <div className="space-y-2">
@@ -118,6 +123,10 @@ function Figures({ f, isDark }: { f: YearReviewFigures; isDark: boolean }) {
     return <span className={tone(d, goodWhenUp)}>{signed(d)} vs {prevLabel}</span>
   }
   const ax = (o: Record<string, unknown> = {}) => plotAxis(isDark, o)
+  const shown = (...v: (number | undefined)[]) => v.some(x => x != null && Math.abs(x) >= 0.005)
+  // Money the cash accounts got from (+) or paid into (−) the pension or an asset, next to what its value did
+  const partSub = (value?: number, received?: number) => received && Math.abs(received) >= 0.005
+    ? <>Value {signed(value)} · {received > 0 ? 'you received' : 'you paid in'} {fmtEur(Math.abs(received))}</> : null
 
   return (
     <div className="space-y-6">
@@ -126,16 +135,40 @@ function Figures({ f, isDark }: { f: YearReviewFigures; isDark: boolean }) {
         <Kpi label={`Net worth${f.partial ? ` on ${fmtDate(f.end)}` : ' at year end'}`} value={fmtEur(nw.end)}
           sub={nw.change != null && <span className={tone(nw.change)}>{signed(nw.change)} in the year</span>}
           tip="Net worth as in Reports → Net Worth: cash, investments, pension & savings and assets, less debts." />
-        <Kpi label={`Saved${toLabel}`} value={signed(cf.net)} color={tone(cf.net)}
-          sub={<>{cf.savings_rate != null ? `${fmtPct(cf.savings_rate)} of income` : ''}{p?.savings_rate != null && cf.savings_rate != null ? ` · ${fmtPct(p.savings_rate)} in ${prevLabel}` : ''}</>}
-          tip="Income and interest less spending and tax, from your cash accounts (as Reports → Income & Expense). Transfers between your own accounts are left out." />
-        <Kpi label={`Investment result${toLabel}`} value={signed(inv.result)} color={tone(inv.result)}
-          sub={vsPrev(inv.result, p?.investment_result)}
-          tip="The year's P&L of all investments, as the YTD of Reports → Inv. Performance: price moves, currency and income received, after buying and selling." />
+        <Kpi label={`Income${toLabel}`} value={fmtEur(cf.income + cf.interest)}
+          sub={vsPrev(cf.income + cf.interest, p ? p.income + p.interest : null)}
+          tip="Income and interest in your cash accounts, as Reports → Income & Expense." />
         <Kpi label={`Spending${toLabel}`} value={fmtEur(cf.expense)}
           sub={vsPrev(cf.expense, p?.expense, false)}
           tip="Expense categories from your cash accounts, as Reports → Income & Expense. Tax is shown separately." />
+        <Kpi label={`Tax${toLabel}`} value={fmtEur(cf.tax)}
+          sub={vsPrev(cf.tax, p?.tax, false)}
+          tip="Tax categories from your cash accounts, as Reports → Income & Expense." />
       </div>
+
+      {/* What the change in net worth is made of: these tiles add up to it */}
+      <Section title={nw.change != null ? `What made the ${signed(nw.change)} change in net worth` : 'What changed'}
+        tip={nw.change != null ? 'These figures add up to the change in net worth over the year. Income, spending and tax are inside Saved.' : undefined}>
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-3">
+        <Kpi label={`Saved${toLabel}`} value={signed(cf.net)} color={tone(cf.net)}
+          sub={<>{cf.savings_rate != null ? `${fmtPct(cf.savings_rate)} of income` : ''}{p?.savings_rate != null && cf.savings_rate != null ? ` · ${fmtPct(p.savings_rate)} in ${prevLabel}` : ''}</>}
+          tip="Income and interest less spending and tax, from your cash and savings accounts (as Reports → Income & Expense). Transfers between your own accounts, to a savings account for example, are left out." />
+        <Kpi label={`Investment result${toLabel}`} value={signed(inv.result)} color={tone(inv.result)}
+          sub={vsPrev(inv.result, p?.investment_result)}
+          tip="The year's P&L of all investments, as the YTD of Reports → Inv. Performance: price moves, currency and income received, after buying and selling." />
+        {nw.change != null && <>
+          {shown(nw.pension_result, nw.pension_value_change) && (
+            <Kpi label="Pension" value={signed(nw.pension_result)} color={tone(nw.pension_result)}
+              sub={partSub(nw.pension_value_change, nw.pension_received)} tip={PENSION_TIP} />)}
+          {shown(nw.assets_result, nw.assets_value_change) && (
+            <Kpi label="Property & other assets" value={signed(nw.assets_result)} color={tone(nw.assets_result)}
+              sub={partSub(nw.assets_value_change, nw.assets_received)} tip={ASSETS_TIP} />)}
+          {shown(nw.moved_in) && (
+            <Kpi label={(nw.moved_in ?? 0) < 0 ? 'Moved out to other accounts' : 'Moved in from other accounts'} value={signed(nw.moved_in)} color={tone(nw.moved_in)} tip={MOVED_TIP} />)}
+          {shown(nw.rest) && <Kpi label="Other changes" value={signed(nw.rest)} color={tone(nw.rest)} tip={REST_TIP} />}
+        </>}
+        </div>
+      </Section>
 
       {/* Net worth through the year */}
       {nw.series.length > 1 && (
@@ -162,11 +195,11 @@ function Figures({ f, isDark }: { f: YearReviewFigures; isDark: boolean }) {
                 {nw.saved != null ? <>
                   <tr><td className="py-1 text-slate-500"><Tooltip text="As the Saved KPI: income and interest less spending and tax, in your cash accounts.">+ Saved</Tooltip></td>
                     <td className={`py-1 text-right tabular-nums ${tone(nw.saved)}`}>{signed(nw.saved)}</td></tr>
-                  {!!nw.moved_in && Math.abs(nw.moved_in) >= 0.5 && (
-                    <tr><td className="py-1 text-slate-500"><Tooltip text="Transfers between the preset's accounts and accounts outside it: + came in, − went out. Within the preset (cash to a brokerage, say) a transfer changes nothing.">+ Moved in from / out to other accounts</Tooltip></td>
-                      <td className={`py-1 text-right tabular-nums ${tone(nw.moved_in)}`}>{signed(nw.moved_in)}</td></tr>)}
-                  <tr><td className="py-1 text-slate-500"><Tooltip text="What the lines above do not cover: pension and asset values, currency moves on foreign-currency cash, uncategorised transactions, and cash in investment accounts that is not part of a security's result (fees, cash interest).">+ Other changes (pension, assets, currency…)</Tooltip></td>
-                    <td className={`py-1 text-right tabular-nums ${tone(nw.rest)}`}>{signed(nw.rest)}</td></tr>
+                  {([['Pension', nw.pension_result, PENSION_TIP], ['Property & other assets', nw.assets_result, ASSETS_TIP],
+                     ['Moved in from / out to other accounts', nw.moved_in, MOVED_TIP], ['Other changes', nw.rest, REST_TIP]] as [string, number | undefined, string][])
+                    .filter(([, v]) => shown(v)).map(([label, v, tip]) => (
+                      <tr key={label}><td className="py-1 text-slate-500"><Tooltip text={tip}>+ {label}</Tooltip></td>
+                        <td className={`py-1 text-right tabular-nums ${tone(v)}`}>{signed(v)}</td></tr>))}
                 </> : (
                 <tr><td className="py-1 text-slate-500"><Tooltip text="Everything that is not the investment result: money saved or spent, changes in asset values, pension and debts.">+ Everything else (saving, spending, assets, debts)</Tooltip></td>
                   <td className={`py-1 text-right tabular-nums ${tone(nw.other_change)}`}>{signed(nw.other_change)}</td></tr>)}

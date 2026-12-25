@@ -229,6 +229,51 @@ def _moved_in(start: str, end: str, ids: list[int] | None) -> float:
         conn.close()
 
 
+def _part_moves(start: str, end: str, ids: list[int] | None) -> dict:
+    """The user's own money that went between the cash accounts and the pension or asset accounts, in EUR, as the cash accounts saw it
+    (+ = received). Added to the change in value of those accounts, it leaves what they really gained or lost: a contribution or a payout is no gain or loss.
+    A payout is often no transfer but an entry in the bank account under a category that is neither income nor spending: it is recognised
+    by the CashOut of a pension account shortly before it and at least as large (the difference is tax or fees taken off)."""
+    acct = " AND t.Accounts_Id = ANY(%(ids)s)" if ids else ""
+    other = " AND {a}.Accounts_Id = ANY(%(ids)s)" if ids else ""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(f"""
+            WITH fx AS (SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate FROM Historical_FX ORDER BY Currencies_Id_1, Date DESC),
+            tx AS (
+                SELECT t.*, CASE WHEN cur.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE(fx.FX_Rate, 1) END AS rate
+                FROM Transactions t
+                JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
+                JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id
+                LEFT JOIN fx ON fx.Currencies_Id_1 = a.Currencies_Id
+                WHERE t.Date BETWEEN %(start)s AND %(end)s{acct}
+                  AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
+            )
+            SELECT CASE WHEN b.Accounts_Type = 'Pension' THEN 'pension' ELSE 'assets' END, SUM(tx.Total_Amount * tx.rate)
+            FROM tx JOIN Accounts b ON b.Accounts_Id = tx.Accounts_Id_Target
+            WHERE b.Accounts_Type IN ('Pension','Real Estate','Vehicle','Asset'){other.format(a="b")}
+            GROUP BY 1
+            UNION ALL
+            SELECT 'pension', SUM(s.Amount * tx.rate)
+            FROM tx
+            JOIN Splits s ON s.Transactions_Id = tx.Transactions_Id
+            JOIN Categories c ON c.Categories_Id = s.Categories_Id
+            WHERE tx.Accounts_Id_Target IS NULL AND c.Categories_Type::text = 'Investment' AND s.Amount > 0
+              AND NOT EXISTS (SELECT 1 FROM Investments l WHERE l.Transactions_Id = tx.Transactions_Id)
+              AND EXISTS (SELECT 1 FROM Investments i JOIN Accounts p ON p.Accounts_Id = i.Accounts_Id
+                          WHERE p.Accounts_Type = 'Pension' AND i.Action = 'CashOut'
+                            AND i.Date BETWEEN %(start)s AND %(end)s AND tx.Date BETWEEN i.Date - 7 AND i.Date + 60
+                            AND s.Amount <= i.Total_Amount_AccCur + 0.01{other.format(a="p")})""",
+                    {"start": start, "end": end, "ids": ids})
+        out = {"pension": 0.0, "assets": 0.0}
+        for part, amount in cur.fetchall():
+            out[part] += _f(amount)
+        return {k: round(v, 2) for k, v in out.items()}
+    finally:
+        conn.close()
+
+
 def compute_figures(year: int, account_ids=None, preset_name: str | None = None) -> dict:
     """Everything the Year in Review tab and the AI need for *year*, plus the same headline figures for the year before.
     account_ids (an Account Preset) limits every part to those accounts; the Plan, which belongs to no account, is then left out."""
@@ -240,11 +285,17 @@ def compute_figures(year: int, account_ids=None, preset_name: str | None = None)
     if nw["change"] is not None:
         nw["investment_result"] = inv["result"]
         nw["other_change"] = round(nw["change"] - inv["result"], 2)
-        # "Everything else", taken apart: what the cash accounts saved, money moved into or out of the set, and the rest
-        # (pension and asset values, currency moves on cash, uncategorised transactions, investment-account cash outside a security)
+        # "Everything else", taken apart: what the cash accounts saved, money moved into or out of the set, what the pension and the
+        # property and other assets gained or lost, and the rest (currency moves on cash, uncategorised transactions, investment-account
+        # cash outside a security)
         nw["saved"] = cf["net"]
         nw["moved_in"] = _moved_in(start, end, ids)
-        nw["rest"] = round(nw["other_change"] - nw["saved"] - nw["moved_in"], 2)
+        moves = _part_moves(start, end, ids)
+        for part in ("pension", "assets"):
+            nw[f"{part}_value_change"] = round(nw["end_parts"][part] - nw["start_parts"][part], 2)
+            nw[f"{part}_received"] = moves[part]
+            nw[f"{part}_result"] = round(nw[f"{part}_value_change"] + moves[part], 2)
+        nw["rest"] = round(nw["other_change"] - nw["saved"] - nw["moved_in"] - nw["pension_result"] - nw["assets_result"], 2)
     prev_end = f"{year - 1}{end[4:]}" if partial else f"{year - 1}-12-31"
     if prev_end[5:] == "02-29":
         prev_end = f"{year - 1}-02-28"
@@ -308,6 +359,10 @@ def data_block(fig: dict) -> str:
                   f"NET WORTH CHANGE OVER THE YEAR: {_signed(nw['change'])}",
                   f"  of which investment result: {_signed(nw.get('investment_result'))}",
                   f"  of which everything else (money saved or spent, asset values, debts): {_signed(nw.get('other_change'))}"]
+        for key, what in (("pension_result", "pension (growth and employer contributions, less tax and fees taken off a payout)"), ("assets_result", "change in value of property and other assets"),
+                          ("moved_in", "moved in from or out to accounts outside this set")):
+            if abs(_f(nw.get(key))) >= 1:
+                lines.append(f"    in it, {what}: {_signed(nw[key])}")
         ep = nw.get("end_parts") or {}
         lines.append("NET WORTH AT END BY PART: " + ", ".join(f"{k.title()} {_eur(v)}" for k, v in ep.items() if abs(_f(v)) >= 1))
     money_in, money_out = cf["income"] + cf["interest"], cf["expense"] + cf["tax"]

@@ -382,6 +382,14 @@ function NwOverview({ rows, baselineRows, allPeriods, grouping }: { rows: Row[];
     ? NW_ASSET_GROUPS.reduce((s, g) => s + (baseByGroup[g] ?? 0), 0) + NW_LIAB_GROUPS.reduce((s, g) => s + (baseByGroup[g] ?? 0), 0)
     : (basePeriod != null ? NW_ASSET_GROUPS.reduce((s, g) => s + (byPeriod[basePeriod]?.[g] ?? 0), 0) + NW_LIAB_GROUPS.reduce((s, g) => s + (byPeriod[basePeriod]?.[g] ?? 0), 0) : null)
   const delta = baseNetWorth != null ? netWorth - baseNetWorth : null
+  // The same comparison for the other cards, so their changes add up to the net worth's (liabilities are negative: less debt is +)
+  const base = baselineRows.length ? baseByGroup : basePeriod != null ? byPeriod[basePeriod] ?? {} : null
+  const sinceStart = (now: number, before: number) => {
+    if (!base) return undefined
+    const d = now - before
+    return Math.abs(d) < 0.005 ? <span className="text-slate-400">no change</span>
+      : <span className={`tabular-nums ${d > 0 ? 'text-green-700' : 'text-red-600'}`}>{d > 0 ? '+' : ''}{fmtEur(d)}</span>
+  }
   const pctChange = delta != null && baseNetWorth ? (delta / Math.abs(baseNetWorth)) * 100 : null
   // Periods are actual dates, and the range can span anywhere from a few weeks to decades,
   // so derive the annualization factor from real elapsed days rather than assuming a fixed
@@ -398,19 +406,20 @@ function NwOverview({ rows, baselineRows, allPeriods, grouping }: { rows: Row[];
           six fit on one line instead of wrapping. Liabilities is shown as its own card
           (balances are stored negative) so the cards visually reconcile to Net Worth
           instead of the four asset cards alone summing to more than it. */}
-      <div className="grid grid-cols-2 md:grid-cols-[1.3fr_1fr_1fr_1fr_1fr_1fr] gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-[1.3fr_1fr_1fr_1fr_1fr_1fr] gap-3">
         <KpiCard label="Net Worth" value={fmtEur(netWorth)} color={netWorth >= 0 ? 'text-blue-700' : 'text-red-600'}
-          tooltip={basePeriod ? `Change since ${fmtPeriodHeader(basePeriod, grouping)}, and that rate of change annualised.` : undefined}
+          tooltip={basePeriod ? `Change since ${fmtPeriodHeader(basePeriod, grouping)}, and that rate of change annualised. The other cards show their own change since then; together they add up to this one.` : undefined}
           subtitleNode={delta != null ? (
-            <span className="flex gap-2 tabular-nums">
+            <span className="flex flex-wrap gap-x-2 tabular-nums">
               <span className={delta >= 0 ? 'text-green-700' : 'text-red-600'}>{delta >= 0 ? '+' : ''}{fmtEur(delta)}</span>
               {annualizedPct != null && (
                 <span className={annualizedPct >= 0 ? 'text-green-700' : 'text-red-600'}>({annualizedPct >= 0 ? '+' : ''}{annualizedPct.toFixed(1)}% ann.)</span>
               )}
             </span>
           ) : undefined} />
-        {NW_ASSET_GROUPS.map(g => <KpiCard key={g} label={g} value={fmtEur(latest[g] ?? 0)} compact />)}
-        <KpiCard label="Liabilities" value={fmtEur(totalLiab)} color={totalLiab < 0 ? 'text-red-600' : ''} compact />
+        {NW_ASSET_GROUPS.map(g => <KpiCard key={g} label={g} value={fmtEur(latest[g] ?? 0)} subtitleNode={sinceStart(latest[g] ?? 0, base?.[g] ?? 0)} compact />)}
+        <KpiCard label="Liabilities" value={fmtEur(totalLiab)} color={totalLiab < 0 ? 'text-red-600' : ''}
+          subtitleNode={sinceStart(totalLiab, NW_LIAB_GROUPS.reduce((s, g) => s + (base?.[g] ?? 0), 0))} compact />
       </div>
       <Plot
         data={[

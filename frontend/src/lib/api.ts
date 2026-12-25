@@ -359,6 +359,8 @@ export interface YearReviewFigures {
   year: number; start: string; end: string; partial: boolean
   accounts_key?: string; preset_name?: string | null
   net_worth: { start: number | null; end: number | null; change: number | null; investment_result?: number; other_change?: number; saved?: number; moved_in?: number; rest?: number
+               pension_result?: number; pension_value_change?: number; pension_received?: number
+               assets_result?: number; assets_value_change?: number; assets_received?: number
                start_parts?: Record<string, number>; end_parts?: Record<string, number>; series: YearReviewSeriesPoint[] }
   cash_flow: { income: number; interest: number; expense: number; tax: number; net: number; savings_rate: number | null
                monthly: { month: string; income: number; expense: number; net: number }[] }

@@ -760,8 +760,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <P>
           A year at a glance, with an AI summary of it on top. Pick the year; a year still running is shown to date and
           compared with the same days of the year before. The figures come from the same calculations as the other tabs, so they match them:
-          net worth at the start and end of the year and what moved it (the <b>investment result</b>, what was <b>saved</b>, money moved in from or out to accounts outside an
-          Account Preset, and <b>other changes</b> such as pension and asset values or currency), income, spending, tax, what was <b>saved</b> and the <b>savings rate</b> month by month, the year against the year before,
+          net worth at the start and end of the year and what moved it, in figures that add up to the change: what was <b>saved</b>, the <b>investment result</b>, the
+          <b>pension</b> (growth and employer contributions, less tax or fees taken off a payout), <b>property and other assets</b>, money moved in from or out to accounts outside an
+          Account Preset, and <b>other changes</b> such as currency; income, spending, tax, what was <b>saved</b> and the <b>savings rate</b> month by month, the year against the year before,
           the largest spending categories and the biggest changes, the investment result with its realised and currency parts and the best and worst
           investments, and the Plan steps that were due in the year.
         </P>
@@ -787,7 +788,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <H3>📊 Net Worth</H3>
         <P>
           Historical net worth by Year/Quarter/Month grouping, or YTD mode. Six tabs: <b>Overview</b> (KPI
-          cards + trend chart), <b>Account Balances</b> (per-account table with a Total row), <b>Summary per
+          cards, each with its change since the Start Date, + trend chart), <b>Account Balances</b> (per-account table with a Total row), <b>Summary per
           Type</b>, <b>Liquid / Illiquid</b>, <b>Credit Rating</b> and <b>Detail Analysis</b> (breakdown for one period with a donut chart).
         </P>
         <Note>
