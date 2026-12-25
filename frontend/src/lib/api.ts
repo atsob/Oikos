@@ -1478,7 +1478,7 @@ export const getBondIncome = (accountIds?: number[]) =>
   api.get('/reports/bond-income', { params: { account_ids: accountIds?.join(',') || undefined } }).then(r => r.data as BondIncome)
 
 export type FundsFlow = {
-  links: { source: string; target: string; value: number; kind: 'income' | 'transfer' | 'spending' }[]
+  links: { source: string; target: string; value: number; kind: 'income' | 'transfer' | 'spending' | 'moved_in' | 'moved_out' }[]
   income_total: number; spending_total: number; net: number; internal_transfers: number
   income_nodes: string[]; spending_nodes: string[]
 }

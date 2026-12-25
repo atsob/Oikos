@@ -655,7 +655,8 @@ function NwDetailAnalysis({ rows, allPeriods, grouping }: { rows: Row[]; allPeri
 
 // ── Funds Flow ────────────────────────────────────────────────────────────────
 // A Sankey of one period: income by category into the accounts, transfers between them, spending by category out of them (api: /reports/funds-flow).
-const FLOW_COLORS = { income: 'rgba(22,163,74,0.45)', transfer: 'rgba(100,116,139,0.45)', spending: 'rgba(220,38,38,0.4)' }
+const FLOW_COLORS = { income: 'rgba(22,163,74,0.45)', transfer: 'rgba(100,116,139,0.45)', spending: 'rgba(220,38,38,0.4)', moved_in: 'rgba(100,116,139,0.45)', moved_out: 'rgba(100,116,139,0.45)', balance: 'rgba(217,119,6,0.35)' }
+const ADDED = 'Added to balances', TAKEN = 'Taken from balances'
 
 function FundsFlowSection() {
   const { isDark } = useTheme()
@@ -684,16 +685,28 @@ function FundsFlowSection() {
         return l.value - back >= 0.5 ? [{ ...l, value: Math.round((l.value - back) * 100) / 100 }] : []
       })
     }
-    const income = new Set(data.income_nodes.map(n => `in:${n}`)), spending = new Set(data.spending_nodes.map(n => `out:${n}`))
-    const key = (n: string, side: 'src' | 'dst', kind: string) => kind === 'income' && side === 'src' ? `in:${n}` : kind === 'spending' && side === 'dst' ? `out:${n}` : `acc:${n}`
+    const key = (n: string, side: 'src' | 'dst', kind: string) => {
+      if (side === 'src') return kind === 'income' ? `in:${n}` : kind === 'moved_in' ? `from:${n}` : `acc:${n}`
+      return kind === 'spending' ? `out:${n}` : kind === 'moved_out' ? `to:${n}` : `acc:${n}`
+    }
     const ids: string[] = []
     const idx = (k: string) => { let i = ids.indexOf(k); if (i < 0) { ids.push(k); i = ids.length - 1 } return i }
     const src: number[] = [], dst: number[] = [], val: number[] = [], col: string[] = []
     for (const l of links) {
       src.push(idx(key(l.source, 'src', l.kind))); dst.push(idx(key(l.target, 'dst', l.kind))); val.push(l.value); col.push(FLOW_COLORS[l.kind])
     }
+    // What came into a box and did not leave it stayed there, and what left without coming in was there before: drawn too, so that every box adds up
+    const left = new Map<string, number>()
+    for (const l of links) {
+      const s = key(l.source, 'src', l.kind), t = key(l.target, 'dst', l.kind)
+      if (s.startsWith('acc:')) left.set(s, (left.get(s) ?? 0) - l.value)
+      if (t.startsWith('acc:')) left.set(t, (left.get(t) ?? 0) + l.value)
+    }
+    for (const [box, v] of left) if (Math.abs(v) >= 1) {
+      src.push(v > 0 ? idx(box) : idx(`bal:${TAKEN}`)); dst.push(v > 0 ? idx(`bal:${ADDED}`) : idx(box)); val.push(Math.round(Math.abs(v) * 100) / 100); col.push(FLOW_COLORS.balance)
+    }
     const label = ids.map(k => k.slice(k.indexOf(':') + 1))
-    const color = ids.map(k => income.has(k) ? '#16a34a' : spending.has(k) ? '#dc2626' : '#2563eb')
+    const color = ids.map(k => k.startsWith('in:') ? '#16a34a' : k.startsWith('out:') ? '#dc2626' : k.startsWith('bal:') ? '#d97706' : k.startsWith('acc:') ? '#2563eb' : '#64748b')
     return { src, dst, val, col, label, color, n: ids.length }
   }, [data, netTwoWay])
 
@@ -702,7 +715,8 @@ function FundsFlowSection() {
       <p className="text-xs text-slate-500 max-w-4xl">
         Where your money came from, which accounts it passed through and where it went: income by category flows into your accounts (green),
         transfers move it between them (grey) and spending by category flows out (red). Amounts in EUR at each day's rate. Investment dividends and
-        interest count as income; buying and selling securities, and price changes, are not shown.
+        interest count as income; buying and selling securities, and price changes, are not shown. What stayed in the accounts, or came out of money
+        they already had, is orange, so every box adds up. Grey boxes at the sides are money that is neither income nor spending, such as a pension paid out.
       </p>
       <div className="flex flex-wrap items-end gap-3 text-xs">
         <label className="flex flex-col gap-0.5 text-slate-500">Period

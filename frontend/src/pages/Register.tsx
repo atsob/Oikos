@@ -836,7 +836,7 @@ export default function Register() {
       {!readOnly && !selecting && <Fab label="New transaction" onClick={() => tx.openNew(accountId!)} disabled={!accountId || Boolean(selectedAccount?.is_margin_financing)} />}
 
       {reassignIds && (
-        <BulkReassign title={`Change payee or category: ${reassignIds.length} ticked`} of={{ ids: reassignIds }} onClose={() => setReassignIds(null)}
+        <BulkReassign title={`Change payee or category: ${reassignIds.length} ticked`} of={{ ids: reassignIds }} onClose={() => setReassignIds(null)} onEdited={batchInvalidate}
           onChanged={() => { batchInvalidate(); gridRef.current?.api.deselectAll(); setSelectedIds([]) }} />
       )}
       {batchLabelsOpen && <BatchLabels count={selectedIds.length} saving={batchSaving} onApply={handleBatchLabels} onCancel={() => setBatchLabelsOpen(false)} />}

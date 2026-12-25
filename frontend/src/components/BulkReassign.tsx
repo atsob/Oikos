@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Search, X } from 'lucide-react'
+import { Pencil, Search, X } from 'lucide-react'
 import { Button, Input, Spinner } from '@/components/ui'
 import { CategorySelect, PayeeSelect } from '@/components/TxModal'
 import { batchReassign, getCategories, getPayees, getTxLines, type ReassignResult, type TxLine, type TxLinesOf } from '@/lib/api'
 import { useRole } from '@/lib/auth'
 import { errMsg } from '@/lib/errMsg'
 import { useEscapeKey } from '@/lib/uiHooks'
+import { useEditTx } from '@/lib/useEditTx'
 import { useOnChange } from '@/lib/useOnChange'
 import { fmtCur, fmtDate } from '@/lib/utils'
 
@@ -15,7 +16,10 @@ import { fmtCur, fmtDate } from '@/lib/utils'
 const NONE: TxLine[] = []
 const PAGE = 200
 const FIELD = 'rounded-md border border-slate-300 px-2 py-1.5 text-sm min-w-0'
-const keyOf = (l: TxLine) => l.split_id != null ? `s${l.split_id}` : `t${l.id}`
+// A single line goes by its transaction, whose number stays when it is edited; a split's does not
+const keyOf = (l: TxLine) => l.split_id != null && l.splits > 1 ? `s${l.split_id}` : `t${l.id}`
+const CHANGED = ['tx-lines', 'payees', 'categories', 'register-cards', 'accounts', 'ie-full', 'global-search', 'label-lines', 'labels-report']
+const nothingToDo = () => {}
 const some = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
 type SortKey = 'date' | 'account' | 'payee' | 'description' | 'category' | 'amount'
@@ -44,10 +48,13 @@ function whatHappens(r: ReassignResult, payee: string, category: string): string
   return out
 }
 
-export function BulkReassign({ title, of, onClose, onChanged }: { title: string; of: TxLinesOf; onClose: () => void; onChanged?: () => void }) {
+export function BulkReassign({ title, of, onClose, onChanged, onEdited }: {
+  title: string; of: TxLinesOf; onClose: () => void; onChanged?: () => void; onEdited?: () => void
+}) {
   const qc = useQueryClient()
   const { readOnly } = useRole()
-  useEscapeKey(onClose)
+  const { edit, open: editing, modal } = useEditTx(CHANGED, onEdited)
+  useEscapeKey(editing ? nothingToDo : onClose)             // Escape closes the edit form first
   const { data: all = NONE, isLoading, error } = useQuery({ queryKey: ['tx-lines', of], queryFn: () => getTxLines(of), staleTime: 0, gcTime: 0 })
   const { data: payees = [] } = useQuery({ queryKey: ['payees'], queryFn: () => getPayees() })
   const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: () => getCategories() })
@@ -106,6 +113,12 @@ export function BulkReassign({ title, of, onClose, onChanged }: { title: string;
 
   const payeeName = String(payees.find((p: Record<string, unknown>) => String(p.id) === newPayee)?.name ?? '')
   const categoryName = String(categories.find((c: Record<string, unknown>) => String(c.id) === newCategory)?.full_path ?? '')
+  const openTx = (l: TxLine) => {
+    if (readOnly || l.locked) return
+    window.getSelection()?.removeAllRanges()                 // a double-click selects a word
+    setMsg(null)
+    edit(l.id).catch((e: unknown) => setMsg({ ok: false, text: errMsg(e, 'Could not open the transaction.') }))
+  }
   const run = async (preview: boolean) => {
     setBusy(true); setMsg(null)
     try {
@@ -137,9 +150,9 @@ export function BulkReassign({ title, of, onClose, onChanged }: { title: string;
     <div className="fixed inset-0 z-40 bg-black/40 flex items-center justify-center p-2 sm:p-4">
       <div role="dialog" aria-label={title} className="bg-white rounded-xl shadow-2xl w-full max-w-6xl h-[94dvh] flex flex-col">
         <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-200">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1 basis-0">
             <h2 className="text-base font-semibold text-slate-800 break-words">{title}</h2>
-            <p className="text-xs text-slate-500">{isLoading ? 'Loading…' : `${filtered ? `${shown.length.toLocaleString('en-US')} of ` : ''}${some(all.length, 'line')}. Each split of a transaction is a line of its own.`}</p>
+            <p className="text-xs text-slate-500">{isLoading ? 'Loading…' : `${filtered ? `${shown.length.toLocaleString('en-US')} of ` : ''}${some(all.length, 'line')}. Each split of a transaction is a line of its own.`}{!readOnly && <span className="hidden sm:inline"> Double-click a line to edit its transaction.</span>}</p>
           </div>
           <button onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-600 p-1"><X size={18} /></button>
         </div>
@@ -206,6 +219,7 @@ export function BulkReassign({ title, of, onClose, onChanged }: { title: string;
                           <button type="button" className="hover:text-slate-800" onClick={() => setSort(s => ({ key, desc: s.key === key ? !s.desc : key === 'date' }))}>{label}{sort.key === key ? (sort.desc ? ' ↓' : ' ↑') : ''}</button>
                         </th>
                       ))}
+                      {!readOnly && <th className="w-8" />}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -213,8 +227,8 @@ export function BulkReassign({ title, of, onClose, onChanged }: { title: string;
                       const k = keyOf(l), on = !l.locked && ticked.has(k)
                       return (
                         <tr key={k} className={`align-top flex flex-wrap items-baseline gap-x-2 px-3 py-2 sm:table-row sm:p-0 ${on ? 'bg-blue-50' : 'hover:bg-slate-50'} ${readOnly || l.locked ? '' : 'cursor-pointer'}`}
-                          onClick={() => { if (!readOnly && !l.locked) tick([l], !on) }}>
-                          {!readOnly && <td className="sm:pl-4 sm:pr-1 sm:py-1.5"><input type="checkbox" aria-label={`Tick ${fmtDate(l.date)} ${l.payee ?? ''}`} checked={on} disabled={l.locked}
+                          onClick={() => { if (!readOnly && !l.locked) tick([l], !on) }} onDoubleClick={() => openTx(l)}>
+                          {!readOnly && <td className="sm:pl-4 sm:pr-1 sm:py-1.5" onDoubleClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Tick ${fmtDate(l.date)} ${l.payee ?? ''}`} checked={on} disabled={l.locked}
                             title={l.locked ? 'Kept by Oikos, or a transfer with an account that is not yours' : undefined} onClick={e => e.stopPropagation()} onChange={e => tick([l], e.target.checked)} /></td>}
                           <td className="sm:px-2 sm:py-1.5 whitespace-nowrap">{fmtDate(l.date)}{l.draft && <span className="ml-1 text-xs text-amber-600">draft</span>}</td>
                           <td className="sm:px-2 sm:py-1.5 text-slate-500 sm:text-slate-700">{l.account}</td>
@@ -222,7 +236,10 @@ export function BulkReassign({ title, of, onClose, onChanged }: { title: string;
                           <td className="sm:px-2 sm:py-1.5 w-full sm:w-auto break-words text-slate-600">{l.description}{l.memo && l.memo !== l.description && <span className="block text-xs text-slate-400">{l.memo}</span>}</td>
                           <td className="sm:px-2 sm:py-1.5 grow">{l.category ?? (l.transfer ? <span className="text-slate-400">Transfer: {l.transfer}</span> : <span className="text-amber-600">No category</span>)}
                             {l.splits > 1 && <span className="ml-1.5 text-xs text-slate-400 whitespace-nowrap">one of {l.splits} splits</span>}</td>
-                          <td className={`sm:px-2 sm:pr-4 sm:py-1.5 text-right tabular-nums whitespace-nowrap ${l.amount < 0 ? 'text-red-600' : 'text-green-700'}`}>{fmtCur(l.amount, l.currency)}</td>
+                          <td className={`sm:px-2 sm:py-1.5 text-right tabular-nums whitespace-nowrap ${readOnly ? 'sm:pr-4' : ''} ${l.amount < 0 ? 'text-red-600' : 'text-green-700'}`}>{fmtCur(l.amount, l.currency)}</td>
+                          {!readOnly && <td className="sm:pl-1 sm:pr-3 sm:py-1.5 w-8" onDoubleClick={e => e.stopPropagation()}>{!l.locked && (
+                            <button type="button" title="Edit (or double-click the row)" aria-label={`Edit ${fmtDate(l.date)} ${l.payee ?? ''}`} className="text-slate-400 hover:text-blue-600 p-0.5"
+                              onClick={e => { e.stopPropagation(); openTx(l) }}><Pencil size={14} /></button>)}</td>}
                         </tr>
                       )
                     })}
@@ -237,6 +254,7 @@ export function BulkReassign({ title, of, onClose, onChanged }: { title: string;
           )}
         </div>
       </div>
+      {modal}
     </div>
   )
 }

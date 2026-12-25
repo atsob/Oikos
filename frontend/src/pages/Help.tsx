@@ -855,6 +855,12 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Dividends and interest earned in investment accounts count as income; buying and selling securities and price changes are not shown.
           Transfers between two accounts of the same group are counted in <b>Moved within a group</b> instead of drawn.
         </P>
+        <P>
+          Every account box adds up. When more came in than went out, the rest flows to <b>Added to balances</b> (orange): it stayed in the accounts, stayed invested or paid down a card or loan.
+          When more went out than came in, the difference comes from <b>Taken from balances</b>: money that was already there, or more owed on a card. Grey boxes at the sides are money that is
+          neither income nor spending, so it is not in those totals: categories of type Investment, Transfer or Trading (a pension paid out, for example), refunds larger than the spending of their category,
+          and amounts without a category line or a matching account (<i>Other money in / out</i>).
+        </P>
 
         <H3>🔄 Cash Flow Forecast</H3>
         <P>
@@ -1757,6 +1763,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           A line hidden by a filter is never changed, even if you ticked it before. A category changes only the ticked split; a payee belongs to the whole transaction, so it changes for all its splits, and for both
           sides of a transfer. Amounts, dates and balances stay the same, so reconciled transactions can be included. Payee rules and recurring templates are not changed: the summary says when some still use
           the old payee or category. To move everything and delete the old payee or category, use <b>Merge</b> instead. In the Cash Register, tick transactions and choose <b>Payee or Category…</b> for the same window.
+          <b>Double-click</b> a line, or press its pencil, to edit the whole transaction there; your filters and ticks stay.
         </Note>
         <Note>
           Payees → <b>Set Default Categories</b> sets each payee's Default Category to whichever category its

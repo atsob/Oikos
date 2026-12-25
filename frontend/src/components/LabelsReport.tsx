@@ -1,14 +1,13 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { AccountLink, Button, Card, CardBody, Input, Spinner, Tooltip } from '@/components/ui'
-import { TxModal } from '@/components/TxModal'
-import { batchSetLabels, deleteLabel, getAccounts, getCategories, getLabelLines, getLabelsReport, getPayees, getTransactionById, saveLabel, type LabelLine, type LabelTotal } from '@/lib/api'
+import { batchSetLabels, deleteLabel, getLabelLines, getLabelsReport, saveLabel, type LabelLine, type LabelTotal } from '@/lib/api'
 import { usePersist } from '@/lib/hooks'
 import { useRole } from '@/lib/auth'
 import { useExporting } from '@/lib/exportTable'
-import { useTxModal } from '@/lib/txModal'
+import { useEditTx } from '@/lib/useEditTx'
 import { usePhone } from '@/lib/useMedia'
 import { fmtCur, fmtDate, fmtEur, todayLocal } from '@/lib/utils'
 
@@ -52,33 +51,12 @@ const TITLES = ['By category', 'By account', 'By year']
 const CHANGED = ['label-lines', 'labels-report', 'labels', 'register-cards', 'accounts', 'ie-full', 'global-search']
 const transactions = (n: number) => `${n} transaction${n === 1 ? '' : 's'}`
 
-function useLabelTx() {
-  const qc = useQueryClient()
-  const refresh = () => { for (const k of CHANGED) void qc.invalidateQueries({ queryKey: [k] }) }
-  const { data: payees = [] } = useQuery({ queryKey: ['payees'], queryFn: () => getPayees() })
-  const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: () => getCategories() })
-  const { data: accounts = [] } = useQuery({ queryKey: ['accounts'], queryFn: () => getAccounts() })
-  const tx = useTxModal({ onSaved: refresh })
-  const { openEdit } = tx
-  const edit = async (id: number) => {
-    const t = await getTransactionById(id)
-    await openEdit({ ...t, accounts_id_target: t.transfer_account_id }, Number(t.accounts_id))
-  }
-  const added = (key: string) => (x: object) => qc.setQueryData([key], (old: object[] | undefined) => [...(old ?? []), x])
-  const modal: ReactNode = tx.modalOpen && tx.form && (
-    <TxModal {...tx} form={tx.form} onFormChange={tx.setForm} onSplitsChange={tx.setSplits} payees={payees} categories={categories} accounts={accounts}
-      onSave={tx.handleSave} onDelete={tx.form.id ? tx.handleDelete : undefined} onDuplicate={tx.form.id ? tx.duplicate : undefined} onClose={tx.close}
-      onPayeeCreated={added('payees')} onCategoryCreated={added('categories')} error={tx.saveError} />
-  )
-  return { edit, modal, refresh }
-}
-
 function LabelDetail({ label, from, to }: { label: LabelTotal; from: string; to: string }) {
   const navigate = useNavigate()
   const exporting = useExporting()
   const { readOnly } = useRole()
   const phone = usePhone()
-  const { edit, modal, refresh } = useLabelTx()
+  const { edit, modal, refresh } = useEditTx(CHANGED)
   const [ticked, setTicked] = useState<Set<number>>(new Set())
   const [removing, setRemoving] = useState(false)
   const [openError, setOpenError] = useState<string | null>(null)

@@ -7577,7 +7577,8 @@ def get_funds_flow(start_date: str = Query(...), end_date: str = Query(...), gro
             GROUP BY 1, 2, 3
         """, {"s": start_date, "e": end_date})
         cat_rows = cur.fetchall()
-        # Transfers: the outgoing leg of each (or the only leg, when the other side is an investment account).
+        # Transfers: the outgoing leg of each (or the only leg, when the other side is an investment account:
+        # money coming back from one has an incoming leg only, with or without a transfer number).
         cur.execute(f"""
             SELECT t.Accounts_Id, t.Accounts_Id_Target, SUM(-t.Total_Amount * {fx.format(d='t.Date')})::float
             FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
@@ -7587,7 +7588,9 @@ def get_funds_flow(start_date: str = Query(...), end_date: str = Query(...), gro
             UNION ALL
             SELECT t.Accounts_Id_Target, t.Accounts_Id, SUM(t.Total_Amount * {fx.format(d='t.Date')})::float
             FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
-            WHERE t.Is_Draft = FALSE AND t.Accounts_Id_Target IS NOT NULL AND t.Transfers_Id IS NULL AND t.Total_Amount > 0
+            WHERE t.Is_Draft = FALSE AND t.Accounts_Id_Target IS NOT NULL AND t.Total_Amount > 0
+              AND NOT EXISTS (SELECT 1 FROM Transactions o WHERE o.Transfers_Id = t.Transfers_Id AND o.Transactions_Id <> t.Transactions_Id
+                              AND NOT o.Is_Draft AND o.Total_Amount < 0)
               AND t.Date BETWEEN %(s)s AND %(e)s {scope_sql('t.Accounts_Id')}
             GROUP BY 1, 2
         """, {"s": start_date, "e": end_date})
@@ -7602,6 +7605,21 @@ def get_funds_flow(start_date: str = Query(...), end_date: str = Query(...), gro
             GROUP BY 1, 2
         """, {"s": start_date, "e": end_date})
         inv_rows = cur.fetchall()
+        # Money paid into or out of an investment or pension account that has no transaction in another account; and the part of a transaction without a category line.
+        cur.execute(f"""
+            SELECT i.Accounts_Id, SUM(CASE WHEN i.Action = 'CashIn' THEN 1 ELSE -1 END * ABS(i.Total_Amount_AccCur) * {fx.format(d='i.Date')})::float
+            FROM Investments i JOIN Accounts a ON a.Accounts_Id = i.Accounts_Id
+            WHERE i.Action IN ('CashIn', 'CashOut') AND i.Transfers_Id IS NULL AND i.Date BETWEEN %(s)s AND %(e)s {scope_sql('i.Accounts_Id')}
+            GROUP BY 1, i.Action
+            UNION ALL
+            SELECT t.Accounts_Id, SUM((t.Total_Amount - COALESCE(x.Amount, 0)) * {fx.format(d='t.Date')})::float
+            FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
+            LEFT JOIN LATERAL (SELECT SUM(s.Amount) AS Amount FROM Splits s WHERE s.Transactions_Id = t.Transactions_Id) x ON TRUE
+            WHERE t.Is_Draft = FALSE AND t.Transfers_Id IS NULL AND t.Accounts_Id_Target IS NULL
+              AND t.Date BETWEEN %(s)s AND %(e)s {scope_sql('t.Accounts_Id')}
+            GROUP BY 1
+        """, {"s": start_date, "e": end_date})
+        other_rows = cur.fetchall()
         cur.close()
 
     def node(acc_id):
@@ -7614,24 +7632,41 @@ def get_funds_flow(start_date: str = Query(...), end_date: str = Query(...), gro
             return a[2]
         return _FLOW_GROUPS.get(a[1], "Other accounts")
 
-    income, spend, transfers = {}, {}, {}
+    income, spend, transfers, moved = {}, {}, {}, {}
+    by_cat: dict = {}
     internal = 0.0
     # A category counts on the side its type says (an expense category's refunds lower its spending); an uncategorized amount by its sign.
     for acc, cat, ctype, amt in cat_rows:
         n = node(acc)
         if n is None or not amt:
             continue
-        is_income = (ctype or "").lower() in ("income", "dividend", "interest") if cat else amt > 0
         if cat and cat.startswith("_"):   # Quicken's built-in categories (_IntInc, _DivInc, …)
             cat = {"_IntInc": "Interest", "_DivInc": "Dividends"}.get(cat, cat.lstrip("_"))
-        if is_income and amt < 0 or not is_income and amt > 0:
-            continue   # net refunds of an expense on this account, or income given back: too small a picture to draw backwards
-        if is_income:
-            k = (cat or "Uncategorized income", n)
-            income[k] = income.get(k, 0.0) + amt
+        kind = (ctype or "").lower()
+        if not cat:
+            side = "income" if amt > 0 else "spending"
         else:
-            k = (n, cat or "Uncategorized spending")
-            spend[k] = spend.get(k, 0.0) - amt
+            side = "income" if kind in ("income", "dividend", "interest") else "moved" if kind in ("transfer", "trading", "investment") else "spending"
+        by_cat[(side, n, cat)] = by_cat.get((side, n, cat), 0.0) + amt
+    refunds = given_back = 0.0
+    for (side, n, cat), amt in by_cat.items():
+        if side == "moved":                       # the user's own money under a category that is neither income nor spending, such as a pension paid out
+            k = (cat, n, "moved_in") if amt > 0 else (n, cat, "moved_out"); moved[k] = moved.get(k, 0.0) + abs(amt)
+        elif side == "income":
+            if amt >= 0:
+                k = (cat or "Uncategorized income", n); income[k] = income.get(k, 0.0) + amt
+            else:                                 # more given back than received: drawn the other way, and taken off the income
+                given_back -= amt; k = (n, "Income given back", "moved_out"); moved[k] = moved.get(k, 0.0) - amt
+        elif amt <= 0:
+            k = (n, cat or "Uncategorized spending"); spend[k] = spend.get(k, 0.0) - amt
+        else:                                     # more refunded than spent
+            refunds += amt; k = ("Refunds", n, "moved_in"); moved[k] = moved.get(k, 0.0) + amt
+    for acc, amt in other_rows:
+        n = node(acc)
+        if n is None or not amt or abs(amt) < 0.005:
+            continue
+        k = ("Other money in", n, "moved_in") if amt > 0 else (n, "Other money out", "moved_out")
+        moved[k] = moved.get(k, 0.0) + abs(amt)
     for acc, inv_kind, amt in inv_rows:
         n = node(acc)
         if n is None or not amt:
@@ -7664,8 +7699,9 @@ def get_funds_flow(start_date: str = Query(...), end_date: str = Query(...), gro
     spend = top(spend, 1, "Other spending")
     links = ([{"source": s, "target": t, "value": round(v, 2), "kind": "income"} for (s, t), v in income.items() if v >= 0.5] +
              [{"source": s, "target": t, "value": round(v, 2), "kind": "transfer"} for (s, t), v in transfers.items() if v >= 0.5] +
-             [{"source": s, "target": t, "value": round(v, 2), "kind": "spending"} for (s, t), v in spend.items() if v >= 0.5])
-    total_in, total_out = sum(income.values()), sum(spend.values())
+             [{"source": s, "target": t, "value": round(v, 2), "kind": "spending"} for (s, t), v in spend.items() if v >= 0.5] +
+             [{"source": s, "target": t, "value": round(v, 2), "kind": k} for (s, t, k), v in moved.items() if v >= 0.5])
+    total_in, total_out = sum(income.values()) - given_back, sum(spend.values()) - refunds
     return {"links": links, "income_total": round(total_in, 2), "spending_total": round(total_out, 2),
             "net": round(total_in - total_out, 2), "internal_transfers": round(internal, 2),
             "income_nodes": sorted({k[0] for k in income}), "spending_nodes": sorted({k[1] for k in spend})}
