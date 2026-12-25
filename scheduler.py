@@ -252,7 +252,7 @@ def _in_window(now: datetime, hour: int, minute: int, window: int = 5) -> bool:
 DEFAULT_JOB_TIMEOUT_MIN = 60
 JOB_TIMEOUT_MIN = {                   # job_id -> minutes a single run may take
     "market_data": 35, "signal_notifications": 15, "news_fetch": 15, "interest_rates": 10,
-    "recurring_drafts": 10, "plan_reminders": 5, "credit_card_payments": 10, "bank_balances": 10, "saxo_token_refresh": 5, "market_watch": 10, "market_watch_backtest": 15, "local_watch": 10, "local_watch_backtest": 15, "shiller_cape": 15, "daily_backup": 45,
+    "recurring_drafts": 10, "plan_reminders": 5, "credit_card_payments": 10, "bank_balances": 10, "saxo_token_refresh": 5, "import_checks": 25, "market_watch": 10, "market_watch_backtest": 15, "local_watch": 10, "local_watch_backtest": 15, "shiller_cape": 15, "daily_backup": 45,
     "securities_info": 90, "dividend_history": 120, "stock_splits": 90, "fund_composition": 120, "fund_countries": 60, "morningstar": 30,
     "fundamentals": 180, "morning_maintenance": 180, "weekly_summary": 90, "monthly_summary": 90, "annual_summary": 90,
 }
@@ -720,6 +720,19 @@ def _bank_balances_job():
         _record_job("bank_balances", "error", str(e)[:300])
 
 
+def _import_checks_job():
+    """Ask the connected banks and brokers whose time has come what they have, for the Dashboard's Imports alerts (data/import_checks.py)."""
+    try:
+        from data.import_checks import run, summary
+        done = run(only_due=True)
+        if done:                                 # nothing due: the job's last result stays
+            ok, msg = summary(done)
+            _record_job("import_checks", "success" if ok else "error", msg)
+    except Exception as e:
+        logging.warning(f"Import checks failed: {e}")
+        _record_job("import_checks", "error", str(e)[:300])
+
+
 _last_saxo_prices = 0.0     # when Saxo's closing prices were last saved (epoch seconds)
 
 
@@ -940,6 +953,9 @@ if __name__ == "__main__":
     # Saxo login keep-alive: first run deferred to tick loop
     _last_saxo_refresh: datetime = datetime.min
 
+    # Import checks: first run deferred to tick loop
+    _last_import_checks: datetime = datetime.min
+
     # Market Watch: first run deferred to tick loop
     _last_market_watch: datetime = datetime.min
     _last_bt_check: datetime = datetime.min
@@ -1101,6 +1117,11 @@ if __name__ == "__main__":
         if (now - _last_saxo_refresh).total_seconds() / 60 >= _parse_interval(sc.get('saxo_token_refresh', ''), 10):
             _guard('saxo_token_refresh', _saxo_token_refresh_job)
             _last_saxo_refresh = now
+
+        # ── Import checks: looks every N minutes for a bank or broker whose own schedule (Importers → Background Checks) has come ──
+        if (now - _last_import_checks).total_seconds() / 60 >= _parse_interval(sc.get('import_checks', ''), 5):
+            _guard('import_checks', _import_checks_job)
+            _last_import_checks = now
 
         # ── Interest rates (€STR, ECB, Fed, SOFR): every N minutes ────────────
         minutes_since_rates = (now - _last_interest_rates).total_seconds() / 60

@@ -7950,6 +7950,10 @@ def check_triggered_alerts() -> list:
         _source('rating_news', get_news_alerts)
         _source('rating_check', get_check_alerts)
 
+        # ── background import checks: something to import, update or reconcile (none when nothing is connected) ────
+        from data.import_checks import get_alerts as get_import_alerts
+        _source('imports', get_import_alerts)
+
         # ── support / resistance: holdings, Watchlist, exposed currencies ─────
         from database.sr_alerts import get_sr_alerts
         _source('sr', get_sr_alerts)

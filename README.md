@@ -55,6 +55,8 @@ This page is the fast path.
   everything is marked reconciled.
 - **Open banking (PSD2)** through [Enable Banking](https://enablebanking.com):
   balances and booked transactions from most European banks.
+- **Background checks** of the connected banks and brokers: an alert says when
+  there is something to import, update or reconcile. Nothing is imported by itself.
 - **Brokers and exchanges**: Interactive Brokers (Flex), Saxo Bank, Revolut
   (Personal, Savings, Trading), Coinbase, Crypto.com, Capital.com, FXPro,
   Alpha Finance (Athens order confirmations, PDF).

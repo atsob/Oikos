@@ -16,6 +16,8 @@ try {
 } catch { /* ignore */ }
 
 let _loaded = false
+// Set before the server's preferences arrived (a link that opens a tab, say): saved there already, so what arrives must not undo it
+const _early = new Set<string>()
 
 type Listener = (key: string) => void
 const _listeners = new Set<Listener>()
@@ -27,12 +29,14 @@ function persistCache() {
 export function initPreferences(): Promise<void> {
   return getPreferences()
     .then(remote => {
-      _cache = { ..._cache, ...remote }
+      const kept = Object.fromEntries([..._early].filter(k => k in _cache).map(k => [k, _cache[k]]))
+      _cache = { ..._cache, ...remote, ...kept }
       persistCache()
     })
     .catch(() => { /* offline / backend unavailable — fall back to local cache */ })
     .finally(() => {
       _loaded = true
+      _early.clear()
       _listeners.forEach(fn => fn('*'))
     })
 }
@@ -42,6 +46,7 @@ export function initPreferences(): Promise<void> {
 export function resetPreferences(): void {
   _cache = {}
   _loaded = false
+  _early.clear()
   try {
     localStorage.removeItem(CACHE_KEY)
     for (const k of Object.keys(localStorage)) if (k.startsWith('oikos-') && k !== 'oikos-theme') localStorage.removeItem(k)
@@ -59,6 +64,7 @@ export function getPref<T>(key: string, defaultVal: T): T {
 
 export function setPref<T>(key: string, value: T): void {
   _cache[key] = value
+  if (!_loaded) _early.add(key)
   persistCache()
   _listeners.forEach(fn => fn(key))
   setPreference(key, value).catch(() => { /* will retry via next initPreferences() reconcile */ })

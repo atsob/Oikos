@@ -965,8 +965,17 @@ export const parseStatement = (profileId: number, file: File) => {
   const fd = new FormData(); fd.append('file', file)
   return api.post('/bank/parse-statement', fd, { params: { profile_id: profileId }, headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
 }
-export const getAppTransactions = (accountId: number, dateFrom: string, dateTo: string) =>
-  api.get('/bank/app-transactions', { params: { account_id: accountId, date_from: dateFrom, date_to: dateTo } }).then(r => r.data)
+export const matchStatement = (data: { account_id: number; rows: Record<string, unknown>[]; today: string; day_window: number; amount_tol_pct: number }) =>
+  api.post('/bank/match-statement', data).then(r => r.data as { rows: Record<string, unknown>[]; payee_assign: Record<number, { payee_name: string; category_id: number | null }> })
+export type ImportCheckResult = { checked_at: string | null; status: 'ok' | 'empty' | 'error' | 'expired' | null; message: string | null
+  counts: { import: number; update: number; reconcile: number } | null }
+export type ImportCheckImporter = ImportCheckResult & { id: string; name: string; choices: number[]; connected: boolean; running: boolean; enabled: boolean
+  every_hours: number; at: string; days: number; exclude?: number[]
+  accounts?: (ImportCheckResult & { id: number; name: string; bank: string; expired: boolean })[] }
+export type ImportChecksStatus = { kinds: Record<'import' | 'update' | 'reconcile', boolean>; importers: ImportCheckImporter[]; max_days: number }
+export const getImportChecks = () => api.get('/bank/import-checks').then(r => r.data as ImportChecksStatus)
+export const saveImportChecks = (data: Record<string, object>) => api.post('/bank/import-checks/settings', data).then(r => r.data as ImportChecksStatus)
+export const runImportCheck = (importer: string) => api.post(`/bank/import-checks/run/${importer}`).then(r => r.data as { started: boolean })
 export const applyBankImport = (data: Record<string, unknown>) => api.post('/bank/apply-import', data).then(r => r.data)
 export const getBalanceAt = (accountId: number, date: string) =>
   api.get('/bank/balance-at', { params: { account_id: accountId, date } }).then(r => r.data as { balance: number })

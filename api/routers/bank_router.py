@@ -276,21 +276,19 @@ async def parse_statement_endpoint(
 
 # ── App Transactions for matching ─────────────────────────────────────────────
 
-@router.get("/app-transactions")
-def get_app_transactions(account_id: int, date_from: str, date_to: str):
+@router.post("/match-statement")
+def match_statement(data: dict):
+    """Import & Reconcile: match a statement's rows ({date, description, amount, payee…}) against the account's transactions —
+    see data/bank_match.py. -> {rows: the review list, payee_assign: {row index: {payee_name, category_id}}}"""
+    from data import bank_match as bm
+    account_id, rows = data.get("account_id"), data.get("rows") or []
+    if not account_id:
+        raise HTTPException(400, "account_id is required")
+    known = bm.payees_and_rules()                # before the connection below: see there
     with get_db() as conn:
-        df = pd.read_sql("""
-            SELECT t.Transactions_Id AS id, t.Date::text AS date,
-                   COALESCE(p.Payees_Name, t.Description) AS payee,
-                   t.Description AS description,
-                   t.Total_Amount AS amount, t.Reconciled AS reconciled,
-                   COALESCE(t.Is_Draft, FALSE) AS is_draft
-            FROM Transactions t
-            LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
-            WHERE t.Accounts_Id = %(aid)s AND t.Date BETWEEN %(d0)s AND %(d1)s
-            ORDER BY t.Date
-        """, conn, params={"aid": account_id, "d0": date_from, "d1": date_to})
-    return _df(df)
+        return bm.match_statement(conn.cursor(), int(account_id), rows,
+                                  float(data.get("day_window", bm.DEFAULT_DAY_WINDOW)), float(data.get("amount_tol_pct", bm.DEFAULT_TOL_PCT)),
+                                  _date.fromisoformat(data["today"]) if data.get("today") else None, **known)
 
 
 @router.get("/balance-at")
@@ -650,7 +648,7 @@ def broker_reconcile(data: dict):
                             reconcile[t_id] = f"{str(r['date'])[:10]} {r.get('description') or r.get('desc')}"
                         break
             # Saxo gives its cash balance live; it is today's, so it is compared only when the period ends today
-            if broker == "saxo" and on >= str(_d.today()):
+            if broker == "saxo" and on >= str(_d.today()) and data.get("live_cash") is not False:
                 try:
                     from data.saxo_margin import fetch_margin
                     for acc in acc_ids:
@@ -1422,6 +1420,32 @@ def eb_fetch(data: dict, request: Request):
         rows = [r for r in prev[3] if d0.isoformat() <= r["date"] <= hi]
         cached = bool(rows)
     return {"rows": rows, "balance": bal, "bank": c["bank"], "account": a["name"], "cached": cached}
+
+
+# ── Background import checks (data/import_checks.py) ─────────────────────────
+
+@router.get("/import-checks")
+def import_checks_status():
+    """Settings and last results of the background checks, per importer and linked bank account."""
+    from data import import_checks
+    return import_checks.status()
+
+
+@router.post("/import-checks/settings")
+def import_checks_settings(data: dict):
+    """Merge {kinds: {import, update, reconcile}} and/or {<importer>: {enabled, every_hours, at, days, exclude}} into the settings."""
+    from data import import_checks
+    import_checks.save_settings(data)
+    return import_checks.status()
+
+
+@router.post("/import-checks/run/{importer}")
+def import_checks_run(importer: str, request: Request):
+    """Check one importer now, in the background; GET /import-checks shows when it is done."""
+    from data import import_checks
+    if importer not in import_checks.IMPORTERS:
+        raise HTTPException(404, "Unknown importer")
+    return {"started": import_checks.start(importer, _psu_of(request))}
 
 
 # ── Saxo Bank ─────────────────────────────────────────────────────────────────

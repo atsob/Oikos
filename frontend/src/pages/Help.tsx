@@ -284,7 +284,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <Note>
           Triggered alerts are shown in <b>groups</b>, each with its own header, count, collapse state and{' '}
           <b>Dismiss</b> / <b>Dismiss all N</b> button that leaves the other groups alone, by default in this order: <b>Price Alerts</b>,{' '}
-          <b>Upcoming Events</b> (bond maturities/coupons, dividend and loan payments), <b>Action</b> (a held security's Action verdict moving between Reduce / Sell, Hold and Add), <b>Signals</b> (Signal Change, Golden/Death Cross, Trailing Stop,
+          <b>Upcoming Events</b> (bond maturities/coupons, dividend and loan payments), <b>Imports</b> (a bank account or broker with transactions to import, update or reconcile, see Importers → Background Checks), <b>Action</b> (a held security's Action verdict moving between Reduce / Sell, Hold and Add), <b>Signals</b> (Signal Change, Golden/Death Cross, Trailing Stop,
           Financial Health Change), <b>Support / Resistance</b>, <b>Portfolio</b> (allocation drift), <b>Corporate Actions &amp; Data</b> (stock splits, split
           mismatches, credit rating news and reminders) and <b>System</b> (database replication to a standby that stopped or fell behind). To put them in your own order, use the arrows in
           Tools → System → App Settings → <b>Dashboard Alerts</b>, then save; the Alerts page and Telegram follow it. Within a group the most
@@ -2239,6 +2239,19 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           change sign. Some banks send no description for card transactions, only the date and amount. Every read also stores the bank's balance, and the daily <b>Bank Balances</b> job reads it each morning; <b>Cash accounts</b> and the <b>Cash Register</b> show it next to Oikos's balance, with its date and ✓ when they agree (or the difference). Oikos's balance is as of today, so the comparison also counts the account's <b>reconciled</b> transactions dated later — ones a bank fetch or statement has shown as booked, such as a payment due on a Monday that the bank took on the Friday before (the tooltip says how much). A transaction only marked <i>cleared</i> ahead of its date, such as a scheduled card payment, does not count: the bank has not booked it yet. Only the next 7 days count. A card's bank balance can also include purchases the bank has authorised but not yet booked; Oikos fetches only booked ones, so those show as a difference until they are booked. Banks allow only a few background reads a day per account (the morning Bank Balances job is one); a <b>Fetch &amp; Match</b> you start tells the bank you are there, so it does not count towards that limit. Right after several fetches in a row a bank (Alpha Bank, for one) can send no transactions for a few minutes; Oikos then shows the ones it sent at the last fetch, within half an hour, and says so. Pending transactions are left
           out until the bank books them. The bank's approval lasts as long as it allows, usually 180 days; the tab shows the
           days left, and connecting the bank again renews it and keeps the account links.
+        </Note>
+        <Note>
+          <b>Background Checks: be told when there is something to import.</b> Importers → <b>Background Checks</b>. Oikos can ask your connected banks
+          (Enable Banking), Interactive Brokers, Saxo Bank, Coinbase and Crypto.com for their transactions by itself, compare them with what you have, and show an
+          alert on the Dashboard, in the group <b>Imports</b>, for each account with something <i>to import</i> (not in Oikos), <i>to update</i> (another amount or date,
+          or a possible duplicate) or <i>to reconcile</i> (the same in both, not reconciled yet). You choose which of the three you want to hear about. It only looks: nothing is imported or
+          changed until you open the importer, review and apply. Clicking the alert opens the importer on that account, with the dates it needs.
+          <br />Each importer has its own switch, how often to check, the time to start from and how many days to look back. Banks can be checked up to 3 times a day, because they allow only a
+          few reads a day; untick the bank accounts you do not want checked. Interactive Brokers makes a new statement once a day, so it is checked daily; the others from hourly to daily.
+          <b> Check now</b> does it straight away.
+          <br />An alert goes away by itself once you have dealt with it. If you dismiss it, it comes back only when something new turns up. <b>No transactions sent</b> means the bank
+          answered with an empty list: some banks do that when they were read too often, so Oikos keeps what it knew before. You also get an alert when the access to a
+          bank or broker has expired, or when its check keeps failing. Importers that read a file cannot be checked this way.
         </Note>
         <P>
           Import Profiles and Payee Rules are reusable — set a bank's column mapping or a payee's default

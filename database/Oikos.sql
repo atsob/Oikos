@@ -1611,6 +1611,24 @@ CREATE TABLE IF NOT EXISTS Alert_Telegram_Sent (
     Sent_At   TIMESTAMP DEFAULT NOW()
 );
 
+-- What the connected banks and brokers last sent, and what is left to import, update or reconcile, for the Dashboard's Imports
+-- alerts — see data/import_checks.py. One row per linked bank account ("eb:<account>") or broker.
+CREATE TABLE IF NOT EXISTS Import_Checks (
+    Target        TEXT PRIMARY KEY,
+    Importer      TEXT NOT NULL,
+    Accounts_Id   INTEGER REFERENCES Accounts(Accounts_Id) ON DELETE CASCADE,
+    Checked_At    TIMESTAMPTZ,
+    Status        TEXT,                          -- ok, empty, error, expired
+    Message       TEXT,
+    Fail_Count    INTEGER NOT NULL DEFAULT 0,
+    Failing_Since TIMESTAMPTZ,
+    Raw           JSONB,                         -- the rows sent, kept when a later answer is empty
+    Raw_At        TIMESTAMPTZ,
+    Signature     TEXT,                          -- of the accounts' transactions the items were compared with
+    Items         JSONB,                         -- [{id, kind, date, acc}]
+    Alert_State   JSONB                          -- {account: {batch, seen}}: a dismissed alert returns only with a new item
+);
+
 -- A security's Action verdict (Portfolio Action Signals): the smoothed score, its level (0 Sell/Avoid … 4 Add/Buy),
 -- the reasons, and the last move between the three outer groups (Reduce / Sell, Hold, Add) for the Action Change alert —
 -- see database/action_signal.py.

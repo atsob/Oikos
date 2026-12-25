@@ -1625,7 +1625,7 @@ def get_logs(lines: int = 500, level: Optional[str] = None, search: Optional[str
 _BUILTIN_JOB_IDS = {
     "market_data", "daily_backup", "morning_maintenance",
     "weekly_summary", "monthly_summary", "annual_summary", "securities_info",
-    "dividend_history", "stock_splits", "recurring_drafts", "credit_card_payments", "bank_balances", "saxo_token_refresh", "market_watch", "market_watch_backtest", "local_watch", "local_watch_backtest", "fund_countries", "morningstar", "news_fetch", "fund_composition",
+    "dividend_history", "stock_splits", "recurring_drafts", "credit_card_payments", "bank_balances", "saxo_token_refresh", "import_checks", "market_watch", "market_watch_backtest", "local_watch", "local_watch_backtest", "fund_countries", "morningstar", "news_fetch", "fund_composition",
     "fundamentals", "shiller_cape", "interest_rates", "plan_reminders",
 }
 
@@ -1644,6 +1644,7 @@ _SEED_JOBS = [
     ("credit_card_payments", "Credit Card Payment Amounts", "Recalculates the amount of every credit-card payment template from the card's balance at its latest statement date, so forecasts and drafts use the current figure.", "Daily at 05:45", True),
     ("bank_balances",      "Bank Balances",          "Reads the balance of every bank account linked in Importers → Bank → Enable Banking and stores it, so Cash accounts and the Cash Register show the bank's balance next to Oikos's. Does nothing until a bank is connected; banks allow only a few reads a day.", "Daily at 07:00", True),
     ("saxo_token_refresh", "Saxo Login Keep-alive", "Refreshes the Saxo OpenAPI token every few minutes so the importer never needs re-authorising (Importers → Saxo Bank: connect once), and every 3 hours saves Saxo's closing price of each position for Market Data → Price Feeds. Does nothing until Saxo is connected.", "Every 10 min, 24×7", True),
+    ("import_checks",      "Import Checks",          "Asks the connected banks and brokers for new transactions, compares them with Oikos and raises an Imports alert when there is something to import, update or reconcile. It imports nothing. This job only looks for the ones whose time has come: when each is checked is set in Importers → Background Checks.", "Every 5 min, 24×7", True),
     ("market_watch",       "Market Watch",           "Refreshes the Market Watch snapshot — hyperscaler free cash flow, credit spreads, the 10-year Treasury yield and market breadth (Yahoo Finance, TradingView; FRED if a key is set).", "Every 360 min, 24×7", True),
     ("local_watch",        "Local Market Watch",     "Refreshes the Local Market Watch snapshot for the country of usage (Tools → App Settings) — benchmark index trend, breadth of its large caps, the systemic banks and the 10-year spread to Germany (Yahoo Finance; FRED if a key is set).", "Every 360 min, 24×7", True),
     ("local_watch_backtest", "Local Market Watch Back-test", "Re-runs the back-test of the Local Market Watch red rules for the country of usage (index trend, banks, sovereign spread, and the banner rule on those) when a rule changes, on the first Sunday of the month, and once the daily log reaches six months. Every run is stored with its rule version; a Dashboard alert only for a material change. Never edits a threshold.", "On a rule change · 1st Sunday monthly · log at 6 months", True),
@@ -1766,6 +1767,9 @@ def _run_scheduler_job_fn(job_id: str):
         elif job_id == "saxo_token_refresh":
             from data.saxo_session import ensure_access_token
             ensure_access_token(force=True)
+        elif job_id == "import_checks":
+            from data.import_checks import run as run_import_checks
+            run_import_checks()
         elif job_id == "credit_card_payments":
             from database.card_statements import refresh_card_payment_templates
             refresh_card_payment_templates()

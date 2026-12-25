@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect } from 'react'
-import { otherInstalment } from '../lib/instalments'
 import logoIb from '../assets/brokers/ib.png'
 import logoRevolut from '../assets/brokers/revolut.png'
 import logoSaxo from '../assets/brokers/saxo.png'
@@ -20,7 +19,7 @@ import {
   getBankAccounts, getAllAccounts, getImportProfiles, createImportProfile, deleteImportProfile,
   getPayeeRules, createPayeeRule, updatePayeeRule, deletePayeeRule,
   getBankPayees as getPayees, getBankCategories as getCategories, getPayeeCategoryUsage,
-  parseStatement, getAppTransactions, applyBankImport, getBalanceAt, undoImportDeletes, brokerReconcile, brokerReconcileApply,
+  parseStatement, matchStatement, applyBankImport, getBalanceAt, undoImportDeletes, brokerReconcile, brokerReconcileApply,
   getReconciliationHistoryAccounts, getReconciliationHistory, ibFlexFetch, ibFlexParse, ibFlexImport, saveSecurityMappings,
   revtParse, revtImport, revsParse, revsImport, importFile,
   getImporterSettings, saveImporterSettings, getLinkedAccount,
@@ -37,6 +36,7 @@ import {
   type QifAccountAction,
 } from '@/lib/api'
 import { useOnChange } from '@/lib/useOnChange'
+import { ImportChecks } from '@/components/ImportChecks'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -67,19 +67,22 @@ function useImporterSettings(key: string, apply: (s: Record<string, unknown>) =>
 }
 
 /** What the last run of an importer used (the date range) and when it ran — remembered with the user's other preferences, so it follows them across
- *  browsers and devices. The dates are put back in the fields the first time the tab is opened; `remember` records a preview or an import. */
+ *  browsers and devices. The dates are put back in the fields the first time the tab is opened; `remember` records a preview or an import.
+ *  `start`: opened from an alert, which needs the dates from this day on; the usual dates are kept for the next visit. */
 type LastRun = { from?: string; to?: string; preview_at?: string; import_at?: string }
-function useLastRun(key: string, setFrom: (v: string) => void, setTo: (v: string) => void) {
+function useLastRun(key: string, setFrom: (v: string) => void, setTo: (v: string) => void, start?: string | null) {
   const [last, setLast] = usePersist<LastRun | null>(`importer_last_run_${key}`, null)
   const restored = useRef(false)
   useEffect(() => {
-    if (!last || restored.current) return
+    if (restored.current || (!last && !start)) return
     restored.current = true
+    if (start) { setFrom(start); setTo(''); return }
+    if (!last) return
     if (last.from) setFrom(last.from)
     if (last.to) setTo(last.to)
   }, [last]) // eslint-disable-line react-hooks/exhaustive-deps
   const remember = (from: string, to: string, kind: 'preview' | 'import') =>
-    setLast({ ...(last ?? {}), from, to, [`${kind}_at`]: new Date().toISOString() })
+    setLast({ ...(last ?? {}), ...(start ? {} : { from, to }), [`${kind}_at`]: new Date().toISOString() })
   return { last, remember }
 }
 
@@ -232,7 +235,7 @@ function SuccessBox({ msg }: { msg: string }) {
 
 // ── Bank → Import & Reconcile ─────────────────────────────────────────────────
 
-function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { startAccountId?: number | null; startFromBank?: boolean }) {
+function ImportReconcileTab({ startAccountId = null, startFromBank = false, startDate = null }: { startAccountId?: number | null; startFromBank?: boolean; startDate?: string | null }) {
   const qcReconcile = useQueryClient()
   const [step, setStep] = useState(1)
   // Opened from Enable Banking's Import button (that account, from the bank) or from a register's Import button (that account).
@@ -307,7 +310,8 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
   const fromBank = source === 'bank' && !!linked.data?.linked
   // The range starts a week before the end of the last fetch for this account (the overlap is matched, not
   // imported twice), or 30 days back the first time; dates the user changes hold for that account only.
-  const [ebRange, setEbRange] = useState<{ acc: number | null; from: string; to: string } | null>(null)
+  const [ebRange, setEbRange] = useState<{ acc: number | null; from: string; to: string } | null>(
+    startAccountId && startDate ? { acc: startAccountId, from: startDate, to: todayLocal() } : null)
   const shiftDays = (iso: string, days: number) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10) }
   const lastTo = accountId ? ebLastTo[accountId] : undefined
   const range = ebRange && ebRange.acc === accountId ? ebRange
@@ -320,32 +324,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
   const { data: profiles = [] } = useQuery({ queryKey: ['import-profiles'], queryFn: getImportProfiles })
   const { data: payees = [] } = useQuery({ queryKey: ['payees', 'bank'], queryFn: getPayees })
   const { data: categories = [] } = useQuery({ queryKey: ['categories', 'bank'], queryFn: getCategories })
-  const { data: payeeRules = [] } = useQuery({ queryKey: ['payee-rules'], queryFn: getPayeeRules })
   const { data: payeeCatUsage = [] } = useQuery({ queryKey: ['payee-category-usage'], queryFn: getPayeeCategoryUsage })
-
-  // Apply payee rules to a description — mirrors backend apply_payee_rules logic
-  function applyRules(description: string): { payee_name: string; category_id: number | null } {
-    const descUp = description.toUpperCase()
-    const rules = payeeRules as Record<string, unknown>[]
-    for (const rule of rules) {
-      const pat = String(rule.pattern ?? '').toUpperCase()
-      const mtyp = String(rule.match_type ?? 'contains').toLowerCase()
-      let hit = false
-      if      (mtyp === 'contains')    hit = descUp.includes(pat)
-      else if (mtyp === 'starts_with') hit = descUp.startsWith(pat)
-      else if (mtyp === 'exact')       hit = descUp === pat
-      else if (mtyp === 'regex') {
-        try { hit = new RegExp(String(rule.pattern), 'i').test(description) } catch { hit = false }
-      }
-      if (hit) {
-        return {
-          payee_name: (rule.payee_name as string) ?? '',
-          category_id: rule.categories_id != null ? Number(rule.categories_id) : null,
-        }
-      }
-    }
-    return { payee_name: '', category_id: null }
-  }
 
   const parseMut = useMutation({
     mutationFn: () => parseStatement(profileId!, file!),
@@ -385,232 +364,25 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
     },
   })
 
-  // Match statement rows (from a file or the bank) against the account's transactions in the app, and pre-fill the
-  // payee/category of new ones from the payee rules (or, from the bank, an existing payee with the counterparty's name).
+  // Match statement rows (from a file or the bank) against the account's transactions in the app, on the server
+  // (data/bank_match.py, also used by the background checks). It pre-fills the payee and category of new ones too.
+  // How far apart two dates or amounts may be is set in Tools → System → App Settings → Import & Reconcile matching.
   async function matchRows(rows: Record<string, unknown>[]) {
       setParsedRows(rows)
-
-      // Simple matching: exact date + amount, or same amount within a few days (fuzzy —
-      // catches bank clearing-date drift without flagging every unrelated transaction
-      // that happens to share an amount somewhere across the whole statement's date range).
-      // Both set in Tools → System → App Settings → Import & Reconcile matching.
-      const FUZZY_DAY_WINDOW = Math.max(0, Number(getSettings().reconcileDayWindow ?? 5))
-      const AMOUNT_TOL = Math.max(0, Number(getSettings().reconcileAmountTolPct ?? 5)) / 100
-
-      // Load the app's transactions from the statement's first date to its last, widened by the fuzzy window on
-      // both sides: an app entry dated a day after the bank's last row (or before its first) can still match it.
-      const dates = rows.map(r => r.date as string).sort()
-      const shift = (d: string, days: number) => {
-        const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + days); return t.toISOString().slice(0, 10)
-      }
-      // A transaction typed with the wrong date is looked for up to WRONG_DATE_DAYS away, so the app's rows load from that
-      // far back (only rows up to the statement's last date are taken for it: a later one may be next month's).
-      const WRONG_DATE_DAYS = 45
-      const appData = await getAppTransactions(accountId!, shift(dates[0], -Math.max(WRONG_DATE_DAYS, Math.ceil(FUZZY_DAY_WINDOW))),
-        shift(dates[dates.length - 1], Math.ceil(FUZZY_DAY_WINDOW)))
-      // What was entered after the statement's last row, up to today: listed for information, never matched. Recent statements only.
-      const today = todayLocal(), dayAfter = shift(dates[dates.length - 1], 1)
-      const laterData = (dayAfter <= today && shift(dayAfter, 14) >= today
-        ? await getAppTransactions(accountId!, dayAfter, today) : []) as Record<string, unknown>[]
-
-      // Days between two YYYY-MM-DD dates, for the fuzzy match's proximity window below.
-      const daysApart = (d1: string, d2: string) =>
-        Math.abs(new Date(d1).getTime() - new Date(d2).getTime()) / 86400000
-      const initialPayeeAssign: Record<number, { payee_name: string; category_id: number | null }> = {}
-      const app = appData as Record<string, unknown>[]
-      const isExact = (r: Record<string, unknown>, a: Record<string, unknown>) =>
-        a.date === r.date && Math.abs(Number(a.amount) - Number(r.amount)) < 0.02
-      // One app transaction matches one statement row only: two bank rows of the same amount on the same day (two
-      // transfers of €100, say) must not both take the same app transaction, leaving the other one unmatched.
-      // Exact matches are paired first, so an app transaction that matches a row exactly is not offered as the
-      // possible duplicate of another; the rest then take the nearest unused one by date.
-      // To the cent first, then within the tolerance: two rows a cent apart on the same day must not swap partners.
-      const used = new Set<unknown>()
-      const sameCents = (r: Record<string, unknown>, a: Record<string, unknown>) =>
-        a.date === r.date && Math.round(Number(a.amount) * 100) === Math.round(Number(r.amount) * 100)
-      const exactOf: (Record<string, unknown> | undefined)[] = rows.map(r => {
-        const a = app.find(a => !used.has(a.id) && sameCents(r, a))
-        if (a) used.add(a.id)
-        return a
-      })
-      rows.forEach((r, i) => {
-        if (exactOf[i]) return
-        const a = app.find(a => !used.has(a.id) && isExact(r, a))
-        if (a) { used.add(a.id); exactOf[i] = a }
-      })
-      const nearest = (r: Record<string, unknown>, ok: (a: Record<string, unknown>) => boolean) => {
-        const hits = app.filter(a => !used.has(a.id) && ok(a))
-          .sort((x, y) => daysApart(String(x.date), String(r.date)) - daysApart(String(y.date), String(r.date)))
-        if (hits[0]) used.add(hits[0].id)
-        return hits[0]
-      }
-      // Words of 4+ letters (not plain numbers) in a description or payee, for the "same name, other amount" match.
-      const words = (t: unknown) => new Set(String(t ?? '').toUpperCase().split(/[^\p{L}\p{N}]+/u)
-        .filter(w => w.length >= 4 && !/^\d+$/.test(w)))
-      const sharesWord = (r: Record<string, unknown>, a: Record<string, unknown>) => {
-        const mine = words(r.description)
-        return [...words(a.payee), ...words(a.description)].some(w => mine.has(w))
-      }
-      const matched: Record<string, unknown>[] = rows.map((r, i) => {
-        const amount = Number(r.amount)
-        const exact = exactOf[i]
-        const fuzzy = !exact && nearest(r, a =>
-          Math.abs(Number(a.amount) - amount) < 0.02 && daysApart(String(a.date), String(r.date)) <= FUZZY_DAY_WINDOW
-        )
-        // Same name within a few days but another amount (a card charge settled at a different rate, a corrected
-        // amount): a possible duplicate too, for Update to correct — within the App Settings % and the same sign.
-        const similar = !exact && !fuzzy && AMOUNT_TOL > 0 && nearest(r, a => {
-          const aa = Number(a.amount)
-          return Math.sign(aa) === Math.sign(amount)
-            && Math.abs(aa - amount) <= AMOUNT_TOL * Math.abs(amount) + 0.005
-            && daysApart(String(a.date), String(r.date)) <= FUZZY_DAY_WINDOW && sharesWord(r, a)
-        })
-        const m = exact || fuzzy || similar || undefined
-        const status = exact ? 'matched' : m ? 'possible_dup' : 'new'
-        const defaultAction = exact ? 'Reconcile' : m ? 'Skip' : 'Import'
-        if (defaultAction === 'Import') {
-          const byRule = applyRules(String(r.description ?? ''))
-          const party = String(r.payee ?? '').trim().toUpperCase()
-          const known = !byRule.payee_name && party
-            ? (payees as { name: string }[]).find(p => String(p.name).trim().toUpperCase() === party)
-            : undefined
-          initialPayeeAssign[i] = known ? { payee_name: known.name, category_id: null } : byRule
-        }
-        return {
-          ...r,
-          _idx: i as number,
-          status,
-          match_tx_id: m ? m.id : null,
-          already_reconciled: m?.reconciled ?? false,
-          // The app transaction it was matched to, shown under the description where it differs
-          match_date: m ? String(m.date) : null,
-          match_amount: m ? Number(m.amount) : null,
-          match_payee: m ? String(m.payee ?? '') : null,
-          match_draft: m ? !!m.is_draft : false,
-          action: defaultAction,
-        }
-      })
-      // ── Second look at the rows still new, then at the app's transactions no statement row took ──
-      const firstD = dates[0], lastD = dates[dates.length - 1]
-      // A recurring draft can be a statement row's match (applying confirms it); it is left out of split sums and of
-      // the app-only rows below, where a draft not yet paid is no surprise.
-      const live = (a: Record<string, unknown>) => !a.is_draft
-      const cents = (v: unknown) => Math.round(Number(v) * 100)
-      const setMatch = (row: Record<string, unknown>, a: Record<string, unknown>, status: string, action: string) =>
-        Object.assign(row, { status, action, match_tx_id: a.id, already_reconciled: a.reconciled ?? false,
-          match_date: String(a.date), match_amount: Number(a.amount), match_payee: String(a.payee ?? ''), match_draft: !!a.is_draft })
-      // A few cents off (a rounding, an instalment's last cent): Update gives Oikos the bank's amount. That includes a
-      // row already matched within the 2-cent tolerance above, so a cent no longer goes through unnoticed.
-      for (const row of matched) if ((row.status === 'matched' || row.status === 'possible_dup') && row.match_amount != null
-        && cents(row.match_amount) !== cents(row.amount)) Object.assign(row, { status: 'cent_diff', action: 'Update' })
-      for (const row of matched) if (row.status === 'new') {
-        const amount = Number(row.amount)
-        const a = nearest(row, a => Math.sign(Number(a.amount)) === Math.sign(amount)
-          && Math.abs(Number(a.amount) - amount) <= 0.05 && daysApart(String(a.date), String(row.date)) <= FUZZY_DAY_WINDOW)
-        if (a) setMatch(row, a, 'cent_diff', 'Update')
-      }
-      // The same amount further away, typed with another date: Update moves it to the bank's date. Only when it is the
-      // one such transaction, and not for small change (a €1 fee recurs every month).
-      // A round amount (12.00) needs a shared word too: many unrelated payments have it.
-      // Never an instalment of another month: the same amount a month apart is the plan's next instalment, not a
-      // mistyped date. So a transaction already reconciled (a statement confirmed its date) is not taken, nor one whose
-      // instalment number differs from the row's (44/48 against 45/48).
-      for (const row of matched) if (row.status === 'new' && Math.abs(Number(row.amount)) >= 1) {
-        const cands = app.filter(a => !used.has(a.id) && cents(a.amount) === cents(row.amount)
-          && String(a.date) <= lastD && daysApart(String(a.date), String(row.date)) <= WRONG_DATE_DAYS
-          && !a.reconciled && !otherInstalment(row.description, a.description)
-          && (cents(a.amount) % 100 !== 0 || sharesWord(row, a)))
-        if (cands.length === 1) { used.add(cands[0].id); setMatch(row, cands[0], 'wrong_date', 'Update') }
-      }
-      // A receipt split into items in Oikos: a few of its transactions, within the day window, that add up to the
-      // statement row exactly (or to all the statement rows of a day, two card payments at the same shop).
-      const pickSum = (target: number, cands: Record<string, unknown>[]) => {
-        const pool = cands.slice(0, 10), pick: Record<string, unknown>[] = []
-        const go = (i: number, sum: number): boolean => {
-          if (pick.length >= 2 && sum === target) return true
-          if (pick.length >= 5) return false
-          for (let j = i; j < pool.length; j++) {
-            const c = cents(pool[j].amount)
-            if (Math.abs(sum + c) > Math.abs(target)) continue
-            pick.push(pool[j]); if (go(j + 1, sum + c)) return true; pick.pop()
-          }
-          return false
-        }
-        return go(0, 0) ? [...pick] : null
-      }
-      const splitCands = (date: string, sign: number) => app
-        .filter(a => !used.has(a.id) && live(a) && Math.sign(Number(a.amount)) === sign && daysApart(String(a.date), date) <= FUZZY_DAY_WINDOW)
-        .sort((x, y) => daysApart(String(x.date), date) - daysApart(String(y.date), date))
-      const markSplit = (group: Record<string, unknown>[], parts: Record<string, unknown>[]) => {
-        parts.forEach(a => used.add(a.id))
-        const items = parts.map(a => `${String(a.payee ?? a.description ?? '')} ${fmt2(Number(a.amount))}`).join(' + ')
-        const total = parts.reduce((t, a) => t + cents(a.amount), 0) / 100
-        // One statement row: "Kiosk −2.80 + Kiosk −12.00". Several payments of one day: every row shows the whole sum,
-        // "−8.20 + −93.50 = −101.70 in Oikos: Kiosk −11.70 + Kiosk −90.00", so each can be checked on its own.
-        const note = group.length === 1 ? `In Oikos: ${items}`
-          : `Payments of this day ${group.map(g => fmt2(Number(g.amount))).join(' + ')} = ${fmt2(total)}; in Oikos: ${items} = ${fmt2(total)}`
-        const allRec = parts.every(a => a.reconciled)
-        group.forEach((row, k) => Object.assign(row, { status: 'split', action: 'Reconcile', match_tx_id: k === 0 ? parts[0].id : null,
-          match_tx_ids: k === 0 ? parts.map(a => a.id) : [], already_reconciled: allRec, split_member: k > 0,
-          split_note: note, split_of: group.length > 1 ? group.map(g => g._idx) : undefined }))
-      }
-      // Oldest first, so each receipt takes the items nearest its own day rather than a later receipt's.
-      const byDate = [...matched].sort((x, y) => String(x.date).localeCompare(String(y.date)))
-      for (const row of byDate) if (row.status === 'new') {
-        const amount = Number(row.amount)
-        const parts = pickSum(cents(amount), splitCands(String(row.date), Math.sign(amount)).filter(a => Math.abs(Number(a.amount)) < Math.abs(amount)))
-        if (parts) markSplit([row], parts)
-      }
-      const byDay = new Map<string, Record<string, unknown>[]>()
-      for (const row of matched) if (row.status === 'new') {
-        const k = `${row.date}|${Math.sign(Number(row.amount))}`
-        byDay.set(k, [...(byDay.get(k) ?? []), row])
-      }
-      for (const group of byDay.values()) if (group.length >= 2) {
-        const total = group.reduce((t, r) => t + cents(r.amount), 0)
-        const parts = pickSum(total, splitCands(String(group[0].date), Math.sign(total)))
-        if (parts) markSplit(group, parts)
-      }
-      // The app's transactions inside the statement's dates that no statement row took: a duplicate of one that did
-      // (Delete is proposed), one the bank has not posted yet (near the statement's end), or one to look into.
-      const oikosRows = app.filter(a => !used.has(a.id) && live(a) && String(a.date) >= firstD && String(a.date) <= lastD)
-        .map((a, k) => {
-          // A duplicate: same amount, payee and day (± 1) as the transaction a statement row took.
-          const twin = matched.find(r => r.match_tx_id != null && (r.status === 'matched' || r.status === 'possible_dup')
-            && cents(r.match_amount) === cents(a.amount) && daysApart(String(r.match_date), String(a.date)) <= 1
-            && String(r.match_payee ?? '').trim().toUpperCase() === String(a.payee ?? '').trim().toUpperCase())
-          const status = twin ? 'oikos_dup' : daysApart(String(a.date), lastD) <= 3 ? 'oikos_pending' : 'oikos_only'
-          return {
-            source: 'oikos', _idx: rows.length + k, date: String(a.date),
-            description: String(a.description || a.payee || ''), payee: String(a.payee ?? ''), amount: Number(a.amount),
-            status, action: twin ? 'Delete' : 'Keep', match_tx_id: a.id, already_reconciled: a.reconciled ?? false,
-            twin_idx: twin ? twin._idx : null,
-          } as Record<string, unknown>
-        })
-      laterData.filter(a => !used.has(a.id) && live(a)).forEach(a => oikosRows.push({
-        source: 'oikos', _idx: rows.length + oikosRows.length, date: String(a.date),
-        description: String(a.description || a.payee || ''), payee: String(a.payee ?? ''), amount: Number(a.amount),
-        status: 'oikos_later', action: 'Keep', match_tx_id: a.id, already_reconciled: a.reconciled ?? false, twin_idx: null,
-      }))
-      // One list: each app-only row next to its twin, the rest at their date, in the statement's own order.
-      const descending = String(rows[0].date) > String(rows[rows.length - 1].date)
-      // The payments of one day that make up one split receipt sit together, under the first of them.
-      const combined: Record<string, unknown>[] = matched.filter(r => !r.split_member)
-      for (const r of matched) if (r.split_member) {
-        const first = (r.split_of as number[])[0]
-        let at = combined.findIndex(x => x._idx === first) + 1
-        while (at < combined.length && combined[at].split_member && (combined[at].split_of as number[])[0] === first) at++
-        combined.splice(at, 0, r)
-      }
-      for (const o of oikosRows) {
-        let at = o.twin_idx != null ? combined.findIndex(r => r._idx === o.twin_idx) + 1
-          : combined.findIndex(r => descending ? String(r.date) < String(o.date) : String(r.date) > String(o.date))
-        if (at < 0) at = combined.length
-        combined.splice(at, 0, o)
-      }
-      setPayeeAssign(initialPayeeAssign)
-      setReviewRows(combined)
+      const { reconcileDayWindow, reconcileAmountTolPct } = getSettings()
+      const d = await matchStatement({ account_id: accountId!, rows, today: todayLocal(),
+        day_window: Math.max(0, Number(reconcileDayWindow ?? 5)), amount_tol_pct: Math.max(0, Number(reconcileAmountTolPct ?? 5)) })
+      setPayeeAssign(d.payee_assign)
+      setReviewRows(d.rows)
       setStep(2)
+  }
+  // A receipt split into items in Oikos. One statement row: "Kiosk −2.80 + Kiosk −12.00". Several payments of one day:
+  // every row shows the whole sum, so each can be checked on its own.
+  const splitNote = (r: Record<string, unknown>) => {
+    const parts = (r.split_parts ?? []) as { label: string; amount: number }[], pays = (r.split_amounts ?? []) as number[]
+    const items = parts.map(p => `${p.label} ${fmt2(p.amount)}`).join(' + ')
+    const total = fmt2(parts.reduce((t, p) => t + Math.round(p.amount * 100), 0) / 100)
+    return pays.length <= 1 ? `In Oikos: ${items}` : `Payments of this day ${pays.map(fmt2).join(' + ')} = ${total}; in Oikos: ${items} = ${total}`
   }
 
   const applyMut = useMutation({
@@ -837,7 +609,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false }: { 
                           <div className="text-[11px] text-sky-700">Matched to a recurring draft in Oikos: it is confirmed when you apply, not imported again.</div>
                         )}
                         {r.status === 'split' && (
-                          <div className="text-[11px] text-slate-500 truncate" title={r.split_note as string}>{r.split_note as string}</div>
+                          <div className="text-[11px] text-slate-500 truncate" title={splitNote(r)}>{splitNote(r)}</div>
                         )}
                         {!isOikos(r) && r.status !== 'split' && r.match_tx_id != null && differs(r) && (
                           <div className="text-[11px] text-slate-500 truncate" title="The transaction in Oikos it was matched to">
@@ -2243,7 +2015,7 @@ function ApplyBar({ review, importCount, importing, onImport, onDone }: {
   )
 }
 
-function IBFlexTab() {
+function IBFlexTab({ startDate }: { startDate?: string | null }) {
   const [sourceMode, setSourceMode] = useState<'api' | 'paste'>('api')
   const [token, setToken] = useState('')
   const [queryId, setQueryId] = useState('')
@@ -2262,7 +2034,7 @@ function IBFlexTab() {
   })
   const [filterFrom, setFilterFrom] = useState('')
   const [filterTo, setFilterTo] = useState('')
-  const lastRun = useLastRun('ib', setFilterFrom, setFilterTo)
+  const lastRun = useLastRun('ib', setFilterFrom, setFilterTo, startDate)
   const [replaceMode, setReplaceMode] = useState(false)
   const [parseResult, setParseResult] = useState<Record<string, unknown> | null>(null)
   const [secMappingOverrides, setSecMappingOverrides] = useState<Record<string, number>>({})
@@ -3133,7 +2905,7 @@ function AlphaFinanceTab() {
 
 // ── Brokerage → Saxo Bank ─────────────────────────────────────────────────────
 
-function SaxoTab() {
+function SaxoTab({ startDate }: { startDate?: string | null }) {
   const allAccounts = useQuery({ queryKey: ['allAccounts'], queryFn: getAllAccounts })
   const settingsQuery = useQuery({ queryKey: ['saxoSettings'], queryFn: saxoGetSettings })
 
@@ -3218,7 +2990,7 @@ function SaxoTab() {
   // Import options
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
-  const lastRun = useLastRun('saxo', setDateFrom, setDateTo)
+  const lastRun = useLastRun('saxo', setDateFrom, setDateTo, startDate)
   const [replaceMode, setReplaceMode] = useState(false)
   const [importInv, setImportInv] = useState(true)
   const [importCharges, setImportCharges] = useState(true)
@@ -3744,7 +3516,7 @@ function SaxoPdfSection({ allAccounts, saxoAccounts }: { allAccounts: Array<{ id
 
 const TEXT_SECURITY = typeof CSS !== 'undefined' && CSS.supports('-webkit-text-security', 'disc')
 
-function CoinbaseTab() {
+function CoinbaseTab({ startDate }: { startDate?: string | null }) {
   const allAccounts = useQuery({ queryKey: ['allAccounts'], queryFn: getAllAccounts })
   const settingsQuery = useQuery({ queryKey: ['coinbaseSettings'], queryFn: coinbaseGetSettings })
 
@@ -3756,7 +3528,7 @@ function CoinbaseTab() {
   const [cashAccountId, setCashAccountId] = useState<number | ''>('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
-  const lastRun = useLastRun('coinbase', setDateFrom, setDateTo)
+  const lastRun = useLastRun('coinbase', setDateFrom, setDateTo, startDate)
   const [replaceMode, setReplaceMode] = useState(false)
 
   const [testResult, setTestResult] = useState<Array<Record<string, unknown>> | null>(null)
@@ -4024,7 +3796,7 @@ function CoinbaseTab() {
 
 // ── Brokerage → Crypto.com ────────────────────────────────────────────────────
 
-function CryptoComTab() {
+function CryptoComTab({ startDate }: { startDate?: string | null }) {
   const allAccounts = useQuery({ queryKey: ['allAccounts'], queryFn: getAllAccounts })
   const settingsQuery = useQuery({ queryKey: ['cryptocomSettings'], queryFn: cryptocomGetSettings })
 
@@ -4035,7 +3807,7 @@ function CryptoComTab() {
   const [cashAccountId, setCashAccountId] = useState<number | ''>('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
-  const lastRun = useLastRun('cryptocom', setDateFrom, setDateTo)
+  const lastRun = useLastRun('cryptocom', setDateFrom, setDateTo, startDate)
   const [replaceMode, setReplaceMode] = useState(false)
 
   const [testResult, setTestResult] = useState<Array<Record<string, unknown>> | null>(null)
@@ -5233,6 +5005,8 @@ const BANK_TABS = ['📥 Import & Reconcile', '🏦 Enable Banking', '💚 Revol
 const BROKERAGE_TABS = ['📊 Interactive Brokers', '💚 Revolut Trading', '📈 Saxo Bank', '₿ Coinbase', '🔷 Crypto.com', '📉 Capital.com', '💱 FXPro', '🏛️ Alpha Finance']
 const BROKER_LOGOS: Record<string, string> = Object.fromEntries(
   [logoIb, logoRevolut, logoSaxo, logoCoinbase, logoCryptocom, logoCapitalcom, logoFxpro].map((src, i) => [BROKERAGE_TABS[i], src]))
+// The brokerage tab of each importer the background checks can read (data/import_checks.py)
+const IMPORTER_TAB: Record<string, number> = { ib: 0, saxo: 2, coinbase: 3, cryptocom: 4 }
 const QIF_TABS = ['📁 QIF Importer', '🔁 Transfer Issues']
 const BANK_LOGOS: Record<string, string> = { [BANK_TABS[1]]: logoEnableBanking, [BANK_TABS[2]]: logoRevolut, [BANK_TABS[3]]: logoRevolut }
 
@@ -5263,18 +5037,23 @@ async function findImporter(qc: ReturnType<typeof useQueryClient>, accountId: nu
 }
 
 export default function Importers() {
-  const [section, setSection] = usePersist<'bank' | 'brokerage' | 'qif'>('importers_section', 'bank')
+  const [section, setSection] = usePersist<'bank' | 'brokerage' | 'qif' | 'checks'>('importers_section', 'bank')
   const [savedBankTab, setBankTab] = usePersist('importers_bank_tab', BANK_TABS[0])
   const bankTab = BANK_TABS.includes(savedBankTab) ? savedBankTab : BANK_TABS[0]   // a renamed tab (Salt Edge) falls back
-  // Set by Enable Banking's Import button (fromBank) or a register's Import button
-  const [reconcileStart, setReconcileStart] = useState<{ id: number; fromBank: boolean } | null>(null)
   const qc = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [opening, setOpening] = useState(() => !!searchParams.get('account'))
+  // From an Imports alert (?importer=ib&account=…&from=…, or ?importer=ib-setup when it cannot be read)
+  // The account Import & Reconcile opens on: set by an alert or Enable Banking's Import button (fromBank), or a register's Import button
+  const [reconcileStart, setReconcileStart] = useState<{ id: number; fromBank: boolean } | null>(() => {
+    const id = Number(searchParams.get('account'))
+    return id && searchParams.get('importer') === 'eb' ? { id, fromBank: true } : null
+  })
+  const [startDate] = useState(() => searchParams.get('importer') ? searchParams.get('from') : null)
+  const [opening, setOpening] = useState(() => !!searchParams.get('account') && !searchParams.get('importer'))
   // Opened from a register's Import button: a Back button returns to it (the register keeps its account and dates)
   // Kept in the history entry too, so the button is still there after going on to Change History and back
   const { state: navState } = useLocation()
-  const [cameFrom] = useState<string | null>(() => searchParams.get('account') ? (searchParams.get('kind') === 'investment' ? 'Investments' : 'Cash Register') : (navState as { cameFrom?: string } | null)?.cameFrom ?? null)
+  const [cameFrom] = useState<string | null>(() => searchParams.get('importer') ? 'alerts' : searchParams.get('account') ? (searchParams.get('kind') === 'investment' ? 'Investments' : 'Cash Register') : (navState as { cameFrom?: string } | null)?.cameFrom ?? null)
   const navigate = useNavigate()
   const [brokerTab, setBrokerTab] = usePersist('importers_broker_tab', BROKERAGE_TABS[0])
   const [qifTab, setQifTab] = usePersist('importers_qif_tab', QIF_TABS[0])
@@ -5288,6 +5067,14 @@ export default function Importers() {
   // From a register's Import button (?account=…&kind=cash|investment): open the importer that account uses
   useEffect(() => {
     const id = Number(searchParams.get('account'))
+    const [importer, setup] = (searchParams.get('importer') ?? '').split('-')
+    if (importer) {
+      if (importer === 'eb') {
+        setSection('bank'); setBankTab(BANK_TABS[setup ? 1 : 0])
+      } else if (IMPORTER_TAB[importer] != null) { setSection('brokerage'); setBrokerTab(BROKERAGE_TABS[IMPORTER_TAB[importer]]) }
+      setSearchParams(p => { ['account', 'importer', 'from'].forEach(k => p.delete(k)); return p }, { replace: true, state: { cameFrom } })
+      return
+    }
     if (!id) return
     const kind = searchParams.get('kind') === 'investment' ? 'investment' : 'cash'
     findImporter(qc, id, kind).then(t => {
@@ -5313,12 +5100,13 @@ export default function Importers() {
 
       <div className="px-3 sm:px-6 py-4">
         {/* Section selector */}
-        <div className="flex gap-2 mb-6">
+        <div className="flex flex-wrap gap-2 mb-6">
           {([
             { key: 'bank', label: '🏦 Bank' },
             { key: 'brokerage', label: '📊 Brokerage' },
             { key: 'qif', label: '📁 QIF' },
-          ] as { key: 'bank' | 'brokerage' | 'qif'; label: string }[]).map(s => (
+            { key: 'checks', label: '🔔 Background Checks' },
+          ] as { key: 'bank' | 'brokerage' | 'qif' | 'checks'; label: string }[]).map(s => (
             <button key={s.key} onClick={() => setSection(s.key)}
               className={`px-5 py-2.5 rounded-lg font-medium text-sm border transition-colors ${section === s.key
                 ? 'bg-blue-600 text-white border-blue-600'
@@ -5334,7 +5122,7 @@ export default function Importers() {
         {!opening && section === 'bank' && (
           <>
             <SubTabs tabs={BANK_TABS} active={bankTab} onChange={setBankTab} logos={BANK_LOGOS} />
-            {bankTab === BANK_TABS[0] && <ImportReconcileTab key={reconcileStart?.id ?? 0} startAccountId={reconcileStart?.id ?? null} startFromBank={reconcileStart?.fromBank ?? false} />}
+            {bankTab === BANK_TABS[0] && <ImportReconcileTab key={reconcileStart?.id ?? 0} startAccountId={reconcileStart?.id ?? null} startFromBank={reconcileStart?.fromBank ?? false} startDate={startDate} />}
             {bankTab === BANK_TABS[1] && <EnableBankingTab onImport={id => { setReconcileStart({ id, fromBank: true }); setBankTab(BANK_TABS[0]) }} />}
             {bankTab === BANK_TABS[2] && <RevolutPersonalTab />}
             {bankTab === BANK_TABS[3] && <RevolutSavingsTab />}
@@ -5348,16 +5136,18 @@ export default function Importers() {
         {!opening && section === 'brokerage' && (
           <>
             <SubTabs tabs={BROKERAGE_TABS} active={brokerTab} onChange={setBrokerTab} logos={BROKER_LOGOS} />
-            {brokerTab === BROKERAGE_TABS[0] && <IBFlexTab />}
+            {brokerTab === BROKERAGE_TABS[0] && <IBFlexTab startDate={startDate} />}
             {brokerTab === BROKERAGE_TABS[1] && <RevolutTradingTab />}
-            {brokerTab === BROKERAGE_TABS[2] && <SaxoTab />}
-            {brokerTab === BROKERAGE_TABS[3] && <CoinbaseTab />}
-            {brokerTab === BROKERAGE_TABS[4] && <CryptoComTab />}
+            {brokerTab === BROKERAGE_TABS[2] && <SaxoTab startDate={startDate} />}
+            {brokerTab === BROKERAGE_TABS[3] && <CoinbaseTab startDate={startDate} />}
+            {brokerTab === BROKERAGE_TABS[4] && <CryptoComTab startDate={startDate} />}
             {brokerTab === BROKERAGE_TABS[5] && <CapitalComTab />}
             {brokerTab === BROKERAGE_TABS[6] && <FxProTab />}
             {brokerTab === BROKERAGE_TABS[7] && <AlphaFinanceTab />}
           </>
         )}
+
+        {!opening && section === 'checks' && <ImportChecks />}
 
         {/* QIF section */}
         {!opening && section === 'qif' && (

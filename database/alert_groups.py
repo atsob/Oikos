@@ -5,6 +5,8 @@ Every alert from check_triggered_alerts() gets a `group` and a stable `key`:
   sr         Support / Resistance — database/sr_alerts.py
   price      Price Alerts         — your own above/below thresholds
   signals    Signals              — signal changes, golden/death cross, trailing stop, Z-Score zone changes
+  imports    Imports              — a bank account or broker with something to import, update or reconcile, or that cannot
+                                    be read (data/import_checks.py)
   action     Action               — a held security's Action verdict moving between Reduce / Sell, Hold and Add
   events     Upcoming Events      — bond maturities/coupons, dividend payments, loan payments
   corporate  Corporate Actions & Data — stock splits, split-amount mismatches
@@ -32,6 +34,7 @@ log = logging.getLogger(__name__)
 GROUPS = [
     ("price", "Price Alerts"),
     ("events", "Upcoming Events"),
+    ("imports", "Imports"),
     ("action", "Action"),
     ("signals", "Signals"),
     ("sr", "Support / Resistance"),
@@ -54,6 +57,7 @@ TYPE_GROUP = {
     "bond_maturity": "events", "bond_coupon": "events", "dividend_payment": "events", "loan_payment": "events", "fund_call": "events", "warranty": "events", "card_due": "events",
     "stock_split": "corporate", "split_mismatch": "corporate", "rating_news": "corporate", "rating_check": "corporate",
     "db_replication": "system", "year_review": "system",
+    "import_pending": "imports", "import_problem": "imports",
 }
 
 # Types dismissed by key in Alert_Dismissals, and the source (check_triggered_alerts' own
@@ -64,6 +68,7 @@ KEYED_SOURCE = {
     "bond_maturity": "bond", "bond_coupon": "bond", "dividend_payment": "dividend",
     "loan_payment": "loan", "split_mismatch": "split_mismatch", "fund_call": "fund", "warranty": "warranty", "card_due": "card", "rating_news": "rating_news", "rating_check": "rating_check",
     "db_replication": "replication", "year_review": "year_review",
+    "import_pending": "imports", "import_problem": "imports",
 }
 
 _DATE = re.compile(r"\((\d{1,2} \w{3} \d{4})\)")

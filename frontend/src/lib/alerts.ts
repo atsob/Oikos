@@ -7,6 +7,7 @@ import { getAlerts, dismissAlert, dismissAlertGroup } from '@/lib/api'
 export const ALERT_GROUPS: { id: string; label: string; hint: string }[] = [
   { id: 'price', label: 'Price Alerts', hint: 'Your own above/below thresholds on a security price or a currency rate (Market Data → Alerts, or the Alerts tab of a security or currency). Dismissing one silences it until the price crosses back and triggers again.' },
   { id: 'events', label: 'Upcoming Events', hint: 'Bond maturities and coupons, dividend payments, loan payments, and card statements the paying account cannot cover, due soon. Dismissing one silences that event only.' },
+  { id: 'imports', label: 'Imports', hint: 'A bank account or broker with transactions to import, update or reconcile, and a bank or broker that cannot be read any more (Importers → Background Checks). Click one to open its importer. A dismissed one comes back only when something new turns up.' },
   { id: 'action', label: 'Action', hint: 'A held security whose Action verdict (Securities Analysis → Portfolio Action Signals) moves between Reduce / Sell, Hold and Add — smoothed, so it does not flap day to day.' },
   { id: 'signals', label: 'Signals', hint: 'Signal changes, golden/death cross, trailing stop and Altman Z-Score zone changes.' },
   { id: 'sr', label: 'Support / Resistance', hint: 'Holdings, Watchlist and the currencies you are exposed to approaching or breaking a support or resistance level (1-year daily closes).' },
