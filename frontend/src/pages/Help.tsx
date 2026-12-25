@@ -2291,7 +2291,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           A fee that names a security — for example an ETC's daily <i>XETRA-GOLD MAINTENANCE FEE</i> — is imported as a <b>MiscExp</b> investment
           transaction on that security (a rebate as MiscInc) instead of a plain Cash Transaction, so it counts in the security's own P&amp;L; the cash
           side follows through the investment account's linked cash account. IB leaves symbol and ISIN empty on these lines, so the security is found
-          from the name before the fee wording; a fee that matches no security (market-data charges, say) stays a Cash Transaction, and a fee already
+          from the name before the fee wording. A correction of a trade's commission (<i>COMMISS COMPUTED AFTER TRADE REPORTED</i>) is booked on the traded
+          security in the same way, found by its ISIN or ticker. A fee that matches no security (market-data charges, say) stays a Cash Transaction, and a fee already
           imported earlier as a Cash Transaction shows as <i>Exists</i> rather than being booked twice. Several entries that agree on date, type, symbol and amount — the three daily fees of a weekend, say, all booked on the Monday for -0.02 — are each imported: the first keeps its usual key and the others get <code>#2</code>, <code>#3</code>, so they are not mistaken for repeats of the first. An order for a fractional quantity (4.25 shares, say) arrives as two fills, the whole shares and the fraction; the statement puts the order's one commission in the fractional fill, but the importer books it on the whole-share fill, as IB's own statement shows it — the order's total cost is the same either way.
           A dividend's withholding tax — which IB reports as its own separate line — is merged into that
           dividend's own row instead of importing as a second, disconnected record; the preview table's

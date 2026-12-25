@@ -589,8 +589,8 @@ def _parse_cash_transactions(statement: ET.Element) -> tuple[list, list, int]:
                 "description": f"IB Fee: {name or tx_type}",
                 "currency":    currency,
             }
-            if tx_type_key in _DIVIDEND_FEE_TYPE_KEYS:      # not Commission Adjustments, which belong to a trade
-                rec["_fee"] = {"symbol": symbol, "isin": isin, "name": name, "currency": currency, "fx_rate": fx_rate, "amount_eur": amount_eur}
+            rec["_fee"] = {"symbol": symbol, "isin": isin, "name": name, "currency": currency, "fx_rate": fx_rate, "amount_eur": amount_eur,
+                           "is_adjustment": tx_type_key == "commission adjustments"}
             tx_records.append(rec)
 
     return inv_records, tx_records, len(all_cash_els)
@@ -604,6 +604,8 @@ def _parse_cash_transactions(statement: ET.Element) -> tuple[list, list, int]:
 # not an anonymous cash movement: it is booked as a MiscExp (MiscInc for a rebate) Investments row linked to the security, so it counts in that security's
 # P&L; the investment account's linked cash account gets its cash side automatically, like any other investment row. A fee that names nothing known stays
 # a plain Cash Transaction. IB leaves symbol and ISIN empty on these lines, so the security is found from the text before the fee wording.
+# A "Commission Adjustments" line ("COMMISS COMPUTED AFTER TRADE REPORTED (EGLN)": IB corrects a trade's commission once its final cost is known)
+# is treated the same. It does carry the symbol, and is found by ISIN, by the trades of that symbol in the same statement, or by ticker.
 _FEE_WORDS = re.compile(r"\s+(MAINTENANCE|MANAGEMENT|CUSTODY|CUSTODIAN|SAFEKEEPING|ADMINISTRATION|SERVICE|FEES?|CHARGES?)\b.*$", re.I)
 
 
@@ -630,12 +632,21 @@ def _load_security_index() -> list[dict]:
         conn.close()
 
 
-def _match_fee_security(fee: dict, secs: list[dict]) -> dict | None:
-    """The one security a fee line is about, or None when there is not exactly one."""
-    if fee.get("isin"):
-        by_isin = [s for s in secs if s["isin"] == fee["isin"]]
+def _match_fee_security(fee: dict, secs: list[dict], mappings: dict | None = None, trade_isins: dict | None = None) -> dict | None:
+    """The one security a fee line is about, or None when there is not exactly one.
+    mappings: the user's saved {ISIN: securities_id}; trade_isins: {IB symbol: ISIN} of the trades in the same statement."""
+    adjustment = fee.get("is_adjustment")
+    isin = fee.get("isin") or ((trade_isins or {}).get(fee.get("symbol")) if adjustment else "")
+    if isin:
+        mapped = (mappings or {}).get(isin) if adjustment else None
+        by_isin = [s for s in secs if (s["id"] == mapped if mapped else s["isin"] == isin)]
         if len(by_isin) == 1:
             return by_isin[0]
+    if adjustment:                                  # its text names no security, only the symbol does
+        if isin or not fee.get("symbol"):
+            return None                             # a known ISIN that is not in Oikos: a ticker could be another company's
+        by_ticker = [s for s in secs if (s["ticker"] or "").upper() == fee["symbol"].upper() and s["traded"]]
+        return by_ticker[0] if len(by_ticker) == 1 else None
     subject = _fee_subject(fee.get("name") or "")
     if len(subject) < 5:
         return None
@@ -652,12 +663,15 @@ def _route_security_fees(inv_records: list, tx_records: list) -> tuple[list, lis
         return inv_records, tx_records
     try:
         secs = _load_security_index()
+        from database.queries import get_security_mappings
+        mappings = get_security_mappings("Interactive Brokers")
     except Exception:
         return inv_records, tx_records
+    trade_isins = {r["symbol"]: r["isin"] for r in inv_records if r.get("symbol") and r.get("isin") and r.get("action") in ("Buy", "Sell")}
     keep, moved = [], []
     for r in tx_records:
         fee = r.get("_fee")
-        sec = _match_fee_security(fee, secs) if fee else None
+        sec = _match_fee_security(fee, secs, mappings, trade_isins) if fee else None
         if not sec:
             keep.append(r)
             continue

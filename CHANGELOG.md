@@ -6,6 +6,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ### Improved
 - **Home Inventory: property and room are now separate.** Each item has a Property (a home, a holiday house, a storage unit) and a Room, with a column and a list to filter by for each. With more than one property, a table shows what you paid and the cost to replace for each, for example for its insurance. Places written as "Home - Kitchen" are separated for you; one without " - " becomes the property, so move it to Room if it was a room.
+- **Interactive Brokers: commission corrections are booked on the security.** When IB corrects the commission of a trade afterwards (*COMMISS COMPUTED AFTER TRADE REPORTED*), the importer now records it on the traded security in the brokerage account, as a small expense or income, instead of only in the cash account. The cash entry is still created for you. Corrections imported earlier show as already in Oikos and are not booked twice.
 
 ## 2026-12-24
 
