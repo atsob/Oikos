@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
 import { Button, Card, CardBody, CardHeader, CardTitle, Input, Select, Spinner, Tooltip } from '@/components/ui'
 import { useTheme } from '@/lib/themeContext'
-import { fmtEur, fmtNum, plotLayout } from '@/lib/utils'
+import { fmtDate, fmtEur, fmtNum, plotLayout } from '@/lib/utils'
 import {
   addPrivateFundEvent, deletePrivateFund, deletePrivateFundEvent, getPrivateFund, getPrivateFunds, savePrivateFund, updatePrivateFundEvent,
   type PrivateFundDetail, type PrivateFundIn, type PrivateFundsList,
@@ -105,7 +105,7 @@ export default function PrivateFunds() {
       {upcoming.length > 0 && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2 text-xs space-y-0.5">
           <p className="font-semibold">Expected capital calls</p>
-          {upcoming.map(u => <p key={u.id}>{u.date} — <b>{u.fund}</b>: {money(u.amount, u.currency)} <span className="opacity-70">({u.days === 0 ? 'today' : `in ${u.days} day${u.days === 1 ? '' : 's'}`})</span>{u.note ? ` · ${u.note}` : ''}</p>)}
+          {upcoming.map(u => <p key={u.id}>{fmtDate(u.date)} — <b>{u.fund}</b>: {money(u.amount, u.currency)} <span className="opacity-70">({u.days === 0 ? 'today' : `in ${u.days} day${u.days === 1 ? '' : 's'}`})</span>{u.note ? ` · ${u.note}` : ''}</p>)}
         </div>
       )}
 
@@ -129,7 +129,7 @@ export default function PrivateFunds() {
                   <td className="px-3 py-2 text-right tabular-nums">{money(r.nav, r.currency)}</td>
                   <td className={`px-3 py-2 text-right tabular-nums font-semibold ${r.tvpi != null && r.tvpi < 1 ? 'text-red-600' : ''}`}>{x(r.tvpi)}</td><td className="px-3 py-2 text-right tabular-nums">{x(r.dpi)}</td>
                   <td className={`px-3 py-2 text-right tabular-nums ${r.irr_pct != null && r.irr_pct < 0 ? 'text-red-600' : ''}`}>{pct(r.irr_pct)}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">{r.next_call ? `${r.next_call.date} · ${money(r.next_call.amount, r.currency)}` : '—'}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{r.next_call ? `${fmtDate(r.next_call.date)} · ${money(r.next_call.amount, r.currency)}` : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -231,7 +231,7 @@ function FundDetail({ f, isDark, onChanged, onEdit, onDelete }: { f: PrivateFund
             <tbody className="divide-y divide-slate-100">
               {[...ev].reverse().map(e => (
                 <tr key={e.id} className={e.date > today() ? 'text-amber-700' : ''}>
-                  <td className="px-3 py-1.5 whitespace-nowrap">{e.date}{e.date > today() && <span className="ml-1 text-xs">(expected)</span>}</td><td className="px-3 py-1.5">{EVENT_LABEL[e.type]}</td>
+                  <td className="px-3 py-1.5 whitespace-nowrap">{fmtDate(e.date)}{e.date > today() && <span className="ml-1 text-xs">(expected)</span>}</td><td className="px-3 py-1.5">{EVENT_LABEL[e.type]}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{money(e.amount, cur)}</td><td className="px-3 py-1.5 text-slate-500">{e.note}</td>
                   <td className="px-3 py-1.5 text-right whitespace-nowrap">
                     <button className="text-blue-600 hover:underline mr-3" onClick={() => setDraft({ id: e.id, date: e.date, type: e.type, amount: String(e.amount), note: e.note ?? '' })}>Edit</button>

@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Spinner, Tooltip, CopyToExcelButton } from '@/components/ui'
 import { usePersist } from '@/lib/hooks'
-import { fmt, fmtEur } from '@/lib/utils'
+import { fmt, fmtDateOrMonth, fmtEur } from '@/lib/utils'
 import { getReportingFx } from '@/lib/settings'
 import { getAccounts, getDayExtremes, getDayExtremeYears } from '@/lib/api'
 
@@ -67,7 +67,7 @@ function DayTable({ title, tip, rows, period }: { title: string; tip: string; ro
               <tr key={d.label} className="border-t border-slate-100 align-top">
                 <td className="px-2 py-1.5 text-slate-400">{i + 1}</td>
                 <td className="px-2 py-1.5 whitespace-nowrap">
-                  {d.label}
+                  {period === 'day' ? fmtDateOrMonth(d.date) : d.label}
                   {period === 'day' && <span className="text-slate-400"> {d.weekday}</span>}
                   {d.partial && <span className="text-amber-600"> (so far)</span>}
                 </td>
@@ -193,7 +193,7 @@ export default function DayExtremesTab({ accountIds }: { accountIds?: number[] }
           {res.excluded.length > 0 && (
             <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
               {res.excluded.length} {res.excluded.length === 1 ? u.one : u.many} left out because {period === 'day' ? 'a trade was' : 'a day in it had a trade'} at a price far from the stored close (the price history likely carries an adjustment the ledger doesn't):{' '}
-              {res.excluded.slice(0, 8).map(e => `${e.label} (${e.securities.join(', ')})`).join('; ')}{res.excluded.length > 8 ? '…' : ''}
+              {res.excluded.slice(0, 8).map(e => `${period === 'day' ? fmtDateOrMonth(e.date) : e.label} (${e.securities.join(', ')})`).join('; ')}{res.excluded.length > 8 ? '…' : ''}
             </p>
           )}
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">

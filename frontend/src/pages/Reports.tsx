@@ -1064,7 +1064,7 @@ function XraySectorWeightingTab({ accountIds, compareDate }: { accountIds?: numb
             type: 'bar' as const, orientation: 'h' as const,
             text: rows.map(r => { const c = compareMap[String(r.sector)]; return c ? fmtEur(Number(c.value_eur)) : '' }),
             textposition: 'outside' as const,
-            name: `As of ${compareDate}`,
+            name: `As of ${fmtDateOrMonth(compareDate)}`,
             marker: { color: '#a3a3a3' },
           }] : []),
         ]}
@@ -1083,7 +1083,7 @@ function XraySectorWeightingTab({ accountIds, compareDate }: { accountIds?: numb
               <ColHeader label="Value (€)" sortKey="value_eur" currentKey={sortKey} currentDir={sortDir} onSort={toggleSort} align="right" className="px-2 py-1.5 border-b border-slate-200" />
               <ColHeader label="Weight %" sortKey="pct" currentKey={sortKey} currentDir={sortDir} onSort={toggleSort} align="right" className="px-2 py-1.5 border-b border-slate-200" />
               {compareDate && <>
-                <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {compareDate} (€)</th>
+                <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {fmtDateOrMonth(compareDate)} (€)</th>
                 <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">Δ Value (€)</th>
                 <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">Δ pp</th>
               </>}
@@ -1255,7 +1255,7 @@ function XrayStyleBoxTab({ accountIds, compareDate }: { accountIds?: number[]; c
       <div className="flex-1 min-w-[300px]">
         <div className="flex items-baseline justify-between mb-1">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">{title}</p>
-          <p className="text-xs text-slate-400">Total {fmtEur(sum)} · {fmtPct(pctOf(sum, total))}{compareDate ? ` · as of ${compareDate}: ${fmtEur(sumCmp)} (${sum - sumCmp >= 0 ? '+' : ''}${fmtEur(sum - sumCmp)})` : ''}</p>
+          <p className="text-xs text-slate-400">Total {fmtEur(sum)} · {fmtPct(pctOf(sum, total))}{compareDate ? ` · as of ${fmtDateOrMonth(compareDate)}: ${fmtEur(sumCmp)} (${sum - sumCmp >= 0 ? '+' : ''}${fmtEur(sum - sumCmp)})` : ''}</p>
         </div>
         <table data-matrix className="w-full border-collapse text-xs table-fixed">
           <thead>
@@ -1334,7 +1334,7 @@ function XrayStyleBoxTab({ accountIds, compareDate }: { accountIds?: number[]; c
               ...(compareDate ? [{
                 x: catRows.map(r => r.cmpValue), y: catRows.map(r => r.style), type: 'bar' as const, orientation: 'h' as const,
                 text: catRows.map(r => r.cmpValue != null ? fmtEur(r.cmpValue) : ''), textposition: 'outside' as const,
-                name: `As of ${compareDate}`, marker: { color: '#a3a3a3' },
+                name: `As of ${fmtDateOrMonth(compareDate)}`, marker: { color: '#a3a3a3' },
               }] : []),
             ]}
             layout={{ height: Math.max(280, catRows.length * 32), margin: { t: 10, r: 100, b: 40, l: 260 }, xaxis: { tickformat: ',.0f', tickprefix: '€' }, yaxis: { autorange: 'reversed' }, barmode: 'group', showlegend: !!compareDate, legend: { orientation: 'h', y: -0.1 }, ...plotLayout(isDark) }}
@@ -1396,7 +1396,7 @@ function StyleTable({ rows, sortKey, sortDir, toggleSort, compareDate, selected,
             <ColHeader label="Value (€)" sortKey="value_eur" currentKey={sortKey} currentDir={sortDir} onSort={toggleSort} align="right" className="px-2 py-1.5 border-b border-slate-200" />
             <ColHeader label="Weight %" sortKey="pct" currentKey={sortKey} currentDir={sortDir} onSort={toggleSort} align="right" className="px-2 py-1.5 border-b border-slate-200" />
             {compareDate && <>
-              <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {compareDate} (€)</th>
+              <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {fmtDateOrMonth(compareDate)} (€)</th>
               <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">Δ Value (€)</th>
               <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">Δ pp</th>
             </>}
@@ -1568,7 +1568,7 @@ function XrayAssetAllocationTab({ accountIds, compareDate }: { accountIds?: numb
               ...(compareDate ? [{
                 x: rows.map(r => String(r.asset_class)),
                 y: rows.map(r => { const c = compareMap[String(r.asset_class)]; return c?.pct != null ? Number(c.pct) : null }),
-                name: `As of ${compareDate} %`, type: 'bar' as const, marker: { color: '#a3a3a3' },
+                name: `As of ${fmtDateOrMonth(compareDate)} %`, type: 'bar' as const, marker: { color: '#a3a3a3' },
               }] : []),
             ]}
             layout={{ height: 360, margin: { t: 10, r: 10, b: 60, l: 40 }, barmode: 'group', yaxis: { title: '%' }, legend: { orientation: 'h', y: -0.3 }, ...plotLayout(isDark) }}
@@ -1589,7 +1589,7 @@ function XrayAssetAllocationTab({ accountIds, compareDate }: { accountIds?: numb
             <th className="text-right px-2 py-1.5 border-b border-slate-200">Delta %</th>
             <th className="text-right px-2 py-1.5 border-b border-slate-200">Rebalance €</th>
             {compareDate && <>
-              <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {compareDate} (€)</th>
+              <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {fmtDateOrMonth(compareDate)} (€)</th>
               <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">Δ Value (€)</th>
               <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">Δ %</th>
             </>}
@@ -1715,7 +1715,7 @@ function XrayBondQualityTab({ accountIds, compareDate }: { accountIds?: number[]
             type: 'bar' as const, orientation: 'h' as const,
             text: chartRows.map(r => { const c = compareMap[String(r.quality)]; return c ? fmtEur(Number(c.value_eur)) : '' }),
             textposition: 'outside' as const,
-            name: `As of ${compareDate}`,
+            name: `As of ${fmtDateOrMonth(compareDate)}`,
             marker: { color: '#a3a3a3' },
           }] : []),
         ]}
@@ -1734,7 +1734,7 @@ function XrayBondQualityTab({ accountIds, compareDate }: { accountIds?: number[]
             <th className="text-right px-2 py-1.5 border-b border-slate-200">Weight %</th>
             <th className="text-right px-2 py-1.5 border-b border-slate-200">Avg. Duration (yrs)</th>
             {compareDate && <>
-              <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {compareDate} (€)</th>
+              <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {fmtDateOrMonth(compareDate)} (€)</th>
               <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">Δ Value (€)</th>
               <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">Δ pp</th>
             </>}
@@ -1903,7 +1903,7 @@ function XrayStockOverlapTab({ accountIds, compareDate }: { accountIds?: number[
               <th className="text-left px-2 py-1.5 border-b border-slate-200">Sources</th>
               <th className="text-left px-2 py-1.5 border-b border-slate-200"></th>
               {compareDate && <>
-                <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {compareDate} (€)</th>
+                <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {fmtDateOrMonth(compareDate)} (€)</th>
                 <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">Δ Value (€)</th>
               </>}
             </tr>
@@ -2039,7 +2039,7 @@ function XrayExpenseRatioTab({ accountIds, compareDate }: { accountIds?: number[
             </p>
             {compareDate && compareSummary && compareSummary.weighted_expense_ratio_pct != null && (
               <p className="text-xs text-amber-700 mt-2 bg-amber-50 rounded px-2 py-1.5">
-                As of {compareDate}: {fmtPct(Number(compareSummary.weighted_expense_ratio_pct), 3)}
+                As of {fmtDateOrMonth(compareDate)}: {fmtPct(Number(compareSummary.weighted_expense_ratio_pct), 3)}
                 {' '}(Δ {(() => {
                   const d = Number(summary.weighted_expense_ratio_pct) - Number(compareSummary.weighted_expense_ratio_pct)
                   return `${d > 0 ? '+' : ''}${d.toFixed(3)}pp`
@@ -2060,7 +2060,7 @@ function XrayExpenseRatioTab({ accountIds, compareDate }: { accountIds?: number[
               <ColHeader label="Weight %" sortKey="pct" currentKey={sortKey} currentDir={sortDir} onSort={toggleSort} align="right" className="px-2 py-1.5 border-b border-slate-200" />
               <ColHeader label="Expense Ratio" sortKey="expense_ratio_pct" currentKey={sortKey} currentDir={sortDir} onSort={toggleSort} align="right" className="px-2 py-1.5 border-b border-slate-200" />
               {compareDate && <>
-                <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {compareDate} (€)</th>
+                <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">As of {fmtDateOrMonth(compareDate)} (€)</th>
                 <th className="text-right px-2 py-1.5 border-b border-slate-200 bg-amber-50">Δ Value (€)</th>
               </>}
             </tr>
@@ -2413,7 +2413,7 @@ function DetailAnalysisTab({ asOf, accountIds }: { asOf: string; accountIds?: nu
               <td className="px-2 py-1.5 text-slate-500"><CurrencyLink code={r.currency} /></td>
               <td className="px-2 py-1.5 text-right tabular-nums">{fmtNum(Number(r.quantity), 8)}</td>
               <td className="px-2 py-1.5 text-right tabular-nums">{fmtNum(Number(r.price), 4)}</td>
-              <td className="px-2 py-1.5 text-slate-400 text-xs">{String(r.price_date ?? '—')}</td>
+              <td className="px-2 py-1.5 text-slate-400 text-xs">{fmtDateOrMonth(r.price_date as string | null)}</td>
               <td className="px-2 py-1.5 text-right tabular-nums font-medium">{fmtEur(Number(r.value_eur))}</td>
             </tr>
           ))}
@@ -2551,7 +2551,7 @@ function CostsByBrokerTab() {
                               className="border-b border-slate-50 text-xs text-slate-400 hover:bg-blue-50 hover:text-slate-600 cursor-pointer"
                               onDoubleClick={() => openTransaction(t)}>
                               <td className="px-2 py-1 pl-12">
-                                <span className="tabular-nums">{String(t.date).slice(0, 10)}</span>{' — '}
+                                <span className="tabular-nums">{fmtDateOrMonth(String(t.date))}</span>{' — '}
                                 {t.description || '—'}{' · '}{t.account_name}
                               </td>
                               <td className={`px-2 py-1 text-right tabular-nums ${Number(t.amount) < 0 ? 'text-green-600' : ''}`}>{fmtEur(Number(t.amount))}</td>
@@ -2614,7 +2614,7 @@ function InvPositionsSection() {
             onClick={() => setAsOf(defaultDate)}
             className="text-xs text-slate-400 hover:text-slate-600 underline"
           >
-            Reset to {defaultDate}
+            Reset to {fmtDateOrMonth(defaultDate)}
           </button>
         </div>
       )}
@@ -3379,9 +3379,9 @@ function TwrTab({ accountIds }: { accountIds?: number[] }) {
 
           {d.trading_days > 0 && d.date_from && (
             <p className="text-xs text-slate-500">
-              TWR window: <strong>{d.date_from}</strong> → <strong>{d.date_to}</strong>.
+              TWR window: <strong>{fmtDateOrMonth(d.date_from)}</strong> → <strong>{fmtDateOrMonth(d.date_to)}</strong>.
               {d.mwr_window_from && d.mwr_window_start_value != null && (
-                <> MWR window: opens with the portfolio's value on <strong>{d.mwr_window_from}</strong> (€{d.mwr_window_start_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}, rebuilt from past trades and prices), then every deposit, withdrawal and income flow after it, to today's value.</>
+                <> MWR window: opens with the portfolio's value on <strong>{fmtDateOrMonth(d.mwr_window_from)}</strong> (€{d.mwr_window_start_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}, rebuilt from past trades and prices), then every deposit, withdrawal and income flow after it, to today's value.</>
               )}
             </p>
           )}
@@ -3469,7 +3469,7 @@ function TwrTab({ accountIds }: { accountIds?: number[] }) {
                                 : 'bg-slate-100 text-slate-600'
                               return (
                                 <tr key={r.key} className={`hover:bg-slate-50 ${r.kind === 'value' ? 'bg-slate-50/60 font-medium' : ''}`}>
-                                  <td className="px-3 py-2 text-slate-500">{r.date}</td>
+                                  <td className="px-3 py-2 text-slate-500">{fmtDateOrMonth(r.date)}</td>
                                   <td className="px-3 py-2"><span className={`text-xs font-medium px-1.5 py-0.5 rounded ${actionColor}`}>{r.label}</span></td>
                                   <td className="px-3 py-2 text-slate-600 text-xs">{r.account}</td>
                                   <td className="px-3 py-2 text-slate-500 text-xs">{r.security || '—'}</td>
@@ -3568,10 +3568,10 @@ function RiskMetricsTab({ accountIds }: { accountIds?: number[] }) {
           {/* Data range info / warning */}
           {d.insufficient
             ? <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded px-3 py-2">
-                ⚠️ Only <strong>{d.trading_days} trading days</strong> of data available ({d.date_from} → {d.date_to}), covering less than half the requested {lookback === LB_ALL ? 'history' : `${lb} calendar-day window`}. Download more historical prices to extend the analysis.
+                ⚠️ Only <strong>{d.trading_days} trading days</strong> of data available ({fmtDateOrMonth(d.date_from)} → {fmtDateOrMonth(d.date_to)}), covering less than half the requested {lookback === LB_ALL ? 'history' : `${lb} calendar-day window`}. Download more historical prices to extend the analysis.
               </div>
             : d.trading_days > 0
-              ? <p className="text-xs text-slate-500">Using <strong>{d.trading_days} trading days</strong> of return data ({d.date_from} → {d.date_to}){lookback === LB_ALL ? ' over all available history.' : ` within a ${lb}-calendar-day window.`}</p>
+              ? <p className="text-xs text-slate-500">Using <strong>{d.trading_days} trading days</strong> of return data ({fmtDateOrMonth(d.date_from)} → {fmtDateOrMonth(d.date_to)}){lookback === LB_ALL ? ' over all available history.' : ` within a ${lb}-calendar-day window.`}</p>
               : <p className="text-xs text-slate-400">Insufficient price history — need at least 30 days of data for current holdings.</p>
           }
 
@@ -3825,20 +3825,20 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
             )}
 
             <WithCopy scrollKey="dividend-tracker-1">
-              <div className="overflow-y-auto max-h-[calc(100dvh-300px)]">
-                <table data-matrix className="w-full text-sm table-fixed">
+              <div className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-300px)]">
+                <table data-matrix className="w-full text-[13px] md:table-fixed min-w-[62rem] md:[&_th]:!whitespace-normal [&_th]:align-bottom md:[&_th_button]:!whitespace-normal [&_th.text-right_button]:text-right [&_th.text-left_button]:text-left">
                   <colgroup>
-                    <col className="w-[20%]" />
+                    <col className="w-[18%]" />
+                    <col className="w-[9%]" />
+                    <col className="w-[9%]" />
+                    <col className="w-[8%]" />
+                    <col className="w-[9%]" />
+                    <col className="w-[7%]" />
+                    <col className="w-[9%]" />
                     <col className="w-[9%]" />
                     <col className="w-[8%]" />
                     <col className="w-[8%]" />
-                    <col className="w-[10%]" />
                     <col className="w-[6%]" />
-                    <col className="w-[8%]" />
-                    <col className="w-[8%]" />
-                    <col className="w-[8%]" />
-                    <col className="w-[8%]" />
-                    <col className="w-[7%]" />
                   </colgroup>
                   <thead className="sticky top-0 z-10"><tr className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
                     <ColHeader label="Security"      sortKey="securities_name"        currentKey={fcSK} currentDir={fcSD} onSort={fcSort} tooltip="Security name." />
@@ -3862,11 +3862,11 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
                         <td className="px-2 py-1.5 text-right tabular-nums">{fmtEur(Number(r.per_payment_eur))}{r.next_paid_in_units ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-violet-100 text-violet-700 font-medium" title="Paid in new units instead of cash: counted as dividend income, but left out of the Cash Flow Forecast">units</span> : null}</td>
                         <td className="px-2 py-1.5 text-slate-500 truncate" title={String(r.frequency)}>{String(r.frequency)}</td>
                         <td className="px-2 py-1.5 text-right tabular-nums text-slate-500">{r.dividend_yield != null ? `${Number(r.dividend_yield).toFixed(2)}%` : '—'}{r.dividend_yield != null && r.yield_calculated ? <span className="text-slate-400" title="Calculated: last 12 months of the dividend history ÷ latest close">*</span> : null}</td>
-                        <td className="px-2 py-1.5 text-right text-slate-500 whitespace-nowrap">{r.next_expected_ex_date ? String(r.next_expected_ex_date).slice(0, 10) : '—'}</td>
-                        <td className="px-2 py-1.5 text-right text-slate-500 whitespace-nowrap"
+                        <td className="px-2 py-1.5 text-right text-slate-500 whitespace-nowrap">{r.next_expected_ex_date ? fmtDateOrMonth(String(r.next_expected_ex_date)) : '—'}</td>
+                        <td className="px-2 py-1.5 text-right text-slate-500"
                           title={r.next_source === 'expected' && r.regular === false ? 'Pays at irregular times: this date is only a guess, and it is left out of Upcoming payments and the Dividend Payment alerts until a dividend is announced' : undefined}>
-                          {r.next_expected_pay_date ? String(r.next_expected_pay_date).slice(0, 10) : '—'}
-                          {r.next_source === 'expected' && r.regular === false ? <span className="ml-1 text-[10px] px-1 rounded bg-amber-50 text-amber-700">irregular</span> : null}
+                          {r.next_expected_pay_date ? fmtDateOrMonth(String(r.next_expected_pay_date)) : '—'}
+                          {r.next_source === 'expected' && r.regular === false ? <> <span className="inline-block text-[10px] px-1 rounded bg-amber-50 text-amber-700">irregular</span></> : null}
                         </td>
                         <td className="px-2 py-1.5 text-right tabular-nums">{fmtEur(Number(r.market_value_eur))}</td>
                         <td className="px-2 py-1.5 text-right tabular-nums">{fmtEur(Number(r.cost_basis_eur))}</td>
@@ -3894,28 +3894,28 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
                     <p className="text-slate-400 text-sm text-center py-4">No payments expected in the next 3 months.</p>
                   ) : (
                     <div className="overflow-x-auto overflow-y-auto max-h-80">
-                      <table className="w-full text-sm">
+                      <table className="w-full text-[13px]">
                         <thead className="sticky top-0 z-10"><tr className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
-                          <th className="px-3 py-2 text-left">Ex-Date</th>
-                          <th className="px-3 py-2 text-left">Pay Date</th>
-                          <th className="px-3 py-2 text-left">Security</th>
-                          <th className="px-3 py-2 text-right">Amount (€)</th>
-                          <th className="px-3 py-2 text-left">Frequency</th>
-                          <th className="px-3 py-2 text-left">Status</th>
-                          <th className="px-3 py-2 text-left">Basis</th>
+                          <th className="px-2 py-1.5 text-left">Ex-Date</th>
+                          <th className="px-2 py-1.5 text-left">Pay Date</th>
+                          <th className="px-2 py-1.5 text-left">Security</th>
+                          <th className="px-2 py-1.5 text-right">Amount (€)</th>
+                          <th className="px-2 py-1.5 text-left">Frequency</th>
+                          <th className="px-2 py-1.5 text-left">Status</th>
+                          <th className="px-2 py-1.5 text-left">Basis</th>
                         </tr></thead>
                         <tbody className="divide-y divide-slate-100">
                           {fcResult.upcoming.map((r, i) => (
                             <tr key={i} className="hover:bg-slate-50">
-                              <td className="px-3 py-2 text-slate-500">{String(r.ex_date).slice(0, 10)}</td>
-                              <td className="px-3 py-2 text-slate-500" title={r.pay_date_known === false ? 'Not announced: estimated from the usual gap after the ex-date' : undefined}>
-                                {String(r.pay_date).slice(0, 10)}{r.pay_date_known === false ? <span className="text-slate-400"> (est.)</span> : null}
+                              <td className="px-2 py-1.5 text-slate-500">{fmtDateOrMonth(String(r.ex_date))}</td>
+                              <td className="px-2 py-1.5 text-slate-500" title={r.pay_date_known === false ? 'Not announced: estimated from the usual gap after the ex-date' : undefined}>
+                                {fmtDateOrMonth(String(r.pay_date))}{r.pay_date_known === false ? <span className="text-slate-400"> (est.)</span> : null}
                               </td>
-                              <td className="px-3 py-2 font-medium">{String(r.securities_name)}</td>
-                              <td className="px-3 py-2 text-right tabular-nums font-semibold text-green-600">{fmtEur(Number(r.per_payment_eur))}{r.paid_in_units ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-violet-100 text-violet-700 font-medium" title="Paid in new units instead of cash: counted as dividend income, but left out of the Cash Flow Forecast">units</span> : null}</td>
-                              <td className="px-3 py-2 text-slate-500">{String(r.frequency)}</td>
-                              <td className="px-3 py-2"><DividendSourceBadge source={String(r.source ?? 'expected')} /></td>
-                              <td className="px-3 py-2 text-slate-500 text-xs">{String(r.method)}</td>
+                              <td className="px-2 py-1.5 font-medium"><SecLink id={r.securities_id}>{String(r.securities_name)}</SecLink></td>
+                              <td className="px-2 py-1.5 text-right tabular-nums font-semibold text-green-600">{fmtEur(Number(r.per_payment_eur))}{r.paid_in_units ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-violet-100 text-violet-700 font-medium" title="Paid in new units instead of cash: counted as dividend income, but left out of the Cash Flow Forecast">units</span> : null}</td>
+                              <td className="px-2 py-1.5 text-slate-500">{String(r.frequency)}</td>
+                              <td className="px-2 py-1.5"><DividendSourceBadge source={String(r.source ?? 'expected')} /></td>
+                              <td className="px-2 py-1.5 text-slate-500">{String(r.method)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -4151,7 +4151,7 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
                           <td className="px-3 py-2 text-right tabular-nums">{fmtEur(Number(r.cost_basis_eur ?? 0))}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{r.yoc_pct != null ? `${Number(r.yoc_pct).toFixed(2)}%` : '—'}</td>
                           <td className="px-3 py-2 text-right tabular-nums text-slate-500">{r.fwd_yield_pct != null ? `${Number(r.fwd_yield_pct).toFixed(2)}%` : '—'}</td>
-                          <td className="px-3 py-2 text-right text-slate-500">{r.ex_div_date ? String(r.ex_div_date).slice(0, 10) : '—'}</td>
+                          <td className="px-3 py-2 text-right text-slate-500">{r.ex_div_date ? fmtDateOrMonth(String(r.ex_div_date)) : '—'}</td>
                           <td className="px-3 py-2 text-slate-500">{r.div_frequency != null ? String(r.div_frequency) : '—'}</td>
                         </tr>
                         {isOpen && txns.length > 0 && (
@@ -4168,7 +4168,7 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
                                 <tbody>
                                   {txns.map((t, j) => (
                                     <tr key={j} className="border-b border-slate-100">
-                                      <td className="px-2 py-1 text-slate-500">{String(t.date ?? '').slice(0, 10)}</td>
+                                      <td className="px-2 py-1 text-slate-500">{fmtDateOrMonth(String(t.date ?? ''))}</td>
                                       <td className="px-2 py-1 text-blue-700"><AccountLink id={t.accounts_id as number} name={String(t.accounts_name ?? '')} type="Brokerage" /></td>
                                       <td className="px-2 py-1 text-slate-500">{String(t.action ?? '')}</td>
                                       <td className={`px-2 py-1 text-right tabular-nums font-medium ${Number(t.income_eur) < 0 ? 'text-red-600' : 'text-green-700'}`}>{fmtEur(Number(t.income_eur ?? 0))}</td>
@@ -4223,7 +4223,7 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
                       <tbody className="divide-y divide-slate-100">
                         {result.detail.map((r, i) => (
                           <tr key={i} className="hover:bg-slate-50">
-                            <td className="px-3 py-2 text-slate-500">{String(r.month).slice(0, 10)}</td>
+                            <td className="px-3 py-2 text-slate-500">{fmtDateOrMonth(String(r.month))}</td>
                             <td className="px-3 py-2 font-medium"><SecLink id={r.securities_id}>{String(r.securities_name)}</SecLink></td>
                             <td className="px-3 py-2 text-blue-700"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name)} type="Brokerage" /></td>
                             <td className="px-3 py-2 text-slate-500">{String(r.action)}</td>
@@ -4579,7 +4579,7 @@ function SavingsAccountsTab() {
 
   const pct = (v: unknown) => v != null ? `${Number(v).toFixed(2)}%` : '—'
   const days = (v: unknown) => v != null ? String(Math.round(Number(v))) : '—'
-  const dateStr = (v: unknown) => v ? String(v).slice(0, 10) : '—'
+  const dateStr = (v: unknown) => v ? fmtDateOrMonth(String(v)) : '—'
 
   // Most conservative of Moody's/S&P/Fitch, wherever set on Static Data ->
   // Institutions — null means no agency has rated it at all (distinct from a
@@ -4680,7 +4680,7 @@ function SavingsAccountsTab() {
                   <tbody className="divide-y divide-slate-100">
                     {fcSorted.map((r, i) => (
                       <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-3 py-2 font-medium whitespace-nowrap sticky left-0 bg-white"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name)} type="Savings" /></td>
+                        <td className="px-3 py-2 font-medium sticky left-0 bg-white"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name)} type="Savings" /></td>
                         <td className="px-3 py-2 text-slate-500"><CurrencyLink code={r.currency} /></td>
                         <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{fmtNum(Number(r.current_balance), 2)}</td>
                         <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{pct(r.apy_pct)}</td>
@@ -4772,7 +4772,7 @@ function SavingsAccountsTab() {
                       <tbody className="divide-y divide-slate-100">
                         {idleSorted.map((r, i) => (
                           <tr key={i} className="hover:bg-slate-50">
-                            <td className="px-3 py-2 font-medium whitespace-nowrap sticky left-0 bg-white"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name)} type={String(r.accounts_type)} /></td>
+                            <td className="px-3 py-2 font-medium sticky left-0 bg-white"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name)} type={String(r.accounts_type)} /></td>
                             <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{String(r.accounts_type)}</td>
                             <td className="px-3 py-2 text-slate-500"><CurrencyLink code={r.currency} /></td>
                             <td className="px-3 py-2 text-right tabular-nums">{fmtNum(Number(r.balance), 2)}</td>
@@ -4857,7 +4857,8 @@ function SavingsAccountsTab() {
             <h4 className="text-sm font-semibold text-slate-700 mb-2">Detail — {result.period_label}</h4>
             <WithCopy scrollKey="savings-accounts-4">
               <div className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-300px)]">
-                <table className="w-full text-sm">
+                <table className="w-full text-[13px] md:table-fixed md:min-w-[62rem] md:[&_th]:!whitespace-normal [&_th]:align-bottom md:[&_th_button]:!whitespace-normal [&_th.text-right_button]:text-right [&_th.text-left_button]:text-left">
+                  <colgroup className="hidden md:table-column-group"><col style={{ width: '14%' }} /><col style={{ width: '6%' }} /><col style={{ width: '5%' }} /><col span={8} style={{ width: '9.375%' }} /></colgroup>
                   <thead className="sticky top-0 z-10"><tr className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
                     <ColHeader label="Account" sortKey="accounts_name" currentKey={detailSK} currentDir={detailSD} onSort={detailSort} tooltip="Savings account name." className="sticky left-0 bg-slate-50" />
                     <ColHeader label="Type" sortKey="accounts_type" currentKey={detailSK} currentDir={detailSD} onSort={detailSort} tooltip="Account type." />
@@ -4869,11 +4870,12 @@ function SavingsAccountsTab() {
                     <ColHeader label="Ann. YOC%" sortKey="annual_yoc_pct" currentKey={detailSK} currentDir={detailSD} onSort={detailSort} align="right" tooltip="Annualised Yield on Cost for the period: annualised interest ÷ average balance × 100." />
                     <ColHeader label="APY%" sortKey="apy_pct" currentKey={detailSK} currentDir={detailSD} onSort={detailSort} align="right" tooltip="Compound annualised rate for the period." />
                     <ColHeader label="Days" sortKey="holding_days" currentKey={detailSK} currentDir={detailSD} onSort={detailSort} align="right" tooltip="Number of days in the selected period. All Time counts from the account's first transaction, to its last one if it is now empty." />
+                    <th className="hidden md:table-cell" />
                   </tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {detailSorted.map((r, i) => (
                       <tr key={i} className="hover:bg-slate-50">
-                        <td className="px-3 py-2 font-medium whitespace-nowrap sticky left-0 bg-white"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name)} type={String(r.accounts_type)} /></td>
+                        <td className="px-3 py-2 font-medium sticky left-0 bg-white"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name)} type={String(r.accounts_type)} /></td>
                         <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{String(r.accounts_type)}</td>
                         <td className="px-3 py-2 text-slate-500"><CurrencyLink code={r.currency} /></td>
                         <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{fmtNum(Number(r.principal ?? 0), 2)}</td>
@@ -4883,6 +4885,7 @@ function SavingsAccountsTab() {
                         <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{pct(r.annual_yoc_pct)}</td>
                         <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{pct(r.apy_pct)}</td>
                         <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{days(r.holding_days)}</td>
+                        <td className="hidden md:table-cell" />
                       </tr>
                     ))}
                   </tbody>
@@ -4897,24 +4900,25 @@ function SavingsAccountsTab() {
         <h4 className="text-sm font-semibold text-slate-700 mb-2">Detail for Last Interest Period</h4>
         <WithCopy scrollKey="savings-accounts-5">
           <div className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-300px)]">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 z-10"><tr className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
-                <th className="px-3 py-2 text-left whitespace-nowrap sticky left-0 bg-slate-50"><Tooltip text="Savings account name.">Account</Tooltip></th>
-                <th className="px-3 py-2 text-left whitespace-nowrap"><Tooltip text="Account type.">Type</Tooltip></th>
-                <th className="px-3 py-2 text-left whitespace-nowrap"><Tooltip text="Account currency.">Curr</Tooltip></th>
-                <th className="px-3 py-2 text-right whitespace-nowrap"><Tooltip text="Average principal balance during the last interest period.">Avg Principal</Tooltip></th>
-                <th className="px-3 py-2 text-right whitespace-nowrap"><Tooltip text="Total interest received in the most recent interest period.">Last Interest</Tooltip></th>
-                <th className="px-3 py-2 text-right whitespace-nowrap"><Tooltip text="Last period's interest extrapolated to a full year.">Annual Interest (cash)</Tooltip></th>
-                <th className="px-3 py-2 text-right whitespace-nowrap"><Tooltip text="Annual Yield on Cost for the last period: interest ÷ average principal × 100.">Annual YOC%</Tooltip></th>
-                <th className="px-3 py-2 text-right whitespace-nowrap"><Tooltip text="Compound annualised rate for the last period — (1 + interest/principal)^(365/days) − 1. This is what Forecast projects forward.">APY%</Tooltip></th>
-                <th className="px-3 py-2 text-right whitespace-nowrap"><Tooltip text="Number of days in the last interest period.">Holding Days</Tooltip></th>
-                <th className="px-3 py-2 text-right whitespace-nowrap"><Tooltip text="Start date of the last interest period.">Period Start</Tooltip></th>
-                <th className="px-3 py-2 text-right whitespace-nowrap"><Tooltip text="Date when the last interest payment was credited.">Last Interest Date</Tooltip></th>
+            <table className="w-full text-[13px] md:table-fixed md:min-w-[62rem] md:[&_th]:!whitespace-normal [&_th]:align-bottom md:[&_th_button]:!whitespace-normal [&_th.text-right_button]:text-right [&_th.text-left_button]:text-left">
+                  <colgroup className="hidden md:table-column-group"><col style={{ width: '14%' }} /><col style={{ width: '6%' }} /><col style={{ width: '5%' }} /><col span={8} style={{ width: '9.375%' }} /></colgroup>
+              <thead className="sticky top-0 z-10"><tr className="bg-slate-50 text-xs text-slate-500 [&_th]:font-semibold">
+                <th className="px-3 py-2 text-left sticky left-0 bg-slate-50"><Tooltip text="Savings account name.">Account</Tooltip></th>
+                <th className="px-3 py-2 text-left"><Tooltip text="Account type.">Type</Tooltip></th>
+                <th className="px-3 py-2 text-left"><Tooltip text="Account currency.">Curr</Tooltip></th>
+                <th className="px-3 py-2 text-right"><Tooltip text="Average principal balance during the last interest period.">Avg Principal</Tooltip></th>
+                <th className="px-3 py-2 text-right"><Tooltip text="Total interest received in the most recent interest period.">Last Interest</Tooltip></th>
+                <th className="px-3 py-2 text-right"><Tooltip text="Last period's interest extrapolated to a full year.">Annual Interest (cash)</Tooltip></th>
+                <th className="px-3 py-2 text-right"><Tooltip text="Annual Yield on Cost for the last period: interest ÷ average principal × 100.">Annual YOC%</Tooltip></th>
+                <th className="px-3 py-2 text-right"><Tooltip text="Compound annualised rate for the last period — (1 + interest/principal)^(365/days) − 1. This is what Forecast projects forward.">APY%</Tooltip></th>
+                <th className="px-3 py-2 text-right"><Tooltip text="Number of days in the last interest period.">Holding Days</Tooltip></th>
+                <th className="px-3 py-2 text-right"><Tooltip text="Start date of the last interest period.">Period Start</Tooltip></th>
+                <th className="px-3 py-2 text-right"><Tooltip text="Date when the last interest payment was credited.">Last Interest Date</Tooltip></th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {(result?.detail_last ?? []).map((r, i) => (
                   <tr key={i} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 font-medium whitespace-nowrap sticky left-0 bg-white"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name)} type={String(r.accounts_type)} /></td>
+                    <td className="px-3 py-2 font-medium sticky left-0 bg-white"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name)} type={String(r.accounts_type)} /></td>
                     <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{String(r.accounts_type)}</td>
                     <td className="px-3 py-2 text-slate-500 whitespace-nowrap"><CurrencyLink code={r.currency} /></td>
                     <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{r.avg_principal_last != null ? fmtNum(Number(r.avg_principal_last), 2) : '—'}</td>
@@ -5043,7 +5047,7 @@ function BondScheduleTab({ accountIds }: { accountIds?: number[] }) {
                   <td className="px-3 py-2 text-right">{String(r.coupon_frequency ?? '—')}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-green-700">{fmtEur(Number(r.next_coupon_eur ?? 0))}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-green-700">{fmtEur(Number(r.annual_coupon_eur ?? 0))}</td>
-                  <td className="px-3 py-2 text-right">{r.maturity_date ? String(r.maturity_date).slice(0, 10) : '—'}</td>
+                  <td className="px-3 py-2 text-right">{r.maturity_date ? fmtDateOrMonth(String(r.maturity_date)) : '—'}</td>
                   <td className={`px-3 py-2 text-right tabular-nums ${Number(r.days_to_maturity ?? 999) <= 365 ? 'text-amber-600 font-semibold' : ''}`}>{r.days_to_maturity != null ? Number(r.days_to_maturity) : '—'}</td>
                   <td className="px-3 py-2 text-right text-slate-400"><CurrencyLink code={r.currency} /></td>
                 </tr>
@@ -5245,7 +5249,7 @@ export function BenchmarkTab({ accountIds, keyPrefix = 'bench', defaultYtd = fal
       </div>
       {result?.limited_by && result.from_date && (
         <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
-          All lines start on <strong>{result.from_date}</strong>, not {result.requested_from}: <strong>{result.limited_by}</strong> has no prices before then, so every line is
+          All lines start on <strong>{fmtDateOrMonth(result.from_date)}</strong>, not {fmtDateOrMonth(result.requested_from)}: <strong>{result.limited_by}</strong> has no prices before then, so every line is
           indexed to 100 on that day and the returns below cover the same period. Choose a shorter lookback, or remove that line, to see the earlier history of the others.
         </p>
       )}
@@ -6444,7 +6448,7 @@ function PortfolioActionSignalsTab() {
         valueFormatter: p => p.value != null ? Number(p.value).toLocaleString() : '—' },
       { field: 'dividend_rate', headerName: 'Ann Div/Shr', type: 'numericColumn', filter: 'agNumberColumnFilter', width: 110, hide: true, valueFormatter: numFmt(4) },
       { field: 'ex_dividend_date', headerName: 'Ex-Div Date', width: 110, hide: true,
-        valueFormatter: p => typeof p.value === 'string' ? p.value.slice(0, 10) : '—' },
+        valueFormatter: p => typeof p.value === 'string' ? fmtDateOrMonth(p.value) : '—' },
       { field: 'sec_type', headerName: 'Type', width: 100, hide: true },
       { field: 'industry', headerName: 'Industry', width: 160, hide: true },
       { field: 'sector', headerName: 'Sector', width: 150,
@@ -6721,7 +6725,7 @@ function ActionBacktestTab() {
       {result && (
         <div className="space-y-4">
           <p className="text-sm text-slate-600">
-            {result.samples.toLocaleString()} observations · {result.securities} securit{result.securities === 1 ? 'y' : 'ies'}{result.from ? ` · ${result.from} → ${result.to}` : ''} · benchmark: <b>{result.benchmark?.name ?? '—'}</b>
+            {result.samples.toLocaleString()} observations · {result.securities} securit{result.securities === 1 ? 'y' : 'ies'}{result.from ? ` · ${fmtDateOrMonth(result.from)} → ${fmtDateOrMonth(result.to)}` : ''} · benchmark: <b>{result.benchmark?.name ?? '—'}</b>
           </p>
           {result.notes.length > 0 && (
             <ul className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 space-y-0.5 list-disc pl-5 max-w-4xl">{result.notes.map(n => <li key={n}>{n}</li>)}</ul>
@@ -7510,7 +7514,7 @@ function IncomeExpenseSection() {
                     <tbody>
                       {drillRows.map((r, i) => (
                         <tr key={i} className="border-b border-blue-100 hover:bg-white">
-                          <td className="px-2 py-1 whitespace-nowrap">{String(r.date ?? '').slice(0, 10)}</td>
+                          <td className="px-2 py-1 whitespace-nowrap">{fmtDateOrMonth(String(r.date ?? ''))}</td>
                           <td className="px-2 py-1 max-w-[160px] truncate">{String(r.description ?? '')}</td>
                           <td className="px-2 py-1">{String(r.payees_name ?? '')}</td>
                           <td className={`px-2 py-1 text-right tabular-nums font-medium ${Number(r.split_amount ?? 0) >= 0 ? 'text-green-700' : 'text-red-600'}`}>
@@ -7655,7 +7659,7 @@ function IncomeExpenseSection() {
                     <tbody>
                       {drillRows.map((r, i) => (
                         <tr key={i} className="border-b border-slate-100 hover:bg-slate-50">
-                          <td className="px-2 py-1 whitespace-nowrap">{String(r.date ?? '').slice(0, 10)}</td>
+                          <td className="px-2 py-1 whitespace-nowrap">{fmtDateOrMonth(String(r.date ?? ''))}</td>
                           <td className="px-2 py-1 max-w-[180px] truncate">{String(r.description ?? '')}</td>
                           <td className="px-2 py-1">{String(r.payees_name ?? '')}</td>
                           <td className="px-2 py-1">{String(r.category_full_path ?? '')}</td>
@@ -7775,7 +7779,7 @@ function IncomeExpenseSection() {
                       <tbody>
                         {drillRows.map((r, i) => (
                           <tr key={i} className="border-b border-slate-100 hover:bg-slate-50">
-                            <td className="px-2 py-1 whitespace-nowrap">{String(r.date ?? '').slice(0, 10)}</td>
+                            <td className="px-2 py-1 whitespace-nowrap">{fmtDateOrMonth(String(r.date ?? ''))}</td>
                             <td className="px-2 py-1 max-w-[180px] truncate">{String(r.description ?? '')}</td>
                             <td className="px-2 py-1">{String(r.category_full_path ?? '')}</td>
                             <td className={`px-2 py-1 text-right tabular-nums font-medium ${Number(r.split_amount ?? 0) >= 0 ? 'text-green-700' : 'text-red-600'}`}>{fmtEur(Number(r.split_amount ?? 0))}</td>
@@ -7935,19 +7939,19 @@ function CashFlowAlerts({ data, isDark }: { data: CfAlerts; isDark: boolean }) {
             <p className="text-sm text-slate-700 mt-1.5">
               {a.already_below
                 ? <>Already below the {floorLabel}.</>
-                : <>Projected to fall below the {floorLabel} on <strong>{a.breach_date}</strong> (in {a.days_until} day{a.days_until === 1 ? '' : 's'}).</>}
-              {' '}Lowest point <strong className="text-red-700">{fmtEur(a.min_balance_eur)}</strong> on {a.min_date} — <strong>{fmtEur(a.shortfall_eur)}</strong> short.
-              {' '}{a.recovery_date ? <>Back above on {a.recovery_date} ({a.days_below} day{a.days_below === 1 ? '' : 's'} below).</> : <>Does not recover within the horizon.</>}
+                : <>Projected to fall below the {floorLabel} on <strong>{fmtDateOrMonth(a.breach_date)}</strong> (in {a.days_until} day{a.days_until === 1 ? '' : 's'}).</>}
+              {' '}Lowest point <strong className="text-red-700">{fmtEur(a.min_balance_eur)}</strong> on {fmtDateOrMonth(a.min_date)} — <strong>{fmtEur(a.shortfall_eur)}</strong> short.
+              {' '}{a.recovery_date ? <>Back above on {fmtDateOrMonth(a.recovery_date)} ({a.days_below} day{a.days_below === 1 ? '' : 's'} below).</> : <>Does not recover within the horizon.</>}
             </p>
             {a.drivers.length > 0 && (
               <p className="text-xs text-slate-500 mt-1">
-                Main outflows until then: {a.drivers.map(d => `${d.label || '—'} ${fmtEur(d.amount_eur)} (${d.date})`).join(' · ')}
+                Main outflows until then: {a.drivers.map(d => `${d.label || '—'} ${fmtEur(d.amount_eur)} (${fmtDateOrMonth(d.date)})`).join(' · ')}
               </p>
             )}
             <div className="mt-2 space-y-0.5">
               {a.suggested_transfers.map((t, i) => (
                 <p key={i} className="text-sm text-slate-800">
-                  💡 Move <strong>{fmtEur(t.amount_eur)}</strong> from <AccountLink id={t.from_account_id} name={t.from_name} type={t.from_type} /> by <strong>{t.by_date}</strong>
+                  💡 Move <strong>{fmtEur(t.amount_eur)}</strong> from <AccountLink id={t.from_account_id} name={t.from_name} type={t.from_type} /> by <strong>{fmtDateOrMonth(t.by_date)}</strong>
                   <span className="text-xs text-slate-400"> · earns {t.rate_pct.toFixed(2)}% a year</span>
                 </p>
               ))}
@@ -7999,8 +8003,8 @@ function CashFlowAlerts({ data, isDark }: { data: CfAlerts; isDark: boolean }) {
                     <tbody className="divide-y divide-slate-100">
                       {data.card_payments.map((p, i) => (
                         <tr key={i} className="hover:bg-slate-50">
-                          <td className="px-3 py-2 tabular-nums text-slate-600">{p.date}</td>
-                          <td className="px-3 py-2 tabular-nums text-slate-500 text-xs">{p.statement_date}</td>
+                          <td className="px-3 py-2 tabular-nums text-slate-600">{fmtDateOrMonth(p.date)}</td>
+                          <td className="px-3 py-2 tabular-nums text-slate-500 text-xs">{fmtDateOrMonth(p.statement_date)}</td>
                           <td className="px-3 py-2 font-medium"><AccountLink id={p.card_account_id} name={p.card_name} type="Credit Card" /></td>
                           <td className="px-3 py-2 text-slate-500 text-xs"><AccountLink id={p.from_account_id} name={p.from_name} type="Checking" /></td>
                           <td className="px-3 py-2 text-right tabular-nums font-semibold">{fmtEur(p.amount_eur)}</td>
@@ -8044,7 +8048,7 @@ function CashFlowAlerts({ data, isDark }: { data: CfAlerts; isDark: boolean }) {
                           <td className="px-3 py-2 text-slate-500 text-xs">{r.type}</td>
                           <td className={`px-3 py-2 text-right tabular-nums ${r.balance_eur < 0 ? 'text-red-600' : ''}`}>{fmtEur(r.balance_eur)}</td>
                           <td className={`px-3 py-2 text-right tabular-nums ${r.min_balance_eur < 0 ? 'text-red-600' : ''}`}>{fmtEur(r.min_balance_eur)}</td>
-                          <td className="px-3 py-2 text-slate-500 text-xs tabular-nums">{r.min_date}</td>
+                          <td className="px-3 py-2 text-slate-500 text-xs tabular-nums">{fmtDateOrMonth(r.min_date)}</td>
                           <td className={`px-3 py-2 text-right tabular-nums ${r.end_balance_eur < 0 ? 'text-red-600' : ''}`}>{fmtEur(r.end_balance_eur)}</td>
                           <td className="px-3 py-2 text-right tabular-nums text-slate-500">{r.rate_pct ? r.rate_pct.toFixed(2) : '—'}</td>
                           <td className="px-3 py-2"><span className={`text-xs px-2 py-0.5 rounded-full font-medium ${badge(r.status)}`}>{r.status === 'ok' ? 'OK' : r.status === 'excluded' ? 'Alerts off' : r.status}</span></td>
@@ -8064,6 +8068,53 @@ function CashFlowAlerts({ data, isDark }: { data: CfAlerts; isDark: boolean }) {
 
 // Most months: one missed month allowed from a 3-month window up, then a quarter of them (same rule as the server).
 const mostMonthsMin = (mb: number) => Math.max(2, Math.min(mb - 1, Math.ceil(mb * 0.75)))
+
+// The tables of the Cash Flow Forecast share one grid, so that the same thing stands in the same place in each: date, name, account, category, amount, frequency, currency
+// (widths in % of the table). A table without one of them gives its width to a neighbour; `gap` then keeps the text where it is in the others.
+type CfCol = { label: string; width: number; as: 'date' | 'name' | 'text' | 'amount'; gap?: string }
+const cfDate = (label: string): CfCol => ({ label, width: 10, as: 'date' })
+const cfName = (label: string, width = 21): CfCol => ({ label, width, as: 'name' })
+const cfText = (label: string, width: number): CfCol => ({ label, width, as: 'text' })
+const cfAmount = (label = 'Amount (€)'): CfCol => ({ label, width: 11, as: 'amount' })
+const CF_CURRENCY = cfText('Currency', 8), CF_CURRENCY_ALONE: CfCol = { label: 'Currency', width: 19, as: 'text', gap: 'md:ml-[calc(57.895%+13.9px)]' }    // skips Frequency (11 of 19)
+const CF_COLS = {
+  SCHEDULED: [cfDate('Date'), cfName('Payee'), cfText('Account', 22), cfText('Category', 17), cfAmount(), CF_CURRENCY_ALONE],
+  TEMPLATES: [cfDate('Due date'), cfName('Payee'), cfText('Account', 22), cfText('Category', 17), cfAmount(), cfText('Frequency', 11), CF_CURRENCY],
+  RECURRING: [cfDate('Est. date'), cfName('Payee', 43), cfText('Category', 17), cfAmount('Est. (€)'), cfText('Frequency', 11), CF_CURRENCY],
+  SEASONAL: [cfDate('Month'), cfName('Usual payees', 43), cfText('Category', 17), { label: 'Est. (€)', width: 30, as: 'amount', gap: 'md:mr-[calc(63.333%+15.2px)]' }],      // skips Frequency and Currency (19 of 30)
+  DIVIDENDS: [cfDate('Pay date'), cfName('Security', 60), cfAmount(), cfText('Frequency', 19)],
+  INTEREST: [cfDate('Pay date'), cfName('Account', 60), cfAmount(), cfText('Frequency', 19)],
+  BONDS: [cfDate('Date'), cfName('Security'), cfText('Account', 22), cfText('Type', 17), cfAmount(), CF_CURRENCY_ALONE],
+} satisfies Record<string, CfCol[]>
+const CF_CELL = { date: 'tabular-nums text-slate-600', name: 'font-medium', text: 'text-slate-500', amount: 'text-right tabular-nums' }
+
+function CfAmount({ v, color }: { v: unknown; color?: string }) {
+  return <span className={`font-semibold ${color ?? (Number(v) < 0 ? 'text-red-600' : 'text-green-700')}`}>{fmtEur(Number(v))}</span>
+}
+
+function CfTable({ cols, rows, scrollKey }: { cols: CfCol[]; rows: React.ReactNode[][]; scrollKey: string }) {
+  return (
+    <WithCopy scrollKey={scrollKey}>
+      <div className="overflow-x-auto overflow-y-auto max-h-72 border border-slate-200 rounded-lg [scrollbar-gutter:stable]">
+        <table data-cards className="w-full text-[13px] md:table-fixed md:min-w-[60rem]">
+          <colgroup className="hidden md:table-column-group">{cols.map(c => <col key={c.label} style={{ width: `${c.width}%` }} />)}</colgroup>
+          <thead className="sticky top-0 z-10 bg-slate-50">
+            <tr className="text-xs text-slate-500 uppercase tracking-wide">
+              {cols.map(c => <th key={c.label} className={`px-3 py-2 whitespace-nowrap ${c.as === 'amount' ? 'text-right' : 'text-left'}`}><div className={c.gap}>{c.label}</div></th>)}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((cells, i) => (
+              <tr key={i} className="hover:bg-slate-50">
+                {cells.map((v, j) => <td key={cols[j].label} className={`px-3 py-2 ${CF_CELL[cols[j].as]}`}><div className={cols[j].gap}>{v}</div></td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </WithCopy>
+  )
+}
 
 function CashFlowSection() {
   const exporting = useExporting()
@@ -8338,36 +8389,9 @@ function CashFlowSection() {
         {scheduled.length === 0 ? (
           <p className="text-sm text-slate-400">No transactions scheduled within this horizon.</p>
         ) : (
-          <WithCopy scrollKey="cashflow-1">
-          <div className="overflow-x-auto overflow-y-auto max-h-72 border border-slate-200 rounded-lg">
-            <table data-cards className="w-full text-sm">
-              <thead className="sticky top-0 z-10 bg-slate-50">
-                <tr className="text-xs text-slate-500 uppercase tracking-wide">
-                  <th className="px-3 py-2 text-left">Date</th>
-                  <th className="px-3 py-2 text-left">Payee</th>
-                  <th className="px-3 py-2 text-left">Account</th>
-                  <th className="px-3 py-2 text-left">Category</th>
-                  <th className="px-3 py-2 text-right">Amount (€)</th>
-                  <th className="px-3 py-2 text-left">Currency</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {scheduled.map((r, i) => (
-                  <tr key={i} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 tabular-nums text-slate-600">{String(r.date)}</td>
-                    <td className="px-3 py-2 font-medium">{String(r.payees_name || '—')}</td>
-                    <td className="px-3 py-2 text-slate-500 text-xs"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name || '—')} type={String(r.accounts_type ?? '')} /></td>
-                    <td className="px-3 py-2 text-slate-500 text-xs">{String(r.category || '—')}</td>
-                    <td className={`px-3 py-2 text-right tabular-nums font-semibold ${Number(r.amount_eur) < 0 ? 'text-red-600' : 'text-green-700'}`}>
-                      {fmtEur(Number(r.amount_eur))}
-                    </td>
-                    <td className="px-3 py-2 text-slate-400 text-xs"><CurrencyLink code={r.currency || 'EUR'} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          </WithCopy>
+          <CfTable cols={CF_COLS.SCHEDULED} scrollKey="cashflow-1" rows={scheduled.map(r => [fmtDateOrMonth(String(r.date)), String(r.payees_name || '—'),
+            <AccountLink id={r.accounts_id as number} name={String(r.accounts_name || '—')} type={String(r.accounts_type ?? '')} />,
+            String(r.category || '—'), <CfAmount v={r.amount_eur} />, <CurrencyLink code={r.currency || 'EUR'} />])} />
         )}
       </div>
 
@@ -8381,38 +8405,9 @@ function CashFlowSection() {
         {templates.length === 0 ? (
           <p className="text-sm text-slate-400">No active recurring templates due within this horizon.</p>
         ) : (
-          <WithCopy scrollKey="cashflow-2">
-          <div className="overflow-x-auto overflow-y-auto max-h-72 border border-slate-200 rounded-lg">
-            <table data-cards className="w-full text-sm">
-              <thead className="sticky top-0 z-10 bg-slate-50">
-                <tr className="text-xs text-slate-500 uppercase tracking-wide">
-                  <th className="px-3 py-2 text-left">Due Date</th>
-                  <th className="px-3 py-2 text-left">Payee</th>
-                  <th className="px-3 py-2 text-left">Account</th>
-                  <th className="px-3 py-2 text-left">Category</th>
-                  <th className="px-3 py-2 text-right">Amount (€)</th>
-                  <th className="px-3 py-2 text-left">Frequency</th>
-                  <th className="px-3 py-2 text-left">Currency</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {templates.map((r, i) => (
-                  <tr key={i} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 tabular-nums text-slate-600">{String(r.date)}</td>
-                    <td className="px-3 py-2 font-medium">{String(r.payees_name || '—')}</td>
-                    <td className="px-3 py-2 text-slate-500 text-xs"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name || '—')} type={String(r.accounts_type ?? '')} /></td>
-                    <td className="px-3 py-2 text-slate-500 text-xs">{String(r.category || '—')}</td>
-                    <td className={`px-3 py-2 text-right tabular-nums font-semibold ${Number(r.amount_eur) < 0 ? 'text-red-600' : 'text-green-700'}`}>
-                      {fmtEur(Number(r.amount_eur))}
-                    </td>
-                    <td className="px-3 py-2 text-slate-500 text-xs">{String(r.periodicity || '—')}</td>
-                    <td className="px-3 py-2 text-slate-400 text-xs"><CurrencyLink code={r.currency || 'EUR'} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          </WithCopy>
+          <CfTable cols={CF_COLS.TEMPLATES} scrollKey="cashflow-2" rows={templates.map(r => [fmtDateOrMonth(String(r.date)), String(r.payees_name || '—'),
+            <AccountLink id={r.accounts_id as number} name={String(r.accounts_name || '—')} type={String(r.accounts_type ?? '')} />,
+            String(r.category || '—'), <CfAmount v={r.amount_eur} />, String(r.periodicity || '—'), <CurrencyLink code={r.currency || 'EUR'} />])} />
         )}
       </div>
 
@@ -8427,43 +8422,16 @@ function CashFlowSection() {
         {recurring.length === 0 ? (
           <p className="text-sm text-slate-400">No recurring payments projected within this horizon.</p>
         ) : (
-          <WithCopy>
-          <div className="overflow-x-auto overflow-y-auto max-h-72 border border-slate-200 rounded-lg">
-            <table data-cards className="w-full text-sm">
-              <thead className="sticky top-0 z-10 bg-slate-50">
-                <tr className="text-xs text-slate-500 uppercase tracking-wide">
-                  <th className="px-3 py-2 text-left">Projected Date</th>
-                  <th className="px-3 py-2 text-left">Payee</th>
-                  <th className="px-3 py-2 text-left">Category</th>
-                  <th className="px-3 py-2 text-right">Est. Amount (€)</th>
-                  <th className="px-3 py-2 text-right">Interval (days)</th>
-                  <th className="px-3 py-2 text-left">Currency</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {recurring.map((r, i) => (
-                  <tr key={i} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 tabular-nums text-slate-600">{String(r.date)}</td>
-                    <td className="px-3 py-2 font-medium">
-                      {String(r.payees_name || '—')}{!!r.after_scheduled && ' '}
-                      {!!r.after_scheduled && (
-                        <Tooltip text={`Scheduled entries for this payee and category end on ${fmtDateOrMonth(String(r.after_scheduled))}; this continues the pattern after them, at its usual amount.`}>
-                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px] font-normal whitespace-nowrap cursor-help">after scheduled</span>
-                        </Tooltip>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-slate-500 text-xs">{String(r.category || '—')}</td>
-                    <td className={`px-3 py-2 text-right tabular-nums font-semibold ${Number(r.amount_eur) < 0 ? 'text-red-600' : 'text-green-700'}`}>
-                      {fmtEur(Number(r.amount_eur))}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums text-slate-500">{String(r.avg_days_between)}</td>
-                    <td className="px-3 py-2 text-slate-400 text-xs"><CurrencyLink code={r.currency || 'EUR'} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          </WithCopy>
+          <CfTable cols={CF_COLS.RECURRING} scrollKey="cashflow-3" rows={recurring.map(r => [fmtDateOrMonth(String(r.date)),
+            <>
+              {String(r.payees_name || '—')}{!!r.after_scheduled && ' '}
+              {!!r.after_scheduled && (
+                <Tooltip text={`Scheduled entries for this payee and category end on ${fmtDateOrMonth(String(r.after_scheduled))}; this continues the pattern after them, at its usual amount.`}>
+                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px] font-normal whitespace-nowrap cursor-help">after scheduled</span>
+                </Tooltip>
+              )}
+            </>,
+            String(r.category || '—'), <CfAmount v={r.amount_eur} />, Number(r.avg_days_between) === 1 ? 'Every day' : `Every ${String(r.avg_days_between)} days`, <CurrencyLink code={r.currency || 'EUR'} />])} />
         )}
       </div>
 
@@ -8480,30 +8448,8 @@ function CashFlowSection() {
         ) : seasonalByMonth.length === 0 ? (
           <p className="text-sm text-slate-400">Nothing projected: no category is marked Seasonal, or there was no spending in them in these months of the last two years.</p>
         ) : (
-          <WithCopy>
-          <div className="overflow-x-auto overflow-y-auto max-h-72 border border-slate-200 rounded-lg">
-            <table data-cards className="w-full text-sm">
-              <thead className="sticky top-0 z-10 bg-slate-50">
-                <tr className="text-xs text-slate-500 uppercase tracking-wide">
-                  <th className="px-3 py-2 text-left">Month</th>
-                  <th className="px-3 py-2 text-left">Category</th>
-                  <th className="px-3 py-2 text-left">Usual payees</th>
-                  <th className="px-3 py-2 text-right">Est. Amount (€)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {seasonalByMonth.map(r => (
-                  <tr key={`${r.month}|${r.category}`} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 tabular-nums text-slate-600">{fmtDateOrMonth(r.month)}</td>
-                    <td className="px-3 py-2 text-slate-600 text-xs">{r.category}</td>
-                    <td className="px-3 py-2 text-slate-500 text-xs">{[...r.payees].slice(0, exporting ? undefined : 3).join(', ')}{!exporting && r.payees.size > 3 ? ` +${r.payees.size - 3}` : ''}</td>
-                    <td className={`px-3 py-2 text-right tabular-nums font-semibold ${r.amount < 0 ? 'text-red-600' : 'text-green-700'}`}>{fmtEur(r.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          </WithCopy>
+          <CfTable cols={CF_COLS.SEASONAL} scrollKey="cashflow-4" rows={seasonalByMonth.map(r => [fmtDateOrMonth(r.month),
+            `${[...r.payees].slice(0, exporting ? undefined : 3).join(', ')}${!exporting && r.payees.size > 3 ? ` +${r.payees.size - 3}` : ''}`, r.category, <CfAmount v={r.amount} />])} />
         )}
       </div>
 
@@ -8517,32 +8463,8 @@ function CashFlowSection() {
         {dividends.length === 0 ? (
           <p className="text-sm text-slate-400">No dividend payments projected within this horizon.</p>
         ) : (
-          <WithCopy scrollKey="budget-1">
-          <div className="overflow-x-auto overflow-y-auto max-h-72 border border-slate-200 rounded-lg">
-            <table data-cards className="w-full text-sm">
-              <thead className="sticky top-0 z-10 bg-slate-50">
-                <tr className="text-xs text-slate-500 uppercase tracking-wide">
-                  <th className="px-3 py-2 text-left">Pay Date</th>
-                  <th className="px-3 py-2 text-left">Security</th>
-                  <th className="px-3 py-2 text-right">Amount (€)</th>
-                  <th className="px-3 py-2 text-left">Frequency</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {dividends.map((r, i) => (
-                  <tr key={i} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 tabular-nums text-slate-600 whitespace-nowrap">{String(r.date)}</td>
-                    <td className="px-3 py-2 font-medium"><SecLink id={r.securities_id}>{String(r.payees_name || '—')}</SecLink></td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold text-purple-700">
-                      {fmtEur(Number(r.amount_eur))}
-                    </td>
-                    <td className="px-3 py-2 text-slate-500 text-xs">{String(r.frequency || '—')}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          </WithCopy>
+          <CfTable cols={CF_COLS.DIVIDENDS} scrollKey="cashflow-5" rows={dividends.map(r => [fmtDateOrMonth(String(r.date)), <SecLink id={r.securities_id}>{String(r.payees_name || '—')}</SecLink>,
+            <CfAmount v={r.amount_eur} color="text-purple-700" />, String(r.frequency || '—')])} />
         )}
       </div>
 
@@ -8558,32 +8480,8 @@ function CashFlowSection() {
         {interest.length === 0 ? (
           <p className="text-sm text-slate-400">No interest projected within this horizon.</p>
         ) : (
-          <WithCopy>
-          <div className="overflow-x-auto overflow-y-auto max-h-72 border border-slate-200 rounded-lg">
-            <table data-cards className="w-full text-sm">
-              <thead className="sticky top-0 z-10 bg-slate-50">
-                <tr className="text-xs text-slate-500 uppercase tracking-wide">
-                  <th className="px-3 py-2 text-left">Pay Date</th>
-                  <th className="px-3 py-2 text-left">Account</th>
-                  <th className="px-3 py-2 text-right">Amount (€)</th>
-                  <th className="px-3 py-2 text-left">Cadence</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {interest.map((r, i) => (
-                  <tr key={i} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 tabular-nums text-slate-600 whitespace-nowrap">{String(r.date)}</td>
-                    <td className="px-3 py-2 font-medium">{String(r.payees_name || '—')}</td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold text-teal-700">
-                      {fmtEur(Number(r.amount_eur))}
-                    </td>
-                    <td className="px-3 py-2 text-slate-500 text-xs">{String(r.frequency || '—')}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          </WithCopy>
+          <CfTable cols={CF_COLS.INTEREST} scrollKey="cashflow-6" rows={interest.map(r => [fmtDateOrMonth(String(r.date)), String(r.payees_name || '—'),
+            <CfAmount v={r.amount_eur} color="text-teal-700" />, String(r.frequency || '—')])} />
         )}
       </div>
 
@@ -8601,40 +8499,10 @@ function CashFlowSection() {
             {includeBonds ? 'No bond coupons or maturities projected within this horizon.' : "Excluded — enable 'Include Bonds' above to project bond coupon payments and maturity redemptions within this horizon."}
           </p>
         ) : (
-          <WithCopy scrollKey="budget-2">
-          <div className="overflow-x-auto overflow-y-auto max-h-72 border border-slate-200 rounded-lg">
-            <table data-cards className="w-full text-sm">
-              <thead className="sticky top-0 z-10 bg-slate-50">
-                <tr className="text-xs text-slate-500 uppercase tracking-wide">
-                  <th className="px-3 py-2 text-left">Date</th>
-                  <th className="px-3 py-2 text-left">Security</th>
-                  <th className="px-3 py-2 text-left">Account</th>
-                  <th className="px-3 py-2 text-left">Type</th>
-                  <th className="px-3 py-2 text-right">Amount (€)</th>
-                  <th className="px-3 py-2 text-left">Currency</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {bonds.map((r, i) => (
-                  <tr key={i} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 tabular-nums text-slate-600 whitespace-nowrap">{String(r.date)}</td>
-                    <td className="px-3 py-2 font-medium"><SecLink id={r.securities_id}>{String(r.payees_name || '—')}</SecLink></td>
-                    <td className="px-3 py-2 text-slate-500 text-xs"><AccountLink id={r.accounts_id as number} name={String(r.accounts_name || '—')} type={String(r.accounts_type ?? '')} /></td>
-                    <td className="px-3 py-2 text-xs">
-                      <span className={`px-1.5 py-0.5 rounded-full font-medium ${r.kind === 'Maturity' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>
-                        {String(r.kind)}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold text-amber-700">
-                      {fmtEur(Number(r.amount_eur))}
-                    </td>
-                    <td className="px-3 py-2 text-slate-400 text-xs"><CurrencyLink code={r.currency || 'EUR'} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          </WithCopy>
+          <CfTable cols={CF_COLS.BONDS} scrollKey="cashflow-7" rows={bonds.map(r => [fmtDateOrMonth(String(r.date)), <SecLink id={r.securities_id}>{String(r.payees_name || '—')}</SecLink>,
+            <AccountLink id={r.accounts_id as number} name={String(r.accounts_name || '—')} type={String(r.accounts_type ?? '')} />,
+            <span className={`px-1.5 py-0.5 rounded-full text-xs font-medium ${r.kind === 'Maturity' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>{String(r.kind)}</span>,
+            <CfAmount v={r.amount_eur} color="text-amber-700" />, <CurrencyLink code={r.currency || 'EUR'} />])} />
         )}
       </div>
       </>)}
@@ -9027,7 +8895,7 @@ function BudgetReport() {
                     <tbody>
                       {drillRows.map((r, i) => (
                         <tr key={i} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
-                          <td className="px-3 py-1.5 text-slate-500">{String(r.date)}</td>
+                          <td className="px-3 py-1.5 text-slate-500">{fmtDateOrMonth(String(r.date))}</td>
                           <td className="px-3 py-1.5 text-slate-700">{String(r.payee ?? '')}</td>
                           <td className="px-3 py-1.5 text-right tabular-nums font-medium">{fmtEur(Number(r.amount_eur ?? 0))}</td>
                           <td className="px-3 py-1.5 text-slate-500 max-w-xs truncate">{String(r.notes ?? '')}</td>
@@ -9243,7 +9111,7 @@ function CgTable({ rows, method, forceExpandAll }: { rows: Row[]; method: string
                           const gl = Number(r.gain_loss_eur ?? 0)
                           return (
                             <tr key={i} className="hover:bg-slate-100">
-                              <td className="px-3 py-1 text-slate-500">{String(r.date ?? '').slice(0, 10)}</td>
+                              <td className="px-3 py-1 text-slate-500">{fmtDateOrMonth(String(r.date ?? ''))}</td>
                               <td className="px-3 py-1 text-right tabular-nums">{fmtNum(Number(r.quantity), 4)}</td>
                               <td className="px-3 py-1 text-right tabular-nums">{fmtNum(Number(r.sell_price ?? 0), 4)}</td>
                               <td className="px-3 py-1 text-right tabular-nums">{fmtEur(Number(r.avg_cost ?? 0))}</td>
@@ -9681,7 +9549,7 @@ function IncomeDetailRows({ rows, showSecLink, showIncomeTax = false }: { rows: 
             const itax = r.income_tax_liability != null ? Number(r.income_tax_liability) : null
             return (
               <tr key={i} className="border-b border-slate-100 hover:bg-slate-50">
-                <td className="px-2 py-1 text-slate-500">{String(r.date ?? '').slice(0, 10)}</td>
+                <td className="px-2 py-1 text-slate-500">{fmtDateOrMonth(String(r.date ?? ''))}</td>
                 {showSecLink && <td className="px-2 py-1 font-medium"><SecLink id={r.securities_id}>{String(r.securities_name ?? r.security ?? '')}</SecLink></td>}
                 {!showSecLink && <td className="px-2 py-1 text-slate-500">{String(r.payee ?? '—')}</td>}
                 {!showSecLink && <td className="px-2 py-1 text-slate-500">{String(r.category ?? '')}</td>}
@@ -10153,20 +10021,20 @@ function CryptoTaxReport({ year, method, forceExpandAll = false, accountIds }: {
                       return (
                         <React.Fragment key={i}>
                           <tr className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(prev => { const n = new Set(prev); if (n.has(i)) n.delete(i); else n.add(i); return n })}>
-                            <td className="px-3 py-1.5 whitespace-nowrap"><span className="text-slate-400 mr-1">{isOpen ? '▾' : '▸'}</span>{d.date}</td><td className="px-3 py-1.5">{d.security}</td><td className="px-3 py-1.5 text-slate-500">{d.account ?? '—'}</td><td className="px-3 py-1.5 text-slate-500">{d.kind}</td>
+                            <td className="px-3 py-1.5 whitespace-nowrap"><span className="text-slate-400 mr-1">{isOpen ? '▾' : '▸'}</span>{fmtDateOrMonth(d.date)}</td><td className="px-3 py-1.5">{d.security}</td><td className="px-3 py-1.5 text-slate-500">{d.account ?? '—'}</td><td className="px-3 py-1.5 text-slate-500">{d.kind}</td>
                             <td className={`${th} tabular-nums`}>{fmtNum(d.quantity, 6)}</td><td className={`${th} tabular-nums`}>{fmtEur(d.proceeds_eur)}</td><td className={`${th} tabular-nums`}>{fmtEur(d.cost_eur)}</td>
                             <td className={`${th} tabular-nums font-semibold ${color(d.gain_loss_eur)}`}>{signed(d.gain_loss_eur)}</td><td className="px-3 py-1.5 text-slate-500">{d.holding_type}</td>
                           </tr>
                           {isOpen && (
                             <tr className="bg-slate-50"><td colSpan={9} className="px-6 py-2">
                               <p className="text-slate-600 mb-1">
-                                {d.kind === 'Sale' ? 'Sold' : 'Swapped out'} <b>{fmtNum(d.quantity, 8)} {d.security}</b> in <b>{d.account ?? 'the account'}</b> on {d.date} for <b>{fmtEur(d.proceeds_eur)}</b>.
+                                {d.kind === 'Sale' ? 'Sold' : 'Swapped out'} <b>{fmtNum(d.quantity, 8)} {d.security}</b> in <b>{d.account ?? 'the account'}</b> on {fmtDateOrMonth(d.date)} for <b>{fmtEur(d.proceeds_eur)}</b>.
                                 It was taken from these lots ({method === 'LIFO' ? 'newest' : 'oldest'} first), which cost <b>{fmtEur(d.cost_eur)}</b> in all:
                               </p>
                               <table className="text-xs">
                                 <thead><tr className="text-slate-400 uppercase"><th className="pr-4 text-left">Acquired</th><th className="pr-4 text-left">How</th><th className="pr-4 text-left">Account</th><th className="pr-4 text-right">Quantity used</th><th className="text-right">Cost</th></tr></thead>
                                 <tbody>
-                                  {d.lots.map((l, j) => <tr key={j}><td className="pr-4 whitespace-nowrap">{l.date}</td><td className="pr-4">{l.how}</td><td className="pr-4 text-slate-500">{l.account ?? '—'}</td><td className="pr-4 text-right tabular-nums">{fmtNum(l.quantity, 8)}</td><td className="text-right tabular-nums">{fmtEur(l.cost_eur)}</td></tr>)}
+                                  {d.lots.map((l, j) => <tr key={j}><td className="pr-4 whitespace-nowrap">{fmtDateOrMonth(l.date)}</td><td className="pr-4">{l.how}</td><td className="pr-4 text-slate-500">{l.account ?? '—'}</td><td className="pr-4 text-right tabular-nums">{fmtNum(l.quantity, 8)}</td><td className="text-right tabular-nums">{fmtEur(l.cost_eur)}</td></tr>)}
                                 </tbody>
                               </table>
                               {d.lots_total > d.lots.length && <p className="text-slate-400 mt-1">… and {d.lots_total - d.lots.length} more lots.</p>}
@@ -10252,7 +10120,7 @@ function TaxLines({ lines, expandAll }: { lines: TaxReturnLine[]; expandAll?: bo
                     </tr>
                     {sOpen && ls.map((l, i) => (
                       <tr key={i} className="text-slate-500">
-                        <td className="px-2 py-0.5 pl-12">{l.date} {l.label}</td>
+                        <td className="px-2 py-0.5 pl-12">{fmtDateOrMonth(l.date)} {l.label}</td>
                         {cells([l])}
                       </tr>
                     ))}
@@ -10289,6 +10157,9 @@ function taxCodeGroups(data: TaxReturnResult): TaxCodeGroup[] {
 
 // The figures added up by the code of the return line they go on, each opening into the accounts it comes from. A figure without transactions of its own (money spent buying
 // crypto) is shown as "Not split by account"; where the figure differs from its transactions (crypto losses brought forward, an exemption) the difference is its own line.
+// Every table of the Tax Report has the same columns in the same places: code, figure, amount, withheld, detail
+const TAX_COLS = <colgroup className="hidden md:table-column-group">{[11, 41, 12, 12, 24].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+
 function TaxByCode({ data, expandAll }: { data: TaxReturnResult; expandAll?: boolean }) {
   const exporting = useExporting()
   const [open, setOpen] = useState<Set<string>>(new Set())
@@ -10317,8 +10188,9 @@ function TaxByCode({ data, expandAll }: { data: TaxReturnResult; expandAll?: boo
     <div>
       <p className="text-sm font-semibold text-slate-700 mb-1">Summary by code</p>
       <p className="text-xs text-slate-400 mb-1">Net of gains and losses sharing a code; the tax withheld has its own codes below. Click a code for the accounts it comes from.</p>
-      <table className="w-full text-xs">
-        <thead><tr className="bg-slate-50 text-slate-500 uppercase tracking-wide"><th className="px-3 py-1.5 text-left w-28">Code</th><th className="px-3 py-1.5 text-left">Figures</th><th className="px-3 py-1.5 text-right">Amount</th><th className="px-3 py-1.5 text-right">Withheld</th></tr></thead>
+      <div className="overflow-x-auto">
+      <table className="w-full text-xs md:table-fixed md:min-w-[56rem]">{TAX_COLS}
+        <thead><tr className="bg-slate-50 text-slate-500 uppercase tracking-wide"><th className="px-3 py-1.5 text-left ">Code</th><th className="px-3 py-1.5 text-left">Figures</th><th className="px-3 py-1.5 text-right">Amount</th><th className="px-3 py-1.5 text-right">Withheld</th><th className="hidden md:table-cell" /></tr></thead>
         <tbody className="divide-y divide-slate-100">
           {groups.map(g => {
             const isOpen = expandAll || open.has(g.code)
@@ -10329,23 +10201,26 @@ function TaxByCode({ data, expandAll }: { data: TaxReturnResult; expandAll?: boo
                   <td className="px-3 py-1.5 text-slate-500" title={g.figures.join('\n')}>{g.figures.length === 1 ? g.figures[0] : `${g.figures.length} figures: ${g.figures.slice(0, 2).join('; ')}${g.figures.length > 2 ? '…' : ''}`}</td>
                   <td className={`px-3 py-1.5 text-right tabular-nums font-medium ${g.amount < 0 ? 'text-red-600' : ''}`}>{money(g.amount)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums text-slate-500">{money(g.withheld)}</td>
+                  <td className="hidden md:table-cell" />
                 </tr>
-                {isOpen && g.figs.length > 0 && <tr><td /><td colSpan={3} className="px-3 pt-1 pl-8 text-[10px] uppercase tracking-wide text-slate-400">Figures</td></tr>}
+                {isOpen && g.figs.length > 0 && <tr><td /><td colSpan={4} className="px-3 pt-1 pl-8 text-[10px] uppercase tracking-wide text-slate-400">Figures</td></tr>}
                 {isOpen && g.figs.map((f, i) => (
                   <tr key={`f${i}`} className="text-slate-600 bg-slate-50/50">
                     <td />
                     <td className="px-3 py-1 pl-8">{f.label}</td>
                     <td className={`px-3 py-1 text-right tabular-nums ${f.amount < 0 ? 'text-red-600' : ''}`}>{money(f.amount)}</td>
                     <td className="px-3 py-1 text-right tabular-nums">{money(f.withheld)}</td>
+                    <td className="hidden md:table-cell" />
                   </tr>
                 ))}
-                {isOpen && <tr><td /><td colSpan={3} className="px-3 pt-1 pl-8 text-[10px] uppercase tracking-wide text-slate-400">By account</td></tr>}
+                {isOpen && <tr><td /><td colSpan={4} className="px-3 pt-1 pl-8 text-[10px] uppercase tracking-wide text-slate-400">By account</td></tr>}
                 {isOpen && [...g.accounts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([acc, v]) => (
                   <tr key={acc} className="text-slate-500 bg-slate-50/50">
                     <td />
                     <td className="px-3 py-1 pl-8">{acc}{v.n > 0 && <span className="text-slate-400"> · {v.n}</span>}</td>
                     <td className={`px-3 py-1 text-right tabular-nums ${v.amount < 0 ? 'text-red-600' : ''}`}>{money(v.amount)}</td>
                     <td className="px-3 py-1 text-right tabular-nums">{money(v.withheld)}</td>
+                    <td className="hidden md:table-cell" />
                   </tr>
                 ))}
               </Fragment>
@@ -10353,6 +10228,7 @@ function TaxByCode({ data, expandAll }: { data: TaxReturnResult; expandAll?: boo
           })}
         </tbody>
       </table>
+      </div>
     </div>
   )
 }
@@ -10427,8 +10303,8 @@ function TaxReturnSummary({ year, method, accountIds, scope, expandAll }: { year
           {s.rows.length === 0 ? <p className="text-xs text-slate-400 mb-2">Nothing in {data.year}.</p> : (
             <WithCopy>
               <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead><tr className="bg-slate-50 text-slate-500 uppercase tracking-wide"><th className="px-3 py-1.5 text-left w-28">Code</th><th className="px-3 py-1.5 text-left">Figure</th><th className="px-3 py-1.5 text-right">Amount</th><th className="px-3 py-1.5 text-right">Withheld</th><th className="px-3 py-1.5 text-left">Detail</th></tr></thead>
+                <table className="w-full text-xs md:table-fixed md:min-w-[56rem]">{TAX_COLS}
+                  <thead><tr className="bg-slate-50 text-slate-500 uppercase tracking-wide"><th className="px-3 py-1.5 text-left ">Code</th><th className="px-3 py-1.5 text-left">Figure</th><th className="px-3 py-1.5 text-right">Amount</th><th className="px-3 py-1.5 text-right">Withheld</th><th className="px-3 py-1.5 text-left">Detail</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {s.rows.map(r => (
                       <Fragment key={r.key}>
@@ -10653,7 +10529,7 @@ function GoalsTab() {
                     <div><span className="text-slate-500">Current: </span><span className="font-medium">{fmtEur(g.current_amount)}</span></div>
                     <div><span className="text-slate-500">Target: </span><span className="font-medium">{fmtEur(g.target_amount)}</span></div>
                     <div><span className="text-slate-500">Remaining: </span><span className="font-medium text-amber-600">{fmtEur(remaining)}</span></div>
-                    {g.target_date && <div className="col-span-2"><span className="text-slate-500">By: </span><span>{g.target_date.slice(0, 10)}</span></div>}
+                    {g.target_date && <div className="col-span-2"><span className="text-slate-500">By: </span><span>{fmtDateOrMonth(g.target_date)}</span></div>}
                   </div>
                   {g.notes && <p className="text-xs text-slate-500 italic">{g.notes}</p>}
                 </div>
@@ -11915,7 +11791,7 @@ function CustomReportsSection() {
                           <tbody className="divide-y divide-slate-100">
                             {ddResult.map((r, i) => (
                               <tr key={i} className="hover:bg-slate-50">
-                                <td className="px-2 py-1.5 text-slate-500 whitespace-nowrap">{String(r.date ?? '').slice(0, 10)}</td>
+                                <td className="px-2 py-1.5 text-slate-500 whitespace-nowrap">{fmtDateOrMonth(String(r.date ?? ''))}</td>
                                 {investmentMode
                                   ? <>
                                       <td className="px-2 py-1.5 font-medium max-w-[180px] truncate">{String(r.security ?? '')}</td>

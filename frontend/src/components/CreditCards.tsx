@@ -51,14 +51,15 @@ function Statement({ c, onRates }: { c: CreditCardRow; onRates: () => void }) {
       ) : st.owed < 0.01 ? (
         <p className="text-xs text-slate-500">Nothing owed on it.</p>
       ) : (
-        <table className="w-full text-xs max-w-3xl">
+        <div className="overflow-x-auto"><table className="w-full text-xs md:table-fixed md:min-w-[52rem]"><colgroup className="hidden md:table-column-group">{[24, 11, 11, 22, 11, 11, 10].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           <thead><tr className="text-slate-500 border-b border-slate-200">
             <th className="py-1 pr-3 text-left font-medium">If you…</th>
             <th className="py-1 px-2 text-right font-medium">Paid</th>
             <th className="py-1 px-2 text-right font-medium">Left unpaid</th>
             <th className="py-1 px-2 text-right font-medium"><Tooltip text="Interest on what is left unpaid after the due date, from the statement date to the next statement.">Interest, from the statement date</Tooltip></th>
             <th className="py-1 px-2 text-right font-medium"><Tooltip text="Interest on each purchase from its own date, on the whole statement up to the due date, and on what is left unpaid after it up to the next statement.">Interest, from each purchase date</Tooltip></th>
-            <th className="py-1 pl-2 text-right font-medium"><Tooltip text="The same unpaid balance carried for a whole year at the card's rate (and the late surcharge, when late).">For a year</Tooltip></th>
+            <th className="py-1 px-2 text-right font-medium"><Tooltip text="The same unpaid balance carried for a whole year at the card's rate (and the late surcharge, when late).">For a year</Tooltip></th>
+            <th className="hidden md:table-cell" />
           </tr></thead>
           <tbody>
             {c.scenarios.map(s => (
@@ -68,11 +69,12 @@ function Statement({ c, onRates }: { c: CreditCardRow; onRates: () => void }) {
                 <td className="py-1 px-2 text-right tabular-nums">{money(s.unpaid)}</td>
                 <td className={`py-1 px-2 text-right tabular-nums ${s.from_statement ? 'text-red-700' : 'text-green-700'}`}>{s.from_statement ? fmtEur(s.from_statement) : 'none'}</td>
                 <td className={`py-1 px-2 text-right tabular-nums ${s.from_purchase ? 'text-red-700' : 'text-green-700'}`}>{s.from_purchase ? fmtEur(s.from_purchase) : 'none'}</td>
-                <td className="py-1 pl-2 text-right tabular-nums text-slate-500">{money(s.per_year)}</td>
+                <td className="py-1 px-2 text-right tabular-nums text-slate-500">{money(s.per_year)}</td>
+                <td className="hidden md:table-cell" />
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       {!!st.withdrawn && c.rate && (
         <p className="text-xs text-amber-800">Cash withdrawn on this statement: {fmtEur(st.withdrawn)}. It bears {pct(c.rate.cash != null ? c.rate.cash + c.rate.levy : null)} from the day it was taken,
@@ -165,7 +167,7 @@ function InterestChecks({ checks }: { checks: InterestCheck[] }) {
   }
   if (!checks.length) return <p className="text-xs text-slate-500">No interest charged on any card in the last 24 months.</p>
   return (
-    <table className="w-full text-xs max-w-5xl">
+    <div className="overflow-x-auto"><table className="w-full text-xs md:table-fixed md:min-w-[52rem]"><colgroup className="hidden md:table-column-group">{[9, 26, 11, 11, 11, 11, 21].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
       <thead><tr className="text-slate-500 border-b border-slate-200">
         <th className="py-1 pr-3 text-left font-medium">Charged</th>
         <th className="py-1 px-2 text-left font-medium">Card</th>
@@ -185,7 +187,7 @@ function InterestChecks({ checks }: { checks: InterestCheck[] }) {
             <td className="py-1 px-2 text-right tabular-nums">{fmtEur(x.actual)}</td>
             <td className={`py-1 px-2 text-right tabular-nums ${x.basis === 'statement' ? 'font-semibold' : ''}`}>{x.from_statement != null ? fmtEur(x.from_statement) : '—'}</td>
             <td className={`py-1 px-2 text-right tabular-nums ${x.basis === 'purchase' ? 'font-semibold' : ''}`}>{x.from_purchase != null ? fmtEur(x.from_purchase) : '—'}</td>
-            <td className="py-1 px-2 whitespace-nowrap">
+            <td className="py-1 px-2">
               <div className={x.checked ? 'text-slate-500' : VERDICT[x.verdict].cls}>{VERDICT[x.verdict].label}</div>
               {x.checked ? (
                 <div className="text-[11px] text-green-700">✓ Checked {fmtDate(x.checked.at.slice(0, 10))}{' '}
@@ -202,7 +204,7 @@ function InterestChecks({ checks }: { checks: InterestCheck[] }) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   )
 }
 
@@ -262,7 +264,7 @@ export default function CreditCards() {
       </Section>
 
       <Section title="Rates" tip="The rate in force today, with the levy added. Cheapest first.">
-        <table className="w-full text-xs max-w-4xl">
+        <div className="overflow-x-auto"><table className="w-full text-xs md:table-fixed md:min-w-[52rem]"><colgroup className="hidden md:table-column-group">{[24, 11, 11, 11, 11, 11, 11, 10].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           <thead><tr className="text-slate-500 border-b border-slate-200">
             <th className="py-1 pr-3 text-left font-medium">Card</th>
             <th className="py-1 px-2 text-right font-medium">Purchases</th>
@@ -291,7 +293,7 @@ export default function CreditCards() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
         {rated.length === 0 && <p className="text-xs text-slate-500">No card has its rates yet.</p>}
       </Section>
 

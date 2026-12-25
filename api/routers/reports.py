@@ -156,7 +156,7 @@ def _project_schedule_payments(schedules: list, balance: float, currency: str, f
     if real_last_date is not None and real_cadence_days and real_cadence_days > 0:
         def step(d): return d + _dt.timedelta(days=real_cadence_days)
         anchor = real_last_date
-        freq_label = f'Every {real_cadence_days}d'
+        freq_label = f'Every {real_cadence_days} days'
     else:
         freq_months = _RATE_FREQ_MONTHS.get(schedules[0]['frequency'], 1)
         def step(d): return d + relativedelta(months=freq_months)
@@ -4382,7 +4382,7 @@ def get_cash_flow_forecast_full(
                     'accounts_id': int(r['accounts_id']),
                     'amount_eur': round(payment * fx, 2),
                     'currency': str(r['currency']),
-                    'frequency': f'Every {cadence_days}d',
+                    'frequency': f'Every {cadence_days} days',
                 })
                 period_start = next_dt
                 next_dt += _dt.timedelta(days=cadence_days)
