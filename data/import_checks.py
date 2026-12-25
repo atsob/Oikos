@@ -188,8 +188,17 @@ def _save(target: str, importer: str, account_id: int | None, **fields) -> None:
         conn.commit()
 
 
+def _account_name(account_id: int | None) -> str:
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT Accounts_Name FROM Accounts WHERE Accounts_Id = %s", (account_id,))
+        row = cur.fetchone()
+    return row[0] if row else str(account_id)
+
+
 def _failed(target: str, importer: str, account_id: int | None, prev: dict | None, status: str, message: str) -> None:
     now = datetime.now().astimezone()
+    log.warning("Import check of %s%s: %s", IMPORTERS[importer]["name"], f", account {_account_name(account_id)}" if importer == "eb" else "", message[:400])
     _save(target, importer, account_id, checked_at=now, status=status, message=message[:400],
           fail_count=((prev or {}).get("fail_count") or 0) + 1, failing_since=(prev or {}).get("failing_since") or now)
 

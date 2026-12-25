@@ -146,6 +146,8 @@ RULES: list[Rule] = [
     _r("POST", r"^/api/register/transactions/(batch-delete|delete-preview)$", write=True, rows="tx_ids"),
     _r("POST", r"^/api/register/transactions/batch-move$", write=True, body_accounts=True, rows="tx_ids"),
     _r("POST", r"^/api/register/transactions/batch-labels$", write=True, rows="tx_ids"),
+    _r("POST", r"^/api/register/transactions/lines$", rows="tx_ids", reads=True),
+    _r("POST", r"^/api/register/transactions/batch-reassign$", write=True, rows="tx_ids"),
     _r("GET", r"^/api/register/transactions/(?P<id>\d+)/attachments(/\d+)?$", rows="tx_path"),
     _r("POST", r"^/api/register/transactions/(?P<id>\d+)/attachments$", write=True, rows="tx_path"),
     _r("DELETE", r"^/api/register/transactions/(?P<id>\d+)/attachments/\d+$", write=True, rows="tx_path"),

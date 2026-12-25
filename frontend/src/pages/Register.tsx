@@ -27,6 +27,7 @@ import { TransferCell } from '@/components/TransferCell'
 import { useOnChange } from '@/lib/useOnChange'
 import { useLabels } from '@/lib/labels'
 import { BatchLabels } from '@/components/BatchLabels'
+import { BulkReassign } from '@/components/BulkReassign'
 import { batchSetLabels } from '@/lib/api'
 
 const PAGE_SIZE = 200
@@ -175,6 +176,7 @@ export default function Register() {
   const [labelId, setLabelId] = useState<number | null>(null)
   const labels = useLabels()
   const [batchLabelsOpen, setBatchLabelsOpen] = useState(false)
+  const [reassignIds, setReassignIds] = useState<number[] | null>(null)   // the ticked transactions, while their payee or category is being changed
   const [fromDate, setFromDate] = useState(monthsAgo(1))
   // "Today" (up to today) is remembered like the account, so leaving for Importers and coming back keeps it.
   const [upToToday, setUpToToday] = usePersist<boolean>('register_upToToday', false)
@@ -337,10 +339,10 @@ export default function Register() {
   // without a manual reload; skipped while there's an open edit or an active
   // selection so an in-progress edit/batch action isn't disrupted underneath the user.
   useEffect(() => {
-    if (!liveRefetchMs || tx.modalOpen || batchMoveOpen || batchLabelsOpen || clearOpen || reconcileOpen || selectedIds.length > 0) return
+    if (!liveRefetchMs || tx.modalOpen || batchMoveOpen || batchLabelsOpen || reassignIds || clearOpen || reconcileOpen || selectedIds.length > 0) return
     const id = setInterval(refreshGrid, liveRefetchMs)
     return () => clearInterval(id)
-  }, [liveRefetchMs, tx.modalOpen, batchMoveOpen, batchLabelsOpen, clearOpen, reconcileOpen, selectedIds.length, refreshGrid])
+  }, [liveRefetchMs, tx.modalOpen, batchMoveOpen, batchLabelsOpen, reassignIds, clearOpen, reconcileOpen, selectedIds.length, refreshGrid])
 
   const { data: accounts = [] } = useQuery({ queryKey: ['accounts'], queryFn: () => getAccounts(), refetchInterval: liveRefetchMs })
   const { data: accountsFuture = [] } = useQuery({ queryKey: ['accounts', 'future'], queryFn: () => getAccounts(true), refetchInterval: liveRefetchMs })
@@ -760,6 +762,7 @@ export default function Register() {
               <SelectBar>
                 <Button size="sm" onClick={() => setBatchMoveOpen(true)}>Move to Account…</Button>
                 <Button variant="secondary" size="sm" onClick={() => setBatchLabelsOpen(true)}>Labels…</Button>
+                <Button variant="secondary" size="sm" onClick={() => setReassignIds(selectedIds)}>Payee or Category…</Button>
                 <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(true)}>Cleared</Button>
                 <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(false)}>Uncleared</Button>
                 <Button variant="destructive" size="sm" disabled={batchSaving} onClick={handleBatchDelete}>Delete</Button>
@@ -792,6 +795,7 @@ export default function Register() {
                     {!readOnly && <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(true)}>Mark Cleared</Button>}
                     {!readOnly && <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(false)} title="Also removes Reconciled">Mark Uncleared</Button>}
                     {!readOnly && <Button variant="secondary" size="sm" onClick={() => setBatchLabelsOpen(true)}>Labels…</Button>}
+                    {!readOnly && <Button variant="secondary" size="sm" onClick={() => setReassignIds(selectedIds)}>Payee or Category…</Button>}
                     {!readOnly && <Button variant="secondary" size="sm" onClick={() => setBatchMoveOpen(true)}>Move to Account…</Button>}
                     {!readOnly && <Button variant="destructive" size="sm" disabled={batchSaving} onClick={handleBatchDelete}>Delete Selected</Button>}
                   </>
@@ -831,6 +835,10 @@ export default function Register() {
 
       {!readOnly && !selecting && <Fab label="New transaction" onClick={() => tx.openNew(accountId!)} disabled={!accountId || Boolean(selectedAccount?.is_margin_financing)} />}
 
+      {reassignIds && (
+        <BulkReassign title={`Change payee or category: ${reassignIds.length} ticked`} of={{ ids: reassignIds }} onClose={() => setReassignIds(null)}
+          onChanged={() => { batchInvalidate(); gridRef.current?.api.deselectAll(); setSelectedIds([]) }} />
+      )}
       {batchLabelsOpen && <BatchLabels count={selectedIds.length} saving={batchSaving} onApply={handleBatchLabels} onCancel={() => setBatchLabelsOpen(false)} />}
 
       {/* Transaction Modal */}

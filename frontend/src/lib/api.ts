@@ -232,6 +232,19 @@ export const batchMoveTransactions = (ids: number[], accountsId: number): Promis
 export const batchSetLabels = (ids: number[], add: number[], remove: number[]): Promise<{ changed: number }> =>
   api.post('/register/transactions/batch-labels', { ids, add, remove }).then(r => r.data)
 
+// Another payee or category for many transactions at once (database/reassign.py)
+export interface TxLine {
+  id: number; split_id: number | null; date: string; accounts_id: number; account: string; currency: string; payees_id: number | null; payee: string | null; description: string | null
+  categories_id: number | null; category: string | null; memo: string | null; amount: number; splits: number; draft: boolean; transfer: string | null; locked: boolean
+}
+export type TxLinesOf = { payees_id: number } | { categories_id: number } | { ids: number[] }
+export interface ReassignResult {
+  transactions: number; other_splits: number; other_sides: number; splits: number; added: number; transfers_kept: number; managed_kept: number; rules?: number; templates?: number
+}
+export const getTxLines = (of: TxLinesOf): Promise<TxLine[]> => api.post('/register/transactions/lines', of).then(r => r.data)
+export const batchReassign = (d: { ids: number[]; splits: number[]; payees_id: number | null; categories_id: number | null; preview?: boolean }): Promise<ReassignResult> =>
+  api.post('/register/transactions/batch-reassign', d).then(r => r.data)
+
 // ── Labels ────────────────────────────────────────────────────────────────────
 export interface Label { id: number; name: string; notes: string | null; is_active: boolean; transactions: number }
 export interface LabelTotal extends Omit<Label, 'transactions'> { out_eur: number; in_eur: number; net_eur: number; scheduled_eur: number; transactions: number; transfers: number; first_date: string | null; last_date: string | null }

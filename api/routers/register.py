@@ -4,7 +4,7 @@ from typing import Optional, Any
 from pydantic import BaseModel
 import pandas as pd
 from database.connection import get_db, get_connection
-from database import attachments, crud, labels
+from database import attachments, crud, labels, reassign
 from api.routers.files import delete_file, send_file, take_file
 from database.margin import ensure_schema as _margin_schema, managed_sql, refuse_managed, refuse_financing_account
 from api.access import in_scope_sql, EXTERNAL_ACCOUNT   # a transfer to an account that is not the user's shows as an external account
@@ -635,6 +635,26 @@ def batch_labels(data: dict):
         raise HTTPException(400, "ids required")
     try:
         return {"changed": labels.tag(ids, data.get("add") or [], data.get("remove") or [])}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+# Another payee or category for many transactions at once (database/reassign.py)
+@router.post("/transactions/lines")
+def transaction_lines(data: dict):
+    """The splits of a payee, of a category (everything below it included), or of the given transactions."""
+    ids = [int(i) for i in (data.get("ids") or [])]
+    payee, category = data.get("payees_id"), data.get("categories_id")
+    if not (ids or payee or category):
+        raise HTTPException(400, "ids, payees_id or categories_id required")
+    return reassign.lines(payee and int(payee), category and int(category), ids)
+
+
+@router.post("/transactions/batch-reassign")
+def batch_reassign(data: dict):
+    """Give transactions another payee and their chosen splits another category. preview: only say what it would do."""
+    try:
+        return reassign.change(data.get("ids") or [], data.get("splits") or [], data.get("payees_id"), data.get("categories_id"), bool(data.get("preview")))
     except ValueError as e:
         raise HTTPException(400, str(e))
 

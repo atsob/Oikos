@@ -98,6 +98,16 @@ def psu_present(ip: str | None, user_agent: str | None):
         _PSU.reset(token)
 
 
+def _bank_error(body: Any) -> str | None:
+    """The message for "Error interacting with ASPSP": the bank's own service failed, not Oikos or Enable Banking. None for any other error."""
+    if not isinstance(body, dict) or "ASPSP" not in str(body.get("message") or ""):
+        return None
+    d = body.get("detail")
+    said = str((d.get("message") or d.get("error_name") or "") if isinstance(d, dict) else (d or "")).strip().rstrip(".")
+    said = f' ("{said[:200]}")' if said else ""
+    return f"The bank's own service answered with an error{said}. This is usually temporary: try again later."
+
+
 def _req(method: str, path: str, **kw) -> Any:
     psu = _PSU.get()
     r = requests.request(method, BASE + path, headers={"Authorization": f"Bearer {_jwt()}", **(psu or {})},
@@ -109,6 +119,7 @@ def _req(method: str, path: str, **kw) -> Any:
         raise EnableBankingError("The bank's daily limit of reads for this account is used up; try again tomorrow "
                                  "(banks allow only a few reads a day per account).")
     if r.status_code >= 400:
+        body = None
         try:
             body = r.json()
             msg = body.get("message") or body.get("error") or r.text
@@ -116,7 +127,7 @@ def _req(method: str, path: str, **kw) -> Any:
                 msg = f"{msg}: {body['detail']}"
         except Exception:
             msg = r.text
-        raise EnableBankingError(f"Enable Banking {r.status_code}: {str(msg)[:400]}")
+        raise EnableBankingError(_bank_error(body) or f"Enable Banking {r.status_code}: {str(msg)[:400]}")
     return r.json() if r.content else {}
 
 

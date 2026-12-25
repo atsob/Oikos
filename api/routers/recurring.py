@@ -346,9 +346,11 @@ def run_template(template_id: int):
                 WHEN 'Annual'       THEN COALESCE(next_due_date, CURRENT_DATE) + INTERVAL '1 year'
                 ELSE next_due_date END
             WHERE templates_id = %s
+            RETURNING next_due_date::text
         """, (template_id,))
+        next_due = cur.fetchone()[0]
         conn.commit()
-        return {"transaction_id": tx_id, "message": "Draft transaction created"}
+        return {"transaction_id": tx_id, "message": "Draft transaction created", "name": tmpl["name"], "next_due_date": next_due}
     except HTTPException:
         raise
     except Exception as e:

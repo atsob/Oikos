@@ -72,11 +72,12 @@ interface ModalProps {
 }
 
 /** Payee selector with inline "＋ Add new payee" when no match is found. */
-export function PayeeSelect({ value, onChange, payees, onPayeeCreated }: {
+export function PayeeSelect({ value, onChange, payees, onPayeeCreated, empty = '— none —' }: {
   value: string
   onChange: (v: string) => void
   payees: Record<string, unknown>[]
   onPayeeCreated: (p: { id: number; name: string }) => void
+  empty?: string
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -126,7 +127,7 @@ export function PayeeSelect({ value, onChange, payees, onPayeeCreated }: {
     <div ref={containerRef} className="relative">
       <button type="button" onClick={handleOpen}
         className="w-full flex items-center justify-between rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-left focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
-        <span className={selectedLabel ? 'text-slate-900' : 'text-slate-400'}>{selectedLabel || '— none —'}</span>
+        <span className={selectedLabel ? 'text-slate-900' : 'text-slate-400'}>{selectedLabel || empty}</span>
         <svg className="w-4 h-4 text-slate-400 shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
       </button>
       {open && (
@@ -137,7 +138,7 @@ export function PayeeSelect({ value, onChange, payees, onPayeeCreated }: {
               className="w-full rounded border border-slate-300 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
           </div>
           <ul className="max-h-52 overflow-y-auto py-1">
-            <li className="px-3 py-1.5 text-sm text-slate-400 hover:bg-slate-50 cursor-pointer" onMouseDown={() => handleSelect('')}>— none —</li>
+            <li className="px-3 py-1.5 text-sm text-slate-400 hover:bg-slate-50 cursor-pointer" onMouseDown={() => handleSelect('')}>{empty}</li>
             {filtered.map(p => (
               <li key={String(p.id)} onMouseDown={() => handleSelect(String(p.id))}
                 className={`px-3 py-1.5 text-sm cursor-pointer hover:bg-blue-50 hover:text-blue-700 ${String(p.id) === value ? 'bg-blue-50 text-blue-700 font-medium' : ''}`}>
@@ -169,12 +170,13 @@ export function PayeeSelect({ value, onChange, payees, onPayeeCreated }: {
  * missing tail — so nesting a new category under an existing parent needs no
  * separate "choose parent" step.
  */
-export function CategorySelect({ value, onChange, categories, onCategoryCreated, className }: {
+export function CategorySelect({ value, onChange, categories, onCategoryCreated, className, empty = '— none —' }: {
   value: string
   onChange: (v: string) => void
   categories: Record<string, unknown>[]
   onCategoryCreated?: (c: { id: number; full_path: string; type: string }) => void
   className?: string
+  empty?: string
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -246,7 +248,7 @@ export function CategorySelect({ value, onChange, categories, onCategoryCreated,
     <div ref={containerRef} className={cn('relative', className)}>
       <button type="button" onClick={handleOpen}
         className="w-full flex items-center justify-between rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-left focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
-        <span className={selectedLabel ? 'text-slate-900' : 'text-slate-400'}>{selectedLabel || '— none —'}</span>
+        <span className={selectedLabel ? 'text-slate-900' : 'text-slate-400'}>{selectedLabel || empty}</span>
         <svg className="w-4 h-4 text-slate-400 shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
       </button>
       {open && (
@@ -257,7 +259,7 @@ export function CategorySelect({ value, onChange, categories, onCategoryCreated,
               className="w-full rounded border border-slate-300 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
           </div>
           <ul className="max-h-52 overflow-y-auto py-1">
-            <li className="px-3 py-1.5 text-sm text-slate-400 hover:bg-slate-50 cursor-pointer" onMouseDown={() => handleSelect('')}>— none —</li>
+            <li className="px-3 py-1.5 text-sm text-slate-400 hover:bg-slate-50 cursor-pointer" onMouseDown={() => handleSelect('')}>{empty}</li>
             {filtered.map((c, i) => c._disabled
               ? <li key={i} className="px-3 py-1 text-xs text-slate-400 italic select-none">{String(c.full_path)}</li>
               : <li key={String(c.id)} onMouseDown={() => handleSelect(String(c.id))}

@@ -495,7 +495,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <Note>
           On a phone, tap <b>Select</b> above the list, tick the transactions, and the same actions appear at the bottom
           of the screen. On a larger screen, select multiple rows with the checkbox column to batch-apply <b>Mark Cleared</b>, <b>Mark Uncleared</b> (which also
-          removes Reconciled; a transfer's other leg keeps its own flags), <b>Move to Account…</b> or{' '}
+          removes Reconciled; a transfer's other leg keeps its own flags), <b>Payee or Category…</b> (see Static Data), <b>Move to Account…</b> or{' '}
           <b>Delete Selected</b> instead of doing each one individually — including <b>Transfers</b>: deleting
           either leg of a transfer removes both, and moving one leg keeps the other leg's "Transfer" account pointing
           at the right account (only the leg you selected actually moves accounts). A row that's the cash side
@@ -648,6 +648,11 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Transaction form — handy for filling in a template's splits for the first time. Splits must add up
           to the draft's Amount before you can Save or Save &amp; Confirm — a live "allocated / unallocated"
           line under the splits table tracks it as you go, same as creating a transaction or a template.
+        </Note>
+        <Note>
+          <b>Run</b> makes the next draft of one template straight away, dated today, even when it is not due yet, and moves its next due date on by one period. A line at the top
+          says so, with <b>Review draft</b> to open Pending Drafts. <b>Generate Due Drafts</b> there is for every template whose due date has come; Oikos also does it by itself
+          every day, so there is no need to press it after a Run.
         </Note>
         <Note>
           <b>Duplicate</b> (the copy button on a template) opens the form filled in with everything from that template: accounts, payee, amount, splits, labels, frequency
@@ -1744,6 +1749,14 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           to Delete — same idea as a transaction's Duplicate: it copies every field into a new, unsaved record
           (dropping the id, which is what flips the modal from "Edit" to "New") so a similar entry doesn't need
           retyping from scratch.
+        </Note>
+        <Note>
+          <b>Changing many transactions at once</b>: in Payees or Categories, click the number under <b># Txns</b> (or the list button at the end of the row) to see all the transactions of that payee
+          or category, in every account. Each split is a line of its own, and a category includes its subcategories. Narrow the list with the search, account, category or payee, dates and
+          amount, tick the lines, choose a <b>new payee</b>, a <b>new category</b> or both, and press <b>Review change</b>: it says what will change before anything does. <b>Undo</b> takes it all back.
+          A line hidden by a filter is never changed, even if you ticked it before. A category changes only the ticked split; a payee belongs to the whole transaction, so it changes for all its splits, and for both
+          sides of a transfer. Amounts, dates and balances stay the same, so reconciled transactions can be included. Payee rules and recurring templates are not changed: the summary says when some still use
+          the old payee or category. To move everything and delete the old payee or category, use <b>Merge</b> instead. In the Cash Register, tick transactions and choose <b>Payee or Category…</b> for the same window.
         </Note>
         <Note>
           Payees → <b>Set Default Categories</b> sets each payee's Default Category to whichever category its

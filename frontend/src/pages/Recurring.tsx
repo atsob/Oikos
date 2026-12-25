@@ -20,6 +20,7 @@ import { Play, Plus, Pencil, Trash2, X, Save, RefreshCw, Check, List, Calendar, 
 import { PayeeSelect, CategorySelect } from '@/components/TxModal'
 import { LabelPicker } from '@/components/LabelPicker'
 import { useLabels } from '@/lib/labels'
+import { errMsg } from '@/lib/errMsg'
 import Subscriptions from '@/components/Subscriptions'
 
 type Row = Record<string, unknown>
@@ -737,6 +738,7 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
 function DraftsTab() {
   const qc = useQueryClient()
   const [reviewDraft, setReviewDraft] = useState<Row | null>(null)
+  const [note, setNote] = useState<string | null>(null)
   const { data: drafts = [], isLoading } = useQuery({ queryKey: ['recurring-drafts'], queryFn: getRecurringDrafts })
   const { data: accounts = [] } = useQuery({ queryKey: ['accounts'], queryFn: () => getAccounts() })
   const { data: payees = [] } = useQuery({ queryKey: ['payees'], queryFn: () => getPayees() })
@@ -753,8 +755,15 @@ function DraftsTab() {
       invalidate()
       qc.invalidateQueries({ queryKey: ['recurring-templates'] })
       qc.invalidateQueries({ queryKey: ['recurring-linked'] })
-      alert(`${res.generated} draft(s) generated.${res.linked ? ` ${res.linked} already entered, linked instead.` : ''}`)
+      const n = Number(res.generated), linked = Number(res.linked ?? 0)
+      const waiting = (drafts as Row[]).length
+      setNote([
+        n ? `${n} draft${n === 1 ? '' : 's'} created.` : linked ? '' : `No ${waiting ? 'other ' : ''}template is due, so there was nothing to create.`,
+        linked ? `${linked} already entered, linked instead.` : '',
+        !n && waiting ? `${waiting === 1 ? 'The draft' : `The ${waiting} drafts`} below ${waiting === 1 ? 'is' : 'are'} waiting for your review.` : '',
+      ].filter(Boolean).join(' '))
     },
+    onError: e => setNote(errMsg(e, 'Could not generate the drafts.')),
   })
 
   const confirmMut = useMutation({ mutationFn: confirmRecurringDraft, onSuccess: invalidate })
@@ -777,6 +786,12 @@ function DraftsTab() {
         )}
       </div>
 
+      {note && (
+        <div role="status" className="max-w-2xl flex items-center gap-3 rounded-md border border-blue-200 bg-blue-50 text-blue-800 px-3 py-2 text-sm">
+          <span className="flex-1 min-w-0">{note}</span>
+          <button onClick={() => setNote(null)} aria-label="Close" className="opacity-60 hover:opacity-100"><X size={15} /></button>
+        </div>
+      )}
       <LinkedEntries />
       {isLoading ? (
         <div className="flex justify-center py-8"><Spinner /></div>
@@ -979,9 +994,17 @@ export default function Recurring() {
   const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: () => getCategories() })
   const { data: drafts = [] } = useQuery({ queryKey: ['recurring-drafts'], queryFn: getRecurringDrafts })
 
+  // What the last Run did: it makes the draft at once, so the page says so and leads to it
+  const [ran, setRan] = useState<{ ok: boolean; text: string } | null>(null)
   const runMut = useMutation({
     mutationFn: runRecurringTemplate,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['recurring-templates'] }),
+    onMutate: () => setRan(null),
+    onSuccess: (r: { name: string; next_due_date: string | null }) => {
+      qc.invalidateQueries({ queryKey: ['recurring-templates'] })
+      qc.invalidateQueries({ queryKey: ['recurring-drafts'] })
+      setRan({ ok: true, text: `Draft created from ${r.name}, dated today.${r.next_due_date ? ` Next due: ${fmtDate(r.next_due_date)}.` : ''}` })
+    },
+    onError: e => setRan({ ok: false, text: errMsg(e, 'Could not run the template.') }),
   })
 
   const openNew = () => {
@@ -1149,6 +1172,14 @@ export default function Recurring() {
             </div>
           )}
         </div>
+
+        {tab === 'templates' && ran && (
+          <div role="status" className={`sticky top-2 z-10 max-w-3xl flex items-center gap-3 flex-wrap rounded-md border px-3 py-2 text-sm ${ran.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800'}`}>
+            <span className="flex-1 min-w-0">{ran.text}</span>
+            {ran.ok && <Button size="sm" variant="secondary" onClick={() => { setRan(null); setTab('drafts') }}>Review draft</Button>}
+            <button onClick={() => setRan(null)} aria-label="Close" className="opacity-60 hover:opacity-100"><X size={15} /></button>
+          </div>
+        )}
 
         {tab === 'subscriptions' ? <Subscriptions onOpenTemplate={openTemplateById} /> : tab === 'drafts' ? <DraftsTab /> : (
           isLoading ? (

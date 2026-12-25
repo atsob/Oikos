@@ -23,9 +23,10 @@ import { useEscapeKey, AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import { fmtDate, fmtNum, fmtEur, todayLocal } from '@/lib/utils'
 import { INVESTMENT_ACCOUNT_TYPES, LINKABLE_ACCOUNT_TYPES, LOAN_LINKABLE_ASSET_TYPES, LOAN_TYPES, LOAN_LENGTH_UNITS } from '@/lib/accountTypes'
 import { PERIODICITIES } from '@/lib/txModal'
-import { Search, Plus, Trash2, Save, X, Pencil, ArrowRightLeft, Percent, Copy, Wand2, ArrowLeft } from 'lucide-react'
+import { Search, Plus, Trash2, Save, X, Pencil, ArrowRightLeft, Percent, Copy, Wand2, ArrowLeft, ListChecks } from 'lucide-react'
 import { CurrencyCell } from '@/components/CurrencyLink'
 import { useOnChange } from '@/lib/useOnChange'
+import { BulkReassign } from '@/components/BulkReassign'
 
 const NO_ROWS: never[] = []   // one empty list for every render: a `= []` default is a new array each time
 
@@ -93,6 +94,7 @@ function PayeesTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHandled, 
   const [mergeTarget, setMergeTarget] = useState('')
   const [merging, setMerging] = useState(false)
   const [mergeError, setMergeError] = useState<string | null>(null)
+  const [txOf, setTxOf] = useState<Record<string, unknown> | null>(null)     // whose transactions are listed
   const [autoDefaultRunning, setAutoDefaultRunning] = useState(false)
   const [autoDefaultMsg, setAutoDefaultMsg] = useState<string | null>(null)
   const [openedByLink, setOpenedByLink] = useState(false)
@@ -214,12 +216,18 @@ function PayeesTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHandled, 
     { field: 'default_category', headerName: 'Default Category', flex: 2, minWidth: 180 },
     { field: 'track_for_news', headerName: 'News', width: 70, valueFormatter: (p: { value: boolean }) => p.value ? 'Yes' : '—' },
     { field: 'notes', headerName: 'Notes', flex: 2, minWidth: 160 },
-    { field: 'transactions_count', headerName: '# Txns', width: 90, type: 'numericColumn' as const, filter: 'agNumberColumnFilter' },
+    {
+      field: 'transactions_count', headerName: '# Txns', width: 90, type: 'numericColumn' as const, filter: 'agNumberColumnFilter',
+      cellRenderer: (p: { value: number | null; data: Record<string, unknown> }) => (
+        <button onClick={e => { e.stopPropagation(); setTxOf(p.data) }} title="Show the transactions" className="text-blue-600 hover:underline tabular-nums">{p.value ?? 0}</button>
+      ),
+    },
     { field: 'last_transaction', headerName: 'Last Used', width: 110, valueFormatter: (p: { value: string | null }) => p.value?.slice(0, 10) ?? '—' },
     {
-      colId: 'actions', headerName: '', width: 80, sortable: false, filter: false,
+      colId: 'actions', headerName: '', width: 110, minWidth: 110, sortable: false, filter: false,
       cellRenderer: (p: { data: Record<string, unknown> }) => (
         <div className="flex gap-1 items-center h-full">
+          <button onClick={() => setTxOf(p.data)} title="Show transactions" aria-label="Show transactions" className="text-slate-500 hover:text-slate-700 p-1"><ListChecks size={14} /></button>
           <button onClick={() => openEdit(p.data)} className="text-blue-500 hover:text-blue-700 p-1"><Pencil size={13} /></button>
           <button onClick={() => handleDelete(Number(p.data.id))} className="text-red-400 hover:text-red-600 p-1"><Trash2 size={13} /></button>
         </div>
@@ -317,6 +325,8 @@ function PayeesTab({ search, onSearchChange, deepLinkEditId, onDeepLinkHandled, 
         </Modal>
       )}
 
+      {txOf && <BulkReassign title={`Transactions of ${String(txOf.name)}`} of={{ payees_id: Number(txOf.id) }} onClose={() => setTxOf(null)} />}
+
       {mergeOpen && (
         <Modal title="Merge Payees" wide onClose={() => setMergeOpen(false)}
           footer={<>
@@ -388,6 +398,7 @@ function CategoriesTab({ search, onSearchChange }: { search: string; onSearchCha
   const [form, setForm] = useState({ name: '', parent_id: '', type: 'Expense', exclude_from_forecast: false, seasonal: false })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [txOf, setTxOf] = useState<Record<string, unknown> | null>(null)     // whose transactions are listed
   const [mergeOpen, setMergeOpen] = useState(false)
   const [mergeSource, setMergeSource] = useState('')
   const [mergeTarget, setMergeTarget] = useState('')
@@ -476,13 +487,19 @@ function CategoriesTab({ search, onSearchChange }: { search: string; onSearchCha
     { field: 'full_path', headerName: 'Category', flex: 3, minWidth: 200 },
     { field: 'type', headerName: 'Type', width: 120 },
     { field: 'level', headerName: 'Level', width: 70, type: 'numericColumn' as const, filter: 'agNumberColumnFilter' },
-    { field: 'transactions_count', headerName: '# Txns', width: 90, type: 'numericColumn' as const, filter: 'agNumberColumnFilter' },
+    {
+      field: 'transactions_count', headerName: '# Txns', width: 90, type: 'numericColumn' as const, filter: 'agNumberColumnFilter',
+      cellRenderer: (p: { value: number | null; data: Record<string, unknown> }) => (
+        <button onClick={e => { e.stopPropagation(); setTxOf(p.data) }} title="Show the transactions" className="text-blue-600 hover:underline tabular-nums">{p.value ?? 0}</button>
+      ),
+    },
     { field: 'exclude_from_forecast', headerName: 'Excl. Forecast', width: 110, valueFormatter: (p: { value: boolean }) => p.value ? 'Yes' : '—' },
     { field: 'seasonal_status', headerName: 'Seasonal', width: 110, valueFormatter: (p: { value: string | null }) => p.value ?? '—' },
     {
-      colId: 'actions', headerName: '', width: 80, sortable: false, filter: false,
+      colId: 'actions', headerName: '', width: 110, minWidth: 110, sortable: false, filter: false,
       cellRenderer: (p: { data: Record<string, unknown> }) => (
         <div className="flex gap-1 items-center h-full">
+          <button onClick={() => setTxOf(p.data)} title="Show transactions" aria-label="Show transactions" className="text-slate-500 hover:text-slate-700 p-1"><ListChecks size={14} /></button>
           <button onClick={() => openEdit(p.data)} className="text-blue-500 hover:text-blue-700 p-1"><Pencil size={13} /></button>
           <button onClick={() => handleDelete(Number(p.data.id))} className="text-red-400 hover:text-red-600 p-1"><Trash2 size={13} /></button>
         </div>
@@ -588,6 +605,8 @@ function CategoriesTab({ search, onSearchChange }: { search: string; onSearchCha
           {error && <p className="text-xs text-red-600 bg-red-50 rounded px-3 py-2">{error}</p>}
         </Modal>
       )}
+
+      {txOf && <BulkReassign title={`Transactions in ${String(txOf.full_path)}`} of={{ categories_id: Number(txOf.id) }} onClose={() => setTxOf(null)} />}
 
       {mergeOpen && (
         <Modal title="Merge Categories" wide onClose={() => setMergeOpen(false)}
