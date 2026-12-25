@@ -14,7 +14,7 @@ import { LinkedEntries, TwinHint } from '@/components/RecurringLinked'
 import type { RecurringTwin } from '@/lib/api'
 import { PageHeader, Card, CardBody, Button, Badge, Input, Spinner, ColHeader, AccountOptions, AmountCalculator } from '@/components/ui'
 import { useSortTable, useEscapeKey } from '@/lib/uiHooks'
-import { fmtEur, fmtDate, toLocalISODate } from '@/lib/utils'
+import { fmtEur, fmtDate, toLocalISODate, todayLocal } from '@/lib/utils'
 import { instalmentCents, fitSplits } from '@/lib/txSplits'
 import { Play, Plus, Pencil, Trash2, X, Save, RefreshCw, Check, List, Calendar, Copy, Search } from 'lucide-react'
 import { PayeeSelect, CategorySelect } from '@/components/TxModal'
@@ -86,11 +86,12 @@ interface ModalProps {
   saving: boolean
   error: string | null
   isEdit: boolean
+  copyOf: string | null
   onPayeeCreated: (p: { id: number; name: string }) => void
   onCategoryCreated: (c: { id: number; full_path: string; type: string }) => void
 }
 
-function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payees, categories, onSave, onClose, saving, error, isEdit, onPayeeCreated, onCategoryCreated }: ModalProps) {
+function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payees, categories, onSave, onClose, saving, error, isEdit, copyOf, onPayeeCreated, onCategoryCreated }: ModalProps) {
   useEscapeKey(onClose)
   const set = (k: keyof TplForm, v: unknown) => onChange({ ...form, [k]: v as string & boolean })
 
@@ -152,11 +153,16 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-xl max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
-          <h2 className="text-base font-semibold">{isEdit ? 'Edit Template' : 'New Template'}</h2>
+          <h2 className="text-base font-semibold">{isEdit ? 'Edit Template' : copyOf ? 'Duplicate Template' : 'New Template'}</h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
         </div>
 
         <div className="px-5 py-4 space-y-3">
+          {copyOf && !isEdit && (
+            <p className="rounded-md bg-blue-50 text-blue-800 text-xs px-3 py-2">
+              A copy of <b>{copyOf}</b>. Change what is different and press Save: until then nothing is created, and the original stays as it is.
+            </p>
+          )}
           {/* Name */}
           <div>
             <label className="text-xs font-medium text-slate-500 block mb-1">Name *</label>
@@ -959,6 +965,7 @@ export default function Recurring() {
   const [modalOpen, setModalOpen] = useState(false)
   const [fromTxOpen, setFromTxOpen] = useState(false)
   const [editId, setEditId] = useState<number | null>(null)
+  const [copyOf, setCopyOf] = useState<string | null>(null)
   const [form, setForm] = useState<TplForm>(emptyForm())
   const [splits, setSplits] = useState<SplitRow[]>([])
   const [saving, setSaving] = useState(false)
@@ -979,6 +986,7 @@ export default function Recurring() {
 
   const openNew = () => {
     setEditId(null)
+    setCopyOf(null)
     setForm(emptyForm())
     setSplits([])
     setSaveError(null)
@@ -991,18 +999,22 @@ export default function Recurring() {
     if (t) openEdit(t)
   }
 
-  const openEdit = async (t: Row) => {
+  // copy: the form opens filled in from this template, to be saved as a new one
+  const openEdit = async (t: Row, copy = false) => {
     const spls = await getTemplateSplits(Number(t.id)) as Row[]
-    setEditId(Number(t.id))
+    const day = (v: unknown) => String(v ?? '').slice(0, 10)
+    const past = (d: string) => copy && !!d && d < todayLocal()       // a copy must not make entries for dates gone by
+    setEditId(copy ? null : Number(t.id))
+    setCopyOf(copy ? String(t.name ?? '') : null)
     setForm({
-      name: String(t.name ?? ''),
+      name: copy ? `${String(t.name ?? '').slice(0, 93)} (copy)` : String(t.name ?? ''),
       accounts_id: t.account_id != null ? String(t.account_id) : '',
       payees_id: t.payee_id != null ? String(t.payee_id) : '',
       description: String(t.description ?? ''),
       total_amount: t.total_amount != null ? String(t.total_amount) : '',
       periodicity: String(t.frequency ?? 'Monthly'),
-      next_due_date: String(t.next_date ?? '').slice(0, 10),
-      end_date: String(t.end_date ?? '').slice(0, 10),
+      next_due_date: past(day(t.next_date)) ? todayLocal() : day(t.next_date),
+      end_date: past(day(t.end_date)) ? '' : day(t.end_date),
       auto_confirm: Boolean(t.auto_confirm),
       active: Boolean(t.is_active),
       accounts_id_target: t.accounts_id_target != null ? String(t.accounts_id_target) : '',
@@ -1181,8 +1193,11 @@ export default function Recurring() {
                       </div>
                     </div>
                     <div className="flex items-center gap-1 ml-3 shrink-0">
-                      <Button size="sm" variant="secondary" onClick={() => openEdit(t)}>
+                      <Button size="sm" variant="secondary" onClick={() => openEdit(t)} title="Edit" aria-label="Edit">
                         <Pencil size={13} />
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => openEdit(t, true)} title="Duplicate" aria-label="Duplicate">
+                        <Copy size={13} />
                       </Button>
                       <Button size="sm" variant="secondary" onClick={() => runMut.mutate(Number(t.id))} disabled={runMut.isPending}>
                         <Play size={13} /> Run
@@ -1213,6 +1228,7 @@ export default function Recurring() {
           saving={saving}
           error={saveError}
           isEdit={editId !== null}
+          copyOf={copyOf}
           onPayeeCreated={p => qc.setQueryData(['payees'], (old: Record<string, unknown>[]) => [...(old ?? []), { id: p.id, name: p.name }])}
           onCategoryCreated={c => qc.setQueryData(['categories'], (old: Record<string, unknown>[]) => [...(old ?? []), c])}
         />

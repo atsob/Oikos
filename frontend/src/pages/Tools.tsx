@@ -4,6 +4,7 @@ import { usePersist, useSettings } from '@/lib/hooks'
 import { SETTINGS_DEFAULTS } from '@/lib/settings'
 import ChangeHistory from '@/components/ChangeHistory'
 import RecoverRows from '@/components/RecoverRows'
+import { errMsg } from '@/lib/errMsg'
 import { orderedAlertGroups } from '@/lib/alerts'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { AppSettings } from '@/lib/settings'
@@ -2193,7 +2194,13 @@ function TaskLog({ job, row }: { job: string; row?: Row }) {
           className="border border-slate-300 rounded-md px-2 py-1.5 text-sm w-40" />
         <Button size="sm" variant="secondary" onClick={() => refetch()}>{isFetching ? <Spinner size={12} /> : null} Refresh</Button>
       </div>
-      {error ? <Alert type="error">Could not read the log.</Alert> : isLoading ? <Spinner /> : (
+      {error ? (
+        <Alert type="error">
+          {(error as { response?: unknown }).response
+            ? <>Could not read the log: {errMsg(error, 'the server gave no reason')}</>
+            : <>Your browser could not reach Oikos. Press Refresh to try again; if that does not help, reload the page: your sign-in or connection may have ended.</>}
+        </Alert>
+      ) : isLoading ? <Spinner /> : (
         <>
           {!!data?.runs && <p className="text-xs text-slate-500">{data.lines} line(s) shown · {data.runs} run(s) kept{data.more ? ` · ${data.more} older line(s) left out` : ''}</p>}
           <pre className={LOG_BOX}>

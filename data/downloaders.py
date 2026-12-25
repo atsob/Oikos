@@ -64,6 +64,12 @@ _TV_WEEKDAY_OPEN: frozenset = frozenset({
 _xcal_cache: dict[str, object] = {}   # cache calendar objects (one per process)
 
 
+# A download of all securities leaves out the inactive ones, unless some are still held (their value needs a price).
+# A download of one chosen security always runs.
+WANTED_ONLY = """ AND (Is_Active OR EXISTS (SELECT 1 FROM Holdings h
+                    WHERE h.Securities_Id = Securities.Securities_Id AND ABS(h.Quantity) > 1e-9))"""
+
+
 def _is_tv_trading_day(dt_str: str, tv_exchange: str) -> bool:
     """Return True if *dt_str* is a valid trading session for *tv_exchange*.
 
@@ -563,6 +569,8 @@ def download_securities_info_from_yahoo(target_sec_id=None):
         """
         if target_sec_id:
             base_query += f" AND Securities_Id = {int(target_sec_id)}"
+        else:
+            base_query += WANTED_ONLY
         base_query += " ORDER BY Securities_Name ASC"
 
         cur.execute(base_query)
@@ -907,6 +915,8 @@ def download_dividend_history(target_sec_id=None):
         """
         if target_sec_id:
             base_query += f" AND Securities_Id = {int(target_sec_id)}"
+        else:
+            base_query += WANTED_ONLY
         base_query += " ORDER BY Securities_Name ASC"
 
         cur.execute(base_query)
@@ -1044,6 +1054,8 @@ def download_stock_splits(target_sec_id=None):
         """
         if target_sec_id:
             base_query += f" AND Securities_Id = {int(target_sec_id)}"
+        else:
+            base_query += WANTED_ONLY
         base_query += " ORDER BY Securities_Name ASC"
 
         cur.execute(base_query)
@@ -1234,6 +1246,8 @@ def download_fund_composition(target_sec_id=None):
         """
         if target_sec_id:
             base_query += f" AND Securities_Id = {int(target_sec_id)}"
+        else:
+            base_query += WANTED_ONLY
         base_query += " ORDER BY Securities_Name ASC"
         cur.execute(base_query)
         funds = cur.fetchall()
@@ -1432,6 +1446,8 @@ def download_securities_fundamentals(target_sec_id=None):
         """
         if target_sec_id:
             base_query += f" AND Securities_Id = {int(target_sec_id)}"
+        else:
+            base_query += WANTED_ONLY
         base_query += " ORDER BY Securities_Name ASC"
         cur.execute(base_query)
         stocks = cur.fetchall()
@@ -1663,6 +1679,8 @@ def download_historical_prices_from_yahoo(tsperiod=None, target_sec_id=None, rep
         """
         if target_sec_id:
             base_query += f" AND Securities_Id = {target_sec_id}"
+        else:
+            base_query += WANTED_ONLY
         base_query += " ORDER BY Securities_Name ASC"
 
         cur.execute(base_query)
@@ -2245,6 +2263,8 @@ def download_securities_info_from_tradingview(target_sec_id=None, overwrite=Fals
         if target_sec_id:
             sql += " AND Securities_Id = %s"
             params.append(int(target_sec_id))
+        else:
+            sql += WANTED_ONLY
 
         sql += " ORDER BY Securities_Name"
         cur.execute(sql, params)
@@ -2390,6 +2410,8 @@ def download_isin_from_tradingview(target_sec_id=None) -> int:
         if target_sec_id:
             sql += " AND Securities_Id = %s"
             params.append(int(target_sec_id))
+        else:
+            sql += WANTED_ONLY
         cur.execute(sql + " ORDER BY Securities_Name", params)
         rows = cur.fetchall()
         print(f"TradingView: looking up ISIN for {len(rows)} securities…")
@@ -2447,6 +2469,8 @@ def download_isin_from_eodhd(target_sec_id=None):
         if target_sec_id:
             sql += " AND Securities_Id = %s"
             params.append(int(target_sec_id))
+        else:
+            sql += WANTED_ONLY
         sql += " ORDER BY Securities_Name"
         cur.execute(sql, params)
         rows = cur.fetchall()
@@ -2658,6 +2682,8 @@ def download_historical_prices_from_tradingview(tsperiod="1m", target_sec_id=Non
         if target_sec_id:
             query += " AND Securities_Id = %s"
             params.append(int(target_sec_id))
+        else:
+            query += WANTED_ONLY
         query += " ORDER BY Securities_Name"
 
         cur.execute(query, params)
