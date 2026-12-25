@@ -301,6 +301,17 @@ def fetch_vaneck(url: str, kind_hint: str | None = None):
     return rows, _vaneck_date(cd.get("AsOfDate")), note, ccy
 
 
+_MONTHS = {"jan": 1, "feb": 2, "mar": 3, "mrt": 3, "apr": 4, "may": 5, "mei": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "okt": 10,
+           "nov": 11, "dec": 12}
+
+
+def _vanguard_date(block: str):
+    """"As at 30 Nov 2026" (the month may be in Dutch) -> a date; None when it can't be read."""
+    mo = re.search(r"\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?\s+(20\d{2})\b", re.sub(r"<[^>]+>", " ", block))
+    month = _MONTHS.get(mo.group(2).lower()) if mo else None
+    return date(int(mo.group(3)), month, int(mo.group(1))) if month else None
+
+
 def fetch_vanguard(url: str, kind_hint: str | None = None):
     html = _get(url).text
     i = html.find("Market allocation")
@@ -309,16 +320,15 @@ def fetch_vanguard(url: str, kind_hint: str | None = None):
     block = html[i:i + 60000]
     end = block.find("</table>")
     block = block[: end if end > 0 else len(block)]
-    mo = re.search(r"As at\s+(\d{1,2}\s+\w{3}\s+\d{4})", block)
-    as_of = datetime.strptime(mo.group(1), "%d %b %Y").date() if mo else None
+    as_of = _vanguard_date(block)
     kind = kind_hint or "Stocks"
     rows = []
     for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", block, re.S):
         th = re.search(r'<th[^>]*scope="row"[^>]*>(.*?)</th>', tr, re.S)
-        nums = re.findall(r'class="numeric[^"]*"[^>]*>\s*(-?[\d.]+)\s*%', tr)
+        nums = re.findall(r'class="numeric[^"]*"[^>]*>\s*(-?\d+(?:[.,]\d+)?)\s*%', tr)     # 62.86% or, on the Dutch site, 62,86%
         code = _code(re.sub(r"<[^>]+>", "", th.group(1)).strip()) if th else None
         if code and nums:
-            rows.append((kind, code, float(nums[0])))
+            rows.append((kind, code, float(nums[0].replace(",", "."))))
     if not rows:
         raise ValueError("The market-allocation table was empty")
     return rows, as_of, "the countries Vanguard lists"

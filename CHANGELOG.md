@@ -14,7 +14,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Interactive Brokers: commission corrections are booked on the security.** When IB corrects the commission of a trade afterwards (*COMMISS COMPUTED AFTER TRADE REPORTED*), the importer now records it on the traded security in the brokerage account, as a small expense or income, instead of only in the cash account. The cash entry is still created for you. Corrections imported earlier show as already in Oikos and are not booked twice.
 
 ### Fixed
-- **Fund countries: iShares works again.** iShares changed its website, so the country breakdown of its funds could no longer be updated. Oikos now reads the holdings from the new pages, with more detail for bond funds.
+- **Fund countries: iShares works again.** iShares changed its website, so the country breakdown of its funds could no longer be updated. Oikos now reads the holdings from the new pages, with more detail for bond funds. The countries of Vanguard funds load again too, after a change in how its site writes numbers.
 - **Scheduled tasks keep to the schedule you set.** Fund Country Exposure, Morningstar, Fund Composition, Fundamentals and CAPE Ratios ignored a weekly or daily schedule, and Dividend History and Stock Splits a monthly or daily one. A task you switch off now really stays off.
 - **Links that open a tab work when Oikos is opened from them.** Opening a link in a new window could show the tab you used last instead of the one the link asked for.
 - **Inactive securities are no longer downloaded.** Refreshing prices, dividends, splits, financials and other details for all securities now skips the inactive ones, unless you still hold some.
