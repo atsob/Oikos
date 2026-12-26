@@ -27,13 +27,15 @@ import { Search, Plus, Trash2, Save, X, Pencil, ArrowRightLeft, Percent, Copy, W
 import { CurrencyCell } from '@/components/CurrencyLink'
 import { useOnChange } from '@/lib/useOnChange'
 import { BulkReassign } from '@/components/BulkReassign'
+import { useRole } from '@/lib/auth'
+import { CleanupTab } from '@/components/CleanupTab'
 
 const NO_ROWS: never[] = []   // one empty list for every render: a `= []` default is a new array each time
 
 const INTEREST_RATE_ACCOUNT_TYPES = ['Savings', 'Checking']
 const COMPOUNDING_FREQUENCIES = ['Monthly', 'Quarterly', 'Semi-Annual', 'Annual']
 
-const TABS = ['Payees', 'Categories', 'Institutions', 'Issuers', 'Accounts', 'Tax Rules', 'Instrument Tax']
+const TABS = ['Payees', 'Categories', 'Institutions', 'Issuers', 'Accounts', 'Tax Rules', 'Instrument Tax', 'Clean-up']
 
 const ACCOUNT_TYPES = ['Cash', 'Checking', 'Savings', 'Credit Card', 'Brokerage', 'Pension', 'Other Investment', 'Margin', 'Loan', 'Real Estate', 'Vehicle', 'Asset', 'Liability', 'Other']
 const CATEGORY_TYPES = ['Income', 'Expense', 'Transfer', 'Trading', 'Investment', 'Dividend', 'Interest', 'Tax', 'Fee']
@@ -2183,6 +2185,7 @@ function InstrumentTaxTab() {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function StaticData() {
+  const { isAdmin } = useRole()
   const [tab, setTab] = usePersist('static_data_tab', 'Payees')
   const [search, setSearch] = useState('')
 
@@ -2214,7 +2217,7 @@ export default function StaticData() {
         ) : undefined} />
       <div className="px-3 sm:px-6 py-4 space-y-4">
         <div className="flex gap-1 border-b border-slate-200 overflow-x-auto">
-          {TABS.map(t => (
+          {TABS.filter(t => isAdmin || t !== 'Clean-up').map(t => (
             <button key={t} onClick={() => setTab(t)}
               className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 transition-colors whitespace-nowrap ${tab === t ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
               {t}
@@ -2234,6 +2237,7 @@ export default function StaticData() {
           {tab === 'Accounts'     && <AccountsTab search={search} onSearchChange={setSearch} />}
           {tab === 'Tax Rules'      && <TaxRulesTab />}
           {tab === 'Instrument Tax' && <InstrumentTaxTab />}
+          {tab === 'Clean-up' && isAdmin && <CleanupTab />}
         </Card>
       </div>
     </div>

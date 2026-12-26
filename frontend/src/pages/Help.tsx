@@ -1762,7 +1762,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
     body: (
       <>
         <H2>Static Data</H2>
-        <P>Master reference data, in seven tabs:</P>
+        <P>Master reference data, in eight tabs (Clean-up is for an Admin):</P>
         <Ul>
           <li><b>Payees</b> — who you pay/receive from; supports merging duplicates, and a <b>Set Default Categories</b> button that recomputes every payee's Default Category from its own transaction history.</li>
           <li><b>Categories</b> — the Income/Expense/Transfer/etc. taxonomy; also mergeable.</li>
@@ -1808,6 +1808,16 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           sides of a transfer. Amounts, dates and balances stay the same, so reconciled transactions can be included. Payee rules and recurring templates are not changed: the summary says when some still use
           the old payee or category. To move everything and delete the old payee or category, use <b>Merge</b> instead. In the Cash Register, tick transactions and choose <b>Payee or Category…</b> for the same window.
           <b>Double-click</b> a line, or press its pencil, to edit the whole transaction there; your filters and ticks stay.
+        </Note>
+        <Note>
+          <b>Clean-up</b> looks for two things. <b>Possible double payees</b>: the same name written differently (<i>Shoe Shop</i>, <i>SHOESHOP Ltd</i>), nearly the same
+          spelling, or one name that is part of the other. The one used most is chosen to stay; pick the other if you prefer its name, press its transaction count to see them, then <b>Merge</b>.
+          <b>Categories to check</b>: a transaction with another category than at least nine in ten of its payee's others. <b>Change</b> gives it the usual one. Many of these are meant, such as a
+          present bought at the supermarket, so nothing changes by itself: <b>Not the same</b> and <b>It’s right</b> take a suggestion off the list for good, and <b>Show them again</b> at the bottom brings all of them back.
+        </Note>
+        <Note>
+          Merging payees, here or with <b>Merge Payees</b>, also moves the payee's rules, recurring templates and what Import &amp; Reconcile learned from it. The payee that stays takes over the default category
+          and note if it had none. <b>Undo</b>, or Tools → Database → Change History, brings the merged payee back with its transactions, rules and templates; a payee that had no transactions leaves nothing in the history to undo.
         </Note>
         <Note>
           Payees → <b>Set Default Categories</b> sets each payee's Default Category to whichever category its
@@ -2484,6 +2494,17 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           (Eurobank's <i>ΕΞΟΔΑ ΣΥΝΑΛΛΑΓΜΑΤΟΣ</i> currency-conversion fee, a cash-withdrawal fee), name that column under
           <b>Fee Columns</b> in the profile (several separated by commas; case and repeated spaces do not matter). Its
           amount is added to the row's, so a purchase in another currency imports at the total the card was charged.
+        </Note>
+        <Note>
+          <b>Import &amp; Reconcile — suggested payees and categories</b>: under a new row that no payee rule filled in, 💡 shows what the same or a similar bank
+          text was given before, or a payee whose name is in the text, with the reason. <b>Use</b> takes it, <b>Use all</b> takes all of them, and you can still change both.
+          <ul className="list-disc ml-5 mt-1 space-y-0.5">
+            <li>Oikos learns from every <b>Apply</b>, also from rows matched to transactions you typed in yourself, so the suggestions get better with time.</li>
+            <li><b>Ask the AI</b> is for the rows left over. It says what kind of business the text looks like (✨) and picks from your own payees and categories; when it does not
+              know, it says so. It takes a few seconds a row with a local model, and it can be wrong, so check these. With <code>AI_PROVIDER</code> set
+              to <code>anthropic</code>, the bank text of these rows and the names of your payees and categories are sent to Claude.</li>
+            <li><b>Always do this</b>, after Use, saves a payee rule, so the next import fills the row in by itself.</li>
+          </ul>
         </Note>
         <Note>
           <b>Import &amp; Reconcile — both directions in one list</b>: the review also shows the transactions in Oikos,

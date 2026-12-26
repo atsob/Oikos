@@ -13,7 +13,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageHeader, Card, CardHeader, CardTitle, CardBody, Button, Select, Spinner, ColHeader, AccountOptions, DateInput } from '@/components/ui'
 import { useSortTable } from '@/lib/uiHooks'
 import { ArrowLeft, Upload, CheckCircle, XCircle, Trash2, Edit2, RefreshCw, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react'
+import { useImportSuggestions } from '@/lib/importSuggestions'
 import { fmtNum, todayLocal, nowSeconds } from '@/lib/utils'
+import { apiErrorMsg } from '@/lib/apiError'
 import { getSettings } from '@/lib/settings'
 import {
   getBankAccounts, getAllAccounts, getImportProfiles, createImportProfile, deleteImportProfile,
@@ -216,12 +218,6 @@ function ErrorBox({ msg }: { msg: string }) {
 
 // Prefer the backend's actual error detail (FastAPI's HTTPException body) over
 // axios's generic "Request failed with status code NNN" message.
-function apiErrorMsg(err: unknown): string {
-  if (!err) return ''
-  const axiosErr = err as { response?: { data?: { detail?: string } }; message?: string }
-  return axiosErr.response?.data?.detail || axiosErr.message || 'Unknown error'
-}
-
 function WarnBox({ msg }: { msg: string }) {
   return <div className="bg-amber-50 text-amber-800 border border-amber-200 rounded-lg p-3 text-sm flex gap-2"><AlertTriangle size={16} className="shrink-0 mt-0.5" />{msg}</div>
 }
@@ -326,6 +322,8 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
   const { data: categories = [] } = useQuery({ queryKey: ['categories', 'bank'], queryFn: getCategories })
   const { data: payeeCatUsage = [] } = useQuery({ queryKey: ['payee-category-usage'], queryFn: getPayeeCategoryUsage })
 
+  const suggest = useImportSuggestions(reviewRows, payeeAssign, setPayeeAssign, categories as Record<string, unknown>[], payees as Record<string, unknown>[])
+
   const parseMut = useMutation({
     mutationFn: () => parseStatement(profileId!, file!),
     onMutate: clearReview,
@@ -375,6 +373,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
       setPayeeAssign(d.payee_assign)
       setReviewRows(d.rows)
       setStep(2)
+      void suggest.load(d.rows, d.payee_assign)   // the list shows first, the suggestions follow
   }
   // A receipt split into items in Oikos. One statement row: "Kiosk −2.80 + Kiosk −12.00". Several payments of one day:
   // every row shows the whole sum, so each can be checked on its own.
@@ -576,6 +575,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
             <p className="text-xs text-slate-500 mt-1">🏦 a row of the statement · 📒 a transaction in Oikos that is not in the statement. Hover a row to highlight the one it relates to.</p>
           </CardHeader>
           <CardBody>
+            {suggest.bar}
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
@@ -608,6 +608,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
                         {!isOikos(r) && !!r.match_draft && (r.action === 'Reconcile' || r.action === 'Update') && (
                           <div className="text-[11px] text-sky-700">Matched to a recurring draft in Oikos: it is confirmed when you apply, not imported again.</div>
                         )}
+                        {suggest.line(r)}
                         {r.status === 'split' && (
                           <div className="text-[11px] text-slate-500 truncate" title={splitNote(r)}>{splitNote(r)}</div>
                         )}

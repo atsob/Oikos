@@ -6018,8 +6018,7 @@ def _ensure_import_tables(conn):
             ADD COLUMN IF NOT EXISTS Reconciliation_Session_Id INTEGER
                 REFERENCES Reconciliation_Sessions(Session_Id) ON DELETE SET NULL
         """)
-        # Statement-line action history: remembers Reconcile / Import / Skip decisions
-        # so future imports of the same account can pre-fill actions automatically.
+        # What each Apply teaches: the payee and category a bank text was given (ai/import_suggest.py)
         cur.execute("""
             CREATE TABLE IF NOT EXISTS Import_Statement_History (
                 History_Id      SERIAL PRIMARY KEY,
@@ -6418,83 +6417,6 @@ def get_reconciliation_history(accounts_id: int):
         df['session_date']   = pd.to_datetime(df['session_date'])
         df['statement_date'] = pd.to_datetime(df['statement_date'])
     return df
-
-
-def get_statement_history_suggestions(accounts_id: int,
-                                       desc_keys: list[str]) -> dict[str, dict]:
-    """Return a dict of {description_key: {last_action, payees_id, categories_id, seen_count}}
-    for any keys that have been seen before for this account.
-
-    Only keys present in *desc_keys* are returned (avoids a full-table scan).
-    """
-    if not desc_keys:
-        return {}
-    conn = get_connection()
-    df = pd.read_sql("""
-        SELECT Description_Key  AS description_key,
-               Amount_Sign      AS amount_sign,
-               Last_Action      AS last_action,
-               Payees_Id        AS payees_id,
-               Categories_Id    AS categories_id,
-               Seen_Count       AS seen_count
-        FROM Import_Statement_History
-        WHERE Accounts_Id = %(aid)s
-          AND Description_Key = ANY(%(keys)s)
-    """, conn, params={"aid": int(accounts_id), "keys": list(set(desc_keys))})
-    conn.close()
-    result: dict[str, dict] = {}
-    for _, row in df.iterrows():
-        key = str(row['description_key'])
-        pid = int(row['payees_id'])    if pd.notna(row['payees_id'])    else None
-        cid = int(row['categories_id'])if pd.notna(row['categories_id'])else None
-        # If a description appears with both signs, prefer the entry with more history.
-        if key not in result or int(row['seen_count']) > result[key]['seen_count']:
-            result[key] = {
-                'last_action':   str(row['last_action']),
-                'payees_id':     pid,
-                'categories_id': cid,
-                'seen_count':    int(row['seen_count']),
-            }
-    return result
-
-
-def save_statement_history(accounts_id: int, rows: list[dict]):
-    """Upsert statement-line history entries.
-
-    Each entry in *rows* must have:
-        description_key : str   (normalised, lowercase)
-        amount_sign     : int   (-1 or 1)
-        last_action     : str   ('Reconcile' | 'Import' | 'Skip')
-        payees_id       : int | None
-        categories_id   : int | None
-    """
-    if not rows:
-        return
-    conn = get_connection()
-    with conn.cursor() as cur:
-        for entry in rows:
-            cur.execute("""
-                INSERT INTO Import_Statement_History
-                    (Accounts_Id, Description_Key, Amount_Sign,
-                     Last_Action, Payees_Id, Categories_Id)
-                VALUES (%(aid)s, %(dk)s, %(sign)s, %(action)s, %(pid)s, %(cid)s)
-                ON CONFLICT (Accounts_Id, Description_Key, Amount_Sign)
-                DO UPDATE SET
-                    Last_Action   = EXCLUDED.Last_Action,
-                    Payees_Id     = EXCLUDED.Payees_Id,
-                    Categories_Id = EXCLUDED.Categories_Id,
-                    Last_Seen     = NOW(),
-                    Seen_Count    = Import_Statement_History.Seen_Count + 1
-            """, {
-                'aid':    int(accounts_id),
-                'dk':     str(entry['description_key']),
-                'sign':   int(entry['amount_sign']),
-                'action': str(entry['last_action']),
-                'pid':    entry.get('payees_id'),
-                'cid':    entry.get('categories_id'),
-            })
-    conn.commit()
-    conn.close()
 
 
 # ======================================================

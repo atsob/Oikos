@@ -1056,13 +1056,31 @@ CREATE TABLE IF NOT EXISTS Payee_Rules (
 );
 
 
--- Remembers the Reconcile / Import / Skip decision for each
--- (account, normalised-description, amount-sign) triple so that
--- future imports can pre-fill the same action automatically.
+-- Static Data → Clean-up (database/cleanup.py): suggestions the user said are fine as they are
+CREATE TABLE IF NOT EXISTS Cleanup_Kept (
+    Kind     VARCHAR(10) NOT NULL,          -- 'payees' (Key: the two ids) | 'category' (Key: the split's id and its category)
+    Key      TEXT NOT NULL,
+    Kept_At  TIMESTAMP DEFAULT NOW(),
+    PRIMARY KEY (Kind, Key)
+);
+
+-- Payees merged into another one, kept so that the merge can be undone
+CREATE TABLE IF NOT EXISTS Merged_Payees (
+    Payees_Id  INTEGER PRIMARY KEY,
+    Into_Id    INTEGER NOT NULL,
+    Action_Id  TEXT,                        -- as in Change_Log
+    Merged_At  TIMESTAMP DEFAULT NOW(),
+    Payee      JSONB NOT NULL,
+    Used_In    JSONB NOT NULL               -- its rules, recurring templates and learnt bank texts, by table
+);
+
+-- What Import & Reconcile learns from each Apply: the payee and category a
+-- bank text was given, imported or matched, for its suggestions
+-- (ai/import_suggest.py).
 CREATE TABLE IF NOT EXISTS Import_Statement_History (
     History_Id      SERIAL PRIMARY KEY,
     Accounts_Id     INTEGER NOT NULL REFERENCES Accounts(Accounts_Id) ON DELETE CASCADE,
-    Description_Key TEXT    NOT NULL,   -- lower-cased, whitespace-collapsed, [CCY] prefix stripped
+    Description_Key TEXT    NOT NULL,   -- the bank text without dates and short numbers
     Amount_Sign     SMALLINT NOT NULL DEFAULT 0,   -- +1 credit / -1 debit / 0 unknown
     Last_Action     VARCHAR(20) NOT NULL,          -- 'Import' | 'Reconcile' | 'Skip'
     Payees_Id       INTEGER REFERENCES Payees(Payees_Id) ON DELETE SET NULL,

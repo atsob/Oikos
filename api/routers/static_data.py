@@ -241,24 +241,41 @@ def upsert_payee(data: dict):
 
 @router.post("/payees/merge")
 def merge_payees(data: dict):
-    from database.connection import get_connection
     from fastapi import HTTPException
+    from database.cleanup import merge
     source_id = data.get('source_id')
     target_id = data.get('target_id')
-    if not source_id or not target_id or source_id == target_id:
+    if not source_id or not target_id:
         raise HTTPException(400, "source_id and target_id required and must differ")
-    conn = get_connection()
     try:
-        cur = conn.cursor()
-        cur.execute("UPDATE Transactions SET Payees_Id=%s WHERE Payees_Id=%s", (target_id, source_id))
-        cur.execute("DELETE FROM Payees WHERE Payees_Id=%s", (source_id,))
-        conn.commit()
-        return {"merged": source_id, "into": target_id}
-    except Exception as e:
-        conn.rollback()
-        raise HTTPException(500, str(e))
-    finally:
-        conn.close()
+        return merge(int(source_id), int(target_id))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+# Clean-up: likely double payees and categories that do not fit (database/cleanup.py)
+@router.get("/cleanup")
+def get_cleanup():
+    from database.cleanup import listing
+    return listing()
+
+
+@router.post("/cleanup/keep")
+def keep_cleanup(data: dict):
+    """{kind: payees | category, key}: not the same payee, or the category is right; not proposed again."""
+    from fastapi import HTTPException
+    from database.cleanup import keep
+    try:
+        keep(str(data.get("kind")), str(data.get("key")))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@router.delete("/cleanup/keep")
+def forget_cleanup_kept():
+    from database.cleanup import ask_again
+    return {"removed": ask_again()}
 
 
 @router.post("/payees/auto-default-category")
@@ -382,6 +399,7 @@ def merge_categories(data: dict):
         cur.execute("UPDATE Recurring_Template_Splits SET Categories_Id=%s WHERE Categories_Id=%s", (target_id, source_id))
         cur.execute("UPDATE Payees SET Categories_Id_Default=%s WHERE Categories_Id_Default=%s", (target_id, source_id))
         cur.execute("UPDATE Payee_Rules SET Categories_Id=%s WHERE Categories_Id=%s", (target_id, source_id))
+        cur.execute("UPDATE Import_Statement_History SET Categories_Id=%s WHERE Categories_Id=%s", (target_id, source_id))
         cur.execute("UPDATE Asset_Valuations SET Loss_Category_Id=%s WHERE Loss_Category_Id=%s", (target_id, source_id))
         cur.execute("DELETE FROM Annual_Budgets WHERE Categories_Id=%s", (source_id,))
         cur.execute("DELETE FROM Budgets WHERE Categories_Id=%s", (source_id,))

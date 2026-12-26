@@ -177,6 +177,10 @@ class Names:
         self.accounts, self.currency = {r[0]: r[1] for r in got}, {r[0]: r[2] or "EUR" for r in got}
         cur.execute("SELECT Payees_Id, Payees_Name FROM Payees WHERE Payees_Id = ANY(%s)", (ids("payees_id"),))
         self.payees = dict(cur.fetchall())
+        gone = [i for i in ids("payees_id") if i not in self.payees]
+        if gone:                                                    # merged into another one
+            from database.cleanup import merged_names
+            self.payees |= merged_names(cur, gone)
         cur.execute("SELECT Categories_Id, Categories_Name FROM Categories WHERE Categories_Id = ANY(%s)", (ids("categories_id"),))
         self.categories = dict(cur.fetchall())
         cur.execute("SELECT Securities_Id, Securities_Name FROM Securities WHERE Securities_Id = ANY(%s)", (ids("securities_id"),))
@@ -652,6 +656,8 @@ def undo(action_id: str, user_id, accounts) -> dict:
             cur.execute("SELECT 1 FROM Change_Undos WHERE Action_Id = %s", (action_id,))
             if cur.fetchone():
                 raise Conflict(["This change has already been undone."])
+            from database.cleanup import bring_back
+            bring_back(cur, action_id)                          # a merged payee first: its transactions go back to it
             net = net_rows(cur, action_id)
             ops = _plan_undo(cur, net)
             if ops.empty():

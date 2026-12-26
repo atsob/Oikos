@@ -2,6 +2,15 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-27
+
+### Added
+- **Import & Reconcile: suggested payees and categories.** For a new bank row that no payee rule fills in, Oikos shows what the same or a similar bank text was given before, with the reason; one click takes it, and another makes it a rule. It learns from every Apply, also from rows matched to transactions you typed in. For shops it has never seen, **Ask the AI** picks from your own payees and categories.
+- **Static Data: Clean-up.** A new tab lists payees that are probably one under two names, and transactions whose category does not fit their payee. Merge two payees, choosing which name stays, or give a transaction the usual category with one click; what you say is right is not asked again. Nothing changes by itself.
+
+### Fixed
+- **Merge Payees takes everything along, and can be undone.** Merging a payee used in a recurring template failed, and its payee rules lost their payee. Both now go to the payee that stays, with the default category and note if it had none. Undo brings the merged payee back.
+
 ## 2026-12-26
 
 ### Added

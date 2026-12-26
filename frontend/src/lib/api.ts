@@ -490,6 +490,14 @@ export const upsertPayee = (data: Record<string, unknown>) =>
 export const mergePayees = (source_id: number, target_id: number) =>
   api.post('/static-data/payees/merge', { source_id, target_id }).then(r => r.data)
 
+export interface CleanupPayee { id: number; name: string; transactions: number; first: string | null; last: string | null }
+export interface CleanupPair { key: string; why: 'spelling' | 'typo' | 'part'; same_category: boolean; keep: CleanupPayee; other: CleanupPayee }
+export interface CleanupCategory { key: string; payee: string; id: number; split_id: number; category: string; usual_id: number; usual: string; usual_count: number
+  date: string; description: string | null; memo: string | null; amount: number; account: string; currency: string }
+export const getCleanup = (): Promise<{ payees: CleanupPair[]; categories: CleanupCategory[]; kept: number }> => api.get('/static-data/cleanup').then(r => r.data)
+export const keepCleanup = (kind: 'payees' | 'category', key: string) => api.post('/static-data/cleanup/keep', { kind, key }).then(r => r.data)
+export const askCleanupAgain = () => api.delete('/static-data/cleanup/keep').then(r => r.data)
+
 // Recomputes every payee's Default Category as whichever category its transaction
 // splits use most often, overwriting whatever was there before. Returns how many
 // payees' Default Category actually changed.
@@ -1007,6 +1015,12 @@ export const parseStatement = (profileId: number, file: File) => {
   const fd = new FormData(); fd.append('file', file)
   return api.post('/bank/parse-statement', fd, { params: { profile_id: profileId }, headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
 }
+export interface PayeeSuggestion { payee_name: string | null; category_id: number | null; how: 'same' | 'similar' | 'name' | 'payee' | 'ai'
+  last?: string; like?: string; business?: string; rule: string | null }
+export const suggestPayees = (data: { rows: Record<string, unknown>[]; matched: Record<string, unknown>[] }): Promise<{ suggestions: Record<number, PayeeSuggestion>; hosted_ai: boolean }> =>
+  api.post('/bank/suggest-payees', data).then(r => r.data)
+export const suggestPayeeAi = (description: string, amount: number): Promise<{ suggestion: PayeeSuggestion | null }> =>
+  api.post('/bank/suggest-payee-ai', { description, amount }, { timeout: 330000 }).then(r => r.data)
 export const matchStatement = (data: { account_id: number; rows: Record<string, unknown>[]; today: string; day_window: number; amount_tol_pct: number }) =>
   api.post('/bank/match-statement', data).then(r => r.data as { rows: Record<string, unknown>[]; payee_assign: Record<number, { payee_name: string; category_id: number | null }> })
 export type ImportCheckResult = { checked_at: string | null; status: 'ok' | 'empty' | 'error' | 'expired' | null; message: string | null

@@ -291,6 +291,32 @@ def match_statement(data: dict):
                                   _date.fromisoformat(data["today"]) if data.get("today") else None, **known)
 
 
+@router.post("/suggest-payees")
+def suggest_payees(data: dict):
+    """Payee and category for the new rows of Import & Reconcile, from what the same or a similar bank text was given before.
+    {rows: [{idx, description, amount, payee_name}], matched: [{description, amount, date, tx_id}]} -> {suggestions: {idx: …}, hosted_ai}"""
+    from ai.import_suggest import suggest_rows
+    from config.settings import ENV_CONFIG
+    from database.queries import _ensure_import_tables
+    with get_db() as conn:
+        _ensure_import_tables(conn)
+        found = suggest_rows(conn.cursor(), data.get("rows") or [], data.get("matched") or [])
+    return {"suggestions": found, "hosted_ai": ENV_CONFIG["ai_provider"] == "anthropic"}
+
+
+@router.post("/suggest-payee-ai")
+def suggest_payee_ai(data: dict):
+    """The AI's suggestion for one row {description, amount}, or null. One row a call, so the page can show progress and stop."""
+    from ai.import_suggest import suggest_ai
+    try:
+        return {"suggestion": suggest_ai(str(data.get("description") or ""), float(data["amount"]))}
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "description and amount are required")
+    except Exception as e:
+        logging.exception("AI payee suggestion failed")
+        raise HTTPException(502, f"The AI could not be reached: {type(e).__name__}")
+
+
 @router.get("/balance-at")
 def get_balance_at(account_id: int, date: str):
     """The account's balance on a date: its transactions up to and including that day, drafts left out. Import &
@@ -803,6 +829,7 @@ def apply_import(data: dict):
     confirmed_drafts = 0
     deleted: list = []
     errors = []
+    taught: list = []           # what the bank's texts were given, for the next import's suggestions
 
     conn = get_connection()
     try:
@@ -821,6 +848,8 @@ def apply_import(data: dict):
                 ids = row.get("match_tx_ids") or ([row["match_tx_id"]] if row.get("match_tx_id") else [])
                 if ids and not row.get("already_reconciled"):
                     reconcile_ids.extend(int(i) for i in ids)
+                if len(ids) == 1:
+                    taught.append({**row, "tx_id": int(ids[0])})
             elif action == "Delete":
                 tx_id = row.get("match_tx_id")
                 if not tx_id:
@@ -877,12 +906,22 @@ def apply_import(data: dict):
                             (new_tx_id, int(cat_id), float(row["amount"])),
                         )
                     imported_count += 1
+                    taught.append({**row, "tx_id": None, "payee_id": payee_id, "category_id": int(cat_id) if cat_id else None})
                 except Exception as e:
                     errors.append(str(e))
 
         # Ensure import tables exist
         from database.queries import _ensure_import_tables
         _ensure_import_tables(conn)
+
+        cur.execute("SAVEPOINT learn")          # a problem here never stops an import
+        try:
+            from ai.import_suggest import learn
+            learn(cur, int(account_id), taught)
+            cur.execute("RELEASE SAVEPOINT learn")
+        except Exception:
+            cur.execute("ROLLBACK TO SAVEPOINT learn")
+            logging.exception("Import: what the bank texts were given was not remembered")
 
         diff = (stmt_balance - app_balance) if stmt_balance is not None and app_balance is not None else None
         total_count = len(reconcile_ids) + imported_count
