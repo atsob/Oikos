@@ -496,12 +496,17 @@ def upsert_splits(tx_id: int, splits: list[dict]):
         # A non-transfer, non-draft transaction must end up with at least one
         # categorized split — otherwise it'd silently fall out of every spending
         # report. Transfers move money rather than categorize it, and drafts are
-        # explicitly pending review, so both are exempt.
-        cur.execute("SELECT Transfers_Id, Accounts_Id_Target, Is_Draft FROM Transactions WHERE Transactions_Id = %s", (tx_id,))
+        # explicitly pending review, so both are exempt. So is a change in the value of
+        # an asset (Asset Values, Balance Adjustment): it is neither income nor spending.
+        cur.execute("""SELECT t.Transfers_Id, t.Accounts_Id_Target, t.Is_Draft,
+                              a.Accounts_Type IN ('Real Estate','Vehicle','Asset','Liability')
+                       FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
+                       WHERE t.Transactions_Id = %s""", (tx_id,))
         row = cur.fetchone()
         is_transfer = row is not None and (row[0] is not None or row[1] is not None)
         is_draft = row is not None and bool(row[2])
-        if not is_transfer and not is_draft and not any(sp.get("categories_id") is not None for sp in splits):
+        is_asset = row is not None and bool(row[3])
+        if not is_transfer and not is_draft and not is_asset and not any(sp.get("categories_id") is not None for sp in splits):
             raise HTTPException(400, "Choose a category before saving — only transfers can be left uncategorized")
 
         # Delete existing splits and re-insert

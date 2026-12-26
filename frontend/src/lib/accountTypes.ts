@@ -29,3 +29,8 @@ export const LOAN_TYPES = [
 
 // Units for a Loan's Original Length, Static Data -> Accounts.
 export const LOAN_LENGTH_UNITS = ['Years', 'Months', 'Weeks']
+
+// Entries here are changes in value, neither income nor spending: they may be saved without a category
+export const ASSET_ACCOUNT_TYPES = ['Real Estate', 'Vehicle', 'Asset', 'Liability']
+export const isAssetAccount = (accounts: unknown, id: unknown) =>
+  (accounts as Record<string, unknown>[]).some(a => Number(a.id) === Number(id) && ASSET_ACCOUNT_TYPES.includes(String(a.type)))

@@ -48,7 +48,7 @@ import { confirmDelete } from '@/lib/changes'
 import { asOneAction } from '@/lib/api'
 import { getCurrencySymbol } from '@/lib/settings'
 import { ExportingContext, GridExportRegistry, exportReport, useExporting, type GridEntry } from '@/lib/exportTable'
-import { LINKABLE_ACCOUNT_TYPES } from '@/lib/accountTypes'
+import { LINKABLE_ACCOUNT_TYPES, isAssetAccount } from '@/lib/accountTypes'
 import { useTheme } from '@/lib/themeContext'
 import { Trash2, Plus, Pencil, RefreshCw, ChevronRight, ChevronDown, Printer, X } from 'lucide-react'
 import { TxModal } from '@/components/TxModal'
@@ -7060,7 +7060,7 @@ function IncomeExpenseSection() {
     // Only transfers move money without a spending/income category — everything
     // else must be categorized, or it silently falls out of every spending report.
     // Drafts are exempt — they're explicitly pending review before being confirmed.
-    if (!modalForm.is_transfer && !modalForm.is_draft) {
+    if (!modalForm.is_transfer && !modalForm.is_draft && !isAssetAccount(accountsRaw, modalForm.accounts_id)) {
       const hasCategory = modalUseSplits
         ? modalSplits.some(s => s.amount !== '' && s.amount !== '0' && s.categories_id)
         : !!modalForm.categories_id

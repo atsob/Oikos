@@ -2,7 +2,9 @@ import type { TxForm, SplitRow } from '@/components/TxModal'
 import { instalmentCents, fitSplits } from '@/lib/txSplits'
 import { joinLabels } from '@/lib/labels'
 import { useState, useCallback } from 'react'
-import { addAttachment, getTransactionById, getSplits, upsertSplits, createTransaction, updateTransaction, deleteTransaction, createTransfer, createRecurringTemplate } from '@/lib/api'
+import { useQuery } from '@tanstack/react-query'
+import { isAssetAccount } from '@/lib/accountTypes'
+import { addAttachment, getAccounts, getTransactionById, getSplits, upsertSplits, createTransaction, updateTransaction, deleteTransaction, createTransfer, createRecurringTemplate } from '@/lib/api'
 import { fmtEur, todayLocal, toLocalISODate } from '@/lib/utils'
 import { useRole } from '@/lib/auth'
 import { asOneAction } from '@/lib/api'
@@ -81,6 +83,7 @@ export function useNoOpRecurring() {
 // "add new payee" feature and the tax_amount field on the investment-transaction side).
 export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDeleted?: () => void }) {
   const { readOnly } = useRole()  // a read-only user never gets the editor (the server refuses the change too)
+  const { data: accounts = [] } = useQuery({ queryKey: ['accounts'], queryFn: () => getAccounts() })
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState<TxForm | null>(null)
   const [splits, setSplits] = useState<SplitRow[]>([])
@@ -166,7 +169,7 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
     // Only transfers move money without a spending/income category — everything
     // else must be categorized, or it silently falls out of every spending report.
     // Drafts are exempt — they're explicitly pending review before being confirmed.
-    if (!form.is_transfer && !form.is_draft) {
+    if (!form.is_transfer && !form.is_draft && !isAssetAccount(accounts, form.accounts_id)) {
       const hasCategory = useSplits
         ? splits.some(s => s.amount !== '' && s.amount !== '0' && s.categories_id)
         : !!form.categories_id
@@ -343,7 +346,7 @@ export function useTxModal({ onSaved, onDeleted }: { onSaved: () => void; onDele
     } finally {
       setSaving(false)
     }
-  }), [form, splits, useSplits, installmentEnabled, installmentCount, installmentFreq, recurringEnabled, recurringName, recurringFreq, recurringNextDue, onSaved])
+  }), [form, accounts, splits, useSplits, installmentEnabled, installmentCount, installmentFreq, recurringEnabled, recurringName, recurringFreq, recurringNextDue, onSaved])
 
   const handleDelete = useCallback(async () => {
     if (!form?.id || !await confirmDelete('transactions', [form.id])) return
