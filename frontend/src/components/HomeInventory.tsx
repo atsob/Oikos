@@ -6,8 +6,9 @@ import type { ColDef, GridApi, RowClassRules } from 'ag-grid-community'
 import AppGrid from '@/components/AppGrid'
 import { Badge, Button, Card, CardBody, ColumnsMenu, CopyToExcelButton, Input, Select, Spinner } from '@/components/ui'
 import { Attachments } from '@/components/Attachments'
+import { ReadDocument } from '@/components/ReadDocument'
 import ShopPrices from '@/components/ShopPrices'
-import { addAttachment, deleteInventoryItem, getInventory, readShopPrice, saveInventoryItem, searchAllTransactions, type InventoryItem } from '@/lib/api'
+import { addAttachment, deleteInventoryItem, getInventory, readShopPrice, saveInventoryItem, searchAllTransactions, type DocumentRead, type InventoryItem } from '@/lib/api'
 import { useGridApi, useGridColumnState, useGridFilterState, useGridScrollState } from '@/lib/hooks'
 import { AG_GRID_COLUMN_TYPES, useEscapeKey } from '@/lib/uiHooks'
 import { usePhone } from '@/lib/useMedia'
@@ -55,6 +56,25 @@ function PurchaseSearch({ onPick }: { onPick: (r: Record<string, unknown>) => vo
   )
 }
 
+function DocumentItems({ doc, busy, onUse, onAll }: { doc: DocumentRead; busy: boolean; onUse: (i: DocumentRead['items'][number]) => void; onAll: (i: DocumentRead['items']) => void }) {
+  const [on, setOn] = useState(() => new Set(doc.items.map((_, n) => n)))
+  if (!doc.items.length) return <p className="text-xs text-slate-600">No products were found in it. Fill in the item yourself; the file can be attached below.</p>
+  const flip = (n: number) => setOn(o => { const s = new Set(o); if (!s.delete(n)) s.add(n); return s })
+  return (
+    <div className="space-y-1.5">
+      {doc.items.map((i, n) => (
+        <div key={n} className="flex items-center gap-2">
+          {doc.items.length > 1 && <input type="checkbox" checked={on.has(n)} onChange={() => flip(n)} aria-label={i.name} />}
+          <span className="flex-1 min-w-0">{i.quantity > 1 ? `${i.quantity} × ` : ''}{i.name}</span>
+          <span className="tabular-nums text-slate-600">{i.price != null ? fmtCur(i.price, doc.currency) : 'no price'}</span>
+          <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => onUse(i)}>Use</Button>
+        </div>
+      ))}
+      {doc.items.length > 1 && <Button type="button" size="sm" disabled={busy || !on.size} onClick={() => onAll(doc.items.filter((_, n) => on.has(n)))}>{busy ? 'Saving…' : `Save ${on.size} as separate items`}</Button>}
+    </div>
+  )
+}
+
 function ItemWindow({ item, items, statuses, onClose }: { item: InventoryItem | null; items: InventoryItem[]; statuses: string[]; onClose: () => void }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -89,6 +109,21 @@ function ItemWindow({ item, items, statuses, onClose }: { item: InventoryItem | 
       onClose()
     } catch (e) { setError(e instanceof Error ? e.message : 'Not saved') } finally { setSaving(false) }
   }
+  const fromDocument = (d: DocumentRead, i: DocumentRead['items'][number]) => ({
+    name: i.quantity > 1 ? `${i.name} (${i.quantity})` : i.name, purchase_date: d.date ?? '', price: i.price != null ? String(i.price) : '', currency: d.currency,
+    notes: [d.shop, d.number && `no. ${d.number}`].filter(Boolean).join(', '),
+  })
+  // Several products of one order: each becomes an item of its own, linked to the payment when there is exactly one
+  const addAll = async (d: DocumentRead, chosen: DocumentRead['items'], docFiles: File[]) => {
+    setSaving(true); setError(null)
+    try {
+      for (const i of chosen) {
+        const { id } = await saveInventoryItem({ ...f, ...fromDocument(d, i), transactions_id: d.already.length === 1 ? d.already[0].id : null })
+        for (const x of docFiles) await addAttachment('item', id, x)
+      }
+      onClose()
+    } catch (e) { setError(e instanceof Error ? e.message : 'Not everything was saved') } finally { setSaving(false); await refresh() }
+  }
   const readPrice = async () => {
     if (!item) return
     setReading(true); setError(null)
@@ -104,6 +139,11 @@ function ItemWindow({ item, items, statuses, onClose }: { item: InventoryItem | 
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center sm:p-4">
       <div role="dialog" aria-label="Inventory item" className="bg-white rounded-t-xl sm:rounded-xl shadow-xl w-full max-w-2xl max-h-[92dvh] overflow-y-auto p-5 space-y-4">
         <div className="flex items-center justify-between"><h2 className="text-base font-semibold text-slate-800">{item ? 'Edit item' : 'New item'}</h2><button onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-600"><X size={18} /></button></div>
+        {!item && <ReadDocument>{(d, docFiles, done) => <DocumentItems doc={d} busy={saving} onUse={i => {
+          const t = d.already.length === 1 ? d.already[0] : null
+          setF(o => ({ ...o, ...fromDocument(d, i), ...(t && !o.transactions_id ? { transactions_id: t.id, linked: txLabel(t.date, t.payee || t.description, t.amount, d.currency, t.account) } : {}) }))
+          setFiles(o => [...o, ...docFiles]); done()
+        }} onAll={chosen => void addAll(d, chosen, docFiles)} />}</ReadDocument>}
         <div>
           <p className="text-xs font-medium text-slate-500 mb-1">Purchase transaction (optional)</p>
           {f.transactions_id ? (

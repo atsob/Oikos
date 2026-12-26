@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { usePersist, useDebounced, useGridColumnState, useLiveRefetchInterval } from '@/lib/hooks'
-import { useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { countText } from '@/lib/rowCount'
 import { AgGridReact } from 'ag-grid-react'
 import type { ColDef, GridReadyEvent, GridApi, RowClickedEvent, IDatasource, IGetRowsParams, SortChangedEvent } from 'ag-grid-community'
@@ -15,7 +15,7 @@ import { useEscapeKey } from '@/lib/uiHooks'
 import { fmtCur, fmtDate, toLocalISODate, transferLabel, transferTooltip } from '@/lib/utils'
 import { confirmDelete } from '@/lib/changes'
 import { useBankBalances, bankBalanceLine } from '@/lib/bankBalance'
-import { Plus, Search, X, CheckCheck, ArrowLeft, Download } from 'lucide-react'
+import { Plus, Search, X, CheckCheck, ArrowLeft, Download, Sparkles } from 'lucide-react'
 import { TxModal } from '@/components/TxModal'
 import { useTxModal, today } from '@/lib/txModal'
 import { CASH_ACCOUNT_TYPES } from '@/lib/accountTypes'
@@ -28,7 +28,9 @@ import { useOnChange } from '@/lib/useOnChange'
 import { useLabels } from '@/lib/labels'
 import { BatchLabels } from '@/components/BatchLabels'
 import { BulkReassign } from '@/components/BulkReassign'
-import { batchSetLabels } from '@/lib/api'
+import { batchSetLabels, searchFiltered, understandSearch, type WordFilters } from '@/lib/api'
+import { WordFilterChips } from '@/components/WordFilters'
+import { errMsg } from '@/lib/errMsg'
 
 const PAGE_SIZE = 200
 const DEFAULT_TO_DATE = '2099-12-31'   // "no upper bound" — includes future-dated/scheduled transactions
@@ -465,12 +467,23 @@ export default function Register() {
   if (useOnChange([phone, cards.data]) && phone && cards.data?.pages?.length) setTotalCount(cards.data.pages[0].total)
 
   const globalQ = globalSearch.trim()
+  // The same box, searched in the user's own words: the filters they stand for, until the text changes
+  const [words, setWords] = useState<WordFilters | null>(null)
+  const [wordsError, setWordsError] = useState<string | null>(null)
+  const understand = useMutation({
+    mutationFn: understandSearch,
+    onSuccess: (f, text) => { if (text === globalSearch.trim()) setWords(f) },
+    onError: e => setWordsError(errMsg(e, 'This could not be searched')),
+  })
+  if (useOnChange([globalQ])) { setWords(null); setWordsError(null) }
+  const ask = () => { if (globalQ.length >= 2 && !understand.isPending) { setWordsError(null); understand.mutate(globalQ) } }
+  const filtersSet = !!words && !!(words.from || words.to || words.min != null || words.max != null || words.direction || words.transfers || words.accounts.length || words.terms.length)
   const settledQ = useDebounced(globalQ, 250)
   const [globalLimit, setGlobalLimit] = usePersist<number>('register_search_limit', 50)  // 0 = all
   const globalSearchQuery = useQuery({
-    queryKey: ['global-search', settledQ, globalLimit],
-    queryFn: () => searchAllTransactions(settledQ, globalLimit),
-    enabled: settledQ.length >= 2,
+    queryKey: ['global-search', settledQ, globalLimit, words],
+    queryFn: () => words ? searchFiltered(words, globalLimit) : searchAllTransactions(settledQ, globalLimit),
+    enabled: words ? filtersSet : settledQ.length >= 2,
     staleTime: 30_000,
     // Another number of results keeps the current ones on screen until the new list is there.
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === settledQ ? prev : undefined),
@@ -897,9 +910,14 @@ export default function Register() {
                 placeholder="Payee, description, category…"
                 value={globalSearch}
                 onChange={e => setGlobalSearch(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && ask()}
               />
+              {!words && <Button size="sm" variant="secondary" disabled={understand.isPending} onClick={ask} title="Such as: restaurants last summer over €50">
+                {understand.isPending ? <Spinner size={13} /> : <Sparkles size={13} />} In your own words</Button>}
               <button onClick={() => setGlobalOpen(false)} className="text-slate-400 hover:text-slate-600"><X size={16} /></button>
             </div>
+            {words && <WordFilterChips filters={words} onChange={setWords} />}
+            {wordsError && <p className="px-4 py-2 text-sm text-red-600">{wordsError}</p>}
             {globalResults.length > 0 && (
               <div className="flex flex-wrap gap-x-5 gap-y-1.5 px-4 py-2 border-b border-slate-100 bg-slate-50 text-xs">
                 {globalSummary.map(([currency, s]) => (
@@ -938,7 +956,7 @@ export default function Register() {
             >
               {globalLoading && !globalResults.length && <div className="flex justify-center py-8"><Spinner /></div>}
               {!globalLoading && !globalResults.length && (
-                <div className="text-center text-sm text-slate-400 py-10">No results for "{globalQ}"</div>
+                <div className="text-center text-sm text-slate-400 py-10">{words && !filtersSet ? 'Oikos found nothing to look for in these words.' : words ? 'Nothing fits all of this. Remove one of the filters above.' : <>No results for "{globalQ}". Press Enter to search in your own words.</>}</div>
               )}
               {globalResults.slice(0, globalShown).map((row, i) => (
                 <button

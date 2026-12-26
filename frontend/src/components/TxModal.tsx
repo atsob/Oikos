@@ -4,13 +4,15 @@ import { getPayeeTopCategories } from '@/lib/api'
 import { Input, Button, AccountOptions, AmountCalculator } from '@/components/ui'
 import { LabelPicker } from '@/components/LabelPicker'
 import { Attachments } from '@/components/Attachments'
+import { ExplainWindow } from '@/components/Explain'
+import { ReadDocument } from '@/components/ReadDocument'
 import { joinLabels } from '@/lib/labels'
 import { useEscapeKey } from '@/lib/uiHooks'
 import { fmtEur, cn } from '@/lib/utils'
 import { getSettings } from '@/lib/settings'
 import { CASH_ACCOUNT_TYPES } from '@/lib/accountTypes'
-import { Plus, X, Save, ArrowLeftRight, Copy } from 'lucide-react'
-import { api } from '@/lib/api'
+import { Plus, X, Save, ArrowLeftRight, Copy, Lightbulb } from 'lucide-react'
+import { api, type DocumentRead } from '@/lib/api'
 import { CATEGORY_TYPES, PERIODICITIES, today } from '@/lib/txModal'
 
 /** The n instalment amounts of a series whose instalment is `amount`, in whole cents, as card issuers book them: each is the
@@ -302,9 +304,24 @@ export function TxModal({
   installmentCount, setInstallmentCount,
   installmentFreq, setInstallmentFreq,
 }: ModalProps) {
-  useEscapeKey(onClose)
   const set = (k: keyof TxForm, v: unknown) => onFormChange({ ...form, [k]: v })
   const [showInactiveTargets, setShowInactiveTargets] = useState(false)
+  const [explain, setExplain] = useState(false)
+  const [newShop, setNewShop] = useState<string | null>(null)        // read from a document, and no payee yet
+  const fillFrom = (d: DocumentRead, total: number | null, files: File[]) => {
+    onFormChange({ ...form, is_transfer: false, date: d.date ?? form.date, total_amount: total != null ? String(-total) : form.total_amount,
+      payees_id: d.payee ? String(d.payee.id) : form.payees_id, categories_id: d.payee?.category_id ? String(d.payee.category_id) : form.categories_id,
+      description: form.description || [d.about, d.number].filter(Boolean).join(' '), files: [...(form.files ?? []), ...files] })
+    setNewShop(d.payee ? null : d.shop)
+  }
+  const addShop = async () => {
+    if (!newShop) return
+    try {
+      const { data } = await api.post('/static-data/payees', { name: newShop })
+      onPayeeCreated({ id: data.id, name: newShop })
+      onFormChange({ ...form, payees_id: String(data.id) })
+    } finally { setNewShop(null) }
+  }
 
   // Switching to Transfer auto-fills the configured default payee (Settings →
   // Transfers) when none is chosen yet, so most transfers need no payee typing
@@ -327,6 +344,7 @@ export function TxModal({
     }
   }
 
+  useEscapeKey(explain ? () => setExplain(false) : onClose)
   const payeeId = form.payees_id ? Number(form.payees_id) : null
   const { data: topCats = [] } = useQuery({
     queryKey: ['payee-top-categories', payeeId],
@@ -375,10 +393,14 @@ export function TxModal({
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-xl max-h-[92dvh] overflow-y-auto">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
           <h2 className="text-base font-semibold">{form.id ? 'Edit Transaction' : 'New Transaction'}</h2>
+          {form.id && <button type="button" onClick={() => setExplain(true)} className="ml-auto mr-4 inline-flex items-center gap-1 text-sm text-blue-600 hover:underline"><Lightbulb size={14} /> Explain</button>}
+          {form.id && explain && <ExplainWindow what={{ tx: form.id }} onClose={() => setExplain(false)} />}
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
         </div>
 
         <div className="px-5 py-4 space-y-3">
+          {!form.id && <ReadDocument onFill={fillFrom} onAttached={onClose} />}
+          {newShop && !form.payees_id && <p className="text-xs text-slate-600">No payee is called “{newShop}” yet. Choose one below, or <button type="button" className="text-blue-600 hover:underline" onClick={() => void addShop()}>add it as a payee</button>.</p>}
           {/* Transfer toggle */}
           <div className="flex gap-2">
             <button

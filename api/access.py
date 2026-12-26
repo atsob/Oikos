@@ -138,6 +138,7 @@ RULES: list[Rule] = [
     # Cash Register
     _r("GET", r"^/api/register/transactions(/ids)?$", query_account="account_id"),
     _r("GET", r"^/api/register/search$"),                                          # the global search: over the user's accounts, through the scoped views
+    _r("POST", r"^/api/register/search/(words|filtered)$", reads=True),                # the same in the user's own words
     _r("GET", r"^/api/register/transactions/(?P<id>\d+)(/splits)?$", rows="tx_path"),
     _r("POST", r"^/api/register/transactions$", write=True, body_accounts=True),
     _r("PUT", r"^/api/register/transactions/(?P<id>\d+)$", write=True, body_accounts=True, rows="tx_path"),
@@ -151,6 +152,10 @@ RULES: list[Rule] = [
     _r("GET", r"^/api/register/transactions/(?P<id>\d+)/attachments(/\d+)?$", rows="tx_path"),
     _r("POST", r"^/api/register/transactions/(?P<id>\d+)/attachments$", write=True, rows="tx_path"),
     _r("DELETE", r"^/api/register/transactions/(?P<id>\d+)/attachments/\d+$", write=True, rows="tx_path"),
+    _r("GET", r"^/api/explain/transaction/(?P<id>\d+)$", rows="tx_path"),
+    _r("POST", r"^/api/ai/read-document$", write=True),                                # to fill in a form: of no use to a read-only user
+    _r("GET", r"^/api/explain/budget$"),
+    _r("GET", r"^/api/explain/net-worth$", query_accounts=("account_ids",)),
     # Labels: the names are everyone's, like the categories'; what they add up to is over the user's accounts. Making and changing them stays with the admin.
     _r("GET", r"^/api/labels(/report|/\d+/lines)?$"),
     _r("POST", r"^/api/register/transfers$", write=True, body_accounts=True),

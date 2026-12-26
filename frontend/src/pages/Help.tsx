@@ -438,6 +438,21 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           at the top when you arrive this way, returning to the exact report and state you came from.
         </Note>
         <Note>
+          <b>Search in your own words.</b> Type a sentence in the search box at the top right, for example <i>restaurants last summer over €50</i> or <i>transfers from my savings since March</i>, and press <b>Enter</b> or
+          <b> In your own words</b>. Oikos shows what it understood as filters: dates, amount, money in or out, accounts, and the words, looked for in the payee, description, memo and category. Take one off with its cross.
+          For a word like <i>restaurants</i> the AI adds the category it stands for; <b>word only</b> removes that. The AI sees your words and the names of your categories, never a transaction, and without it the search still works.
+        </Note>
+        <Note>
+          <b>Read a document.</b> In a new transaction, choose a bill, receipt or order as a PDF or a saved e-mail (.eml). The AI finds the shop, date, total and number, and <b>Fill in the form</b> puts them in; the PDF is attached
+          when you save. Check them first: tax statements with large tables are the hardest, so <b>Total</b> also lists the other amounts in the document. If a payment of that amount is already there, for instance from the bank, you can attach the file to it
+          instead. In a new Home Inventory item it lists the products: use one, or save several as separate items. A scan or a photo has no text in it, so it can be attached but not read. With the local AI the document stays on your server; with a hosted one, its text is sent there.
+        </Note>
+        <Note>
+          <b>Explain.</b> A transaction's window compares it with the earlier ones of that payee: usual amount, last time, the largest so far, a possible double charge, and how its category stands that month. <b>Why?</b> in Budget &amp; Spending, under
+          Progress per Category, shows which payees and payments a category is made of and what grew against last year. <b>Why did it change?</b> in Net Worth splits a change between two dates into what you saved, investments, pension and property.
+          These are looked up in your data, not written by an AI.
+        </Note>
+        <Note>
           The <b>search box in the top-right header</b> (separate from the account-scoped search below the
           filters) searches every account at once, and shows each transaction's labels. Clicking a result jumps to that account and transaction
           directly — the date range narrows automatically to make sure the transaction is actually on screen,

@@ -46,6 +46,7 @@ import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { fmtEur, fmtPct, fmtNum, fmtDate, fmtDateOrMonth, plotLayout, todayLocal, toLocalISODate, daysAgoLocal } from '@/lib/utils'
 import { confirmDelete } from '@/lib/changes'
 import { asOneAction } from '@/lib/api'
+import { ExplainNetWorth, ExplainWindow } from '@/components/Explain'
 import { getCurrencySymbol } from '@/lib/settings'
 import { ExportingContext, GridExportRegistry, exportReport, useExporting, type GridEntry } from '@/lib/exportTable'
 import { LINKABLE_ACCOUNT_TYPES, isAssetAccount } from '@/lib/accountTypes'
@@ -890,6 +891,7 @@ function NetWorthSection() {
         </div>
         <ChkBox label="Show zero-balance accounts" checked={showZeroBalance} onChange={setShowZeroBalance} />
         <ChkBox label="Show inactive accounts" checked={showInactive} onChange={setShowInactive} />
+        {allPeriods.length > 0 && <ExplainNetWorth start={allPeriods[allPeriods.length - 2] ?? effStart} end={allPeriods[allPeriods.length - 1]} accounts={presetAccountIds} />}
       </div>
 
       {/* Account Selection */}
@@ -8534,6 +8536,7 @@ function BudgetReport() {
   const [budgetEdits, setBudgetEdits] = useState<Record<number, string>>({})
   const [saveMsg, setSaveMsg] = useState<string | null>(null)
   const [drillCat, setDrillCat] = useState<string | null>(null)
+  const [why, setWhy] = useState<number | null>(null)
   const [copyFromYear, setCopyFromYear] = useState(now.getFullYear() - 1)
   const [copySource, setCopySource] = useState<'budget' | 'actual'>('budget')
   // Prorated: each annual budget is cut to the part of the year gone by, so a category is judged against where it should be by today.
@@ -8850,6 +8853,7 @@ function BudgetReport() {
       {budgetedRows.length > 0 && (
         <div>
           <h3 className="text-sm font-semibold text-slate-700 mb-3">Progress per Category</h3>
+          {why != null && <ExplainWindow what={{ year, category: why }} onClose={() => setWhy(null)} />}
           <div className="space-y-3">
             {budgetedRows.map((r, i) => {
               const budget = budgetOf(r) + carriedOf(r)
@@ -8862,6 +8866,7 @@ function BudgetReport() {
                   <div className="flex justify-between text-xs mb-1">
                     <span className={`font-medium ${over ? 'text-red-600' : 'text-slate-700'}`}>
                       {over ? '🔴' : '🟢'} {String(r.categories_name)}
+                      <button type="button" className="ml-2 font-normal text-blue-600 hover:underline" onClick={() => setWhy(Number(r.categories_id))}>Why?</button>
                     </span>
                     <span className="tabular-nums text-slate-500">
                       {fmtEur(actual)} / {fmtEur(budget)}

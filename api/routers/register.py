@@ -845,13 +845,7 @@ def create_transfer(data: dict):
         conn.close()
 
 
-@router.get("/search")
-def search_all_transactions(
-    q: str = Query(..., min_length=2),
-    limit: int = Query(50, ge=0),
-):
-    """Full-text search across all accounts and transactions, newest first. limit=0 returns every match;
-    `matches` on each row is how many there are in all, also when the list is cut."""
+def _found(where: str, params: dict, limit: int) -> list:
     query = f"""
         WITH RECURSIVE cat_tree AS (
             SELECT categories_id, categories_name::TEXT AS full_path, categories_id_parent
@@ -883,15 +877,45 @@ def search_all_transactions(
         LEFT JOIN Payees p ON t.payees_id = p.payees_id
         LEFT JOIN first_split fs ON fs.transactions_id = t.transactions_id
         LEFT JOIN cat_tree ct ON ct.categories_id = fs.categories_id
-        WHERE {_MATCHES}
+        WHERE {where}
         ORDER BY t.date DESC, t.transactions_id DESC
         LIMIT %(limit)s
     """
     with get_db() as conn:
-        df = pd.read_sql(query, conn, params={**_search_params(q), "limit": limit or None})
+        df = pd.read_sql(query, conn, params={**params, "limit": limit or None})
     extras = labels.marks([int(i) for i in df["id"]])
     df["labels"] = [extras.get(int(i), ([], 0))[0] for i in df["id"]]
     return _df_to_list(df)
+
+
+@router.get("/search")
+def search_all_transactions(
+    q: str = Query(..., min_length=2),
+    limit: int = Query(50, ge=0),
+):
+    """Full-text search across all accounts and transactions, newest first. limit=0 returns every match;
+    `matches` on each row is how many there are in all, also when the list is cut."""
+    return _found(_MATCHES, _search_params(q), limit)
+
+
+# Search in your own words (ai/word_search.py): the first call turns the sentence into filters, the second finds what they match
+@router.post("/search/words")
+def understand_search(data: dict):
+    from ai.word_search import understand
+    text = str(data.get("text") or "").strip()
+    if len(text) < 2:
+        raise HTTPException(400, "Type what you are looking for")
+    return understand(text)
+
+
+@router.post("/search/filtered")
+def search_filtered(data: dict):
+    from ai.word_search import where
+    try:
+        sql, params = where(data.get("filters") or {})
+        return _found(sql, params, max(0, int(data.get("limit") or 0)))
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "These filters cannot be used")
 
 
 @router.post("/clear")

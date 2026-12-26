@@ -5,6 +5,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-27
 
 ### Added
+- **Cash Register: search in your own words.** Type *restaurants last summer over €50* in the search box and press Enter. Oikos turns it into filters you can see and take off one by one, over all your accounts.
+- **Read a document.** In a new transaction or Home Inventory item, choose a bill, receipt or order as a PDF or saved e-mail: the shop, date, total and products are filled in for you to check. If the payment is already in the register, the file can be attached to it instead.
+- **Explain this.** A transaction shows how it compares with earlier ones, a category in Budget & Spending why it stands where it does, and Net Worth what is behind a change between two dates.
 - **Import & Reconcile: suggested payees and categories.** For a new bank row that no payee rule fills in, Oikos shows what the same or a similar bank text was given before, with the reason; one click takes it, and another makes it a rule. It learns from every Apply, also from rows matched to transactions you typed in. For shops it has never seen, **Ask the AI** picks from your own payees and categories.
 - **Static Data: Clean-up.** A new tab lists payees that are probably one under two names, and transactions whose category does not fit their payee. Merge two payees, choosing which name stays, or give a transaction the usual category with one click; what you say is right is not asked again. Nothing changes by itself.
 

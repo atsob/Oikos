@@ -1,5 +1,5 @@
 """AI assistant endpoint."""
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
 router = APIRouter()
@@ -107,3 +107,19 @@ async def ask_ai(req: AskRequest):
         raise HTTPException(504, "AI request timed out after 10 minutes")
     except Exception as e:
         raise HTTPException(503, f"AI unavailable: {e}")
+
+
+@router.post("/read-document")
+async def read_document(file: UploadFile = File(...)):
+    """What a bill, receipt or order says, to fill in a new transaction or inventory item (ai/read_document.py). Saves nothing."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ai.read_document import read
+    from database.attachments import MAX_BYTES
+    data = await file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(400, "The file is larger than 10 MB.")
+    try:
+        return await run_in_threadpool(read, file.filename or "", data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))

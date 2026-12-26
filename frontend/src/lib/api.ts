@@ -444,6 +444,27 @@ export const exportReportXlsx = (payload: unknown): Promise<Blob> =>
 export const searchAllTransactions = (q: string, limit = 50) =>
   api.get('/register/search', { params: { q, limit } }).then(r => r.data)
 
+// Search in your own words (ai/word_search.py)
+export interface WordFilters { from: string | null; to: string | null; min: number | null; max: number | null; direction: 'in' | 'out' | null; transfers: boolean
+  accounts: { id: number; name: string }[]; terms: { word: string; categories: { id: number; name: string; ai?: boolean }[] }[] }
+export const understandSearch = (text: string): Promise<WordFilters> => api.post('/register/search/words', { text }).then(r => r.data)
+export const searchFiltered = (filters: WordFilters, limit = 50) => api.post('/register/search/filtered', { filters, limit }).then(r => r.data)
+
+// Explain this (database/explain.py)
+export interface Explanation { title: string; main: string; facts: string[] }
+export type ExplainWhat = { tx: number } | { year: number; category: number } | { start: string; end: string; accounts?: number[] }
+export const getExplanation = (w: ExplainWhat): Promise<Explanation> => (
+  'tx' in w ? api.get(`/explain/transaction/${w.tx}`)
+    : 'year' in w ? api.get('/explain/budget', { params: { year: w.year, categories_id: w.category } })
+      : api.get('/explain/net-worth', { params: { start: w.start, end: w.end, account_ids: w.accounts?.join(',') ?? '' } })).then(r => r.data)
+
+// Read a document (ai/read_document.py)
+export interface DocumentRead { kind: string; shop: string | null; date: string | null; due: string | null; total: number | null; other_total: number | null; amounts: number[]; currency: string
+  number: string | null; about: string | null; items: { name: string; quantity: number; price: number | null }[]; ai: boolean
+  payee: { id: number; name: string; category_id: number | null } | null
+  already: { id: number; date: string; accounts_id: number; account: string; payee: string | null; description: string | null; amount: number; files: number }[] }
+export const readDocument = (file: File): Promise<DocumentRead> => { const f = new FormData(); f.append('file', file); return api.post('/ai/read-document', f).then(r => r.data) }
+
 export const clearAccount = (account_id: number, up_to_date: string) =>
   api.post('/register/clear', { account_id, up_to_date }).then(r => r.data)
 
