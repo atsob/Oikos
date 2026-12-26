@@ -1631,6 +1631,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Your homes, vehicles and other assets (accounts of the type Real Estate, Vehicle or Asset) at the value they have in Net Worth, with the day each was last checked. For admins only.
           An <b>alert</b> on the Dashboard (Events group) reminds you when one was not checked for 12 months; change that in Tools → System → App Settings → <b>Asset Values</b>, or for one asset in its <b>Settings</b>.
           Nothing changes until you accept it: a new value is entered in the account as a <b>Balance Adjustment</b>, which is not income or spending and can be undone in Tools → Database → <b>Change History</b>.
+          In the <b>Settings</b> of an asset you can choose a <b>category when the value falls</b>. The entry of a lower value then gets it and counts as a cost in Income &amp; Expense; Net Worth is the same either way.
+          It makes sense for what wears out with use (a car, a yacht, equipment: for example Automobile : Depreciation), and less for homes, watches, jewellery or art, whose value follows the market.
         </P>
         <P>
           <b>Real estate</b> — press <b>Check value</b> and type the value from your latest property tax statement (ENFIA in Greece), or the value you prefer to use. If it is the same, <b>Value is right</b> saves only the date.

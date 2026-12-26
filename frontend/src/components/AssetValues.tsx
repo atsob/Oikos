@@ -2,13 +2,20 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, X } from 'lucide-react'
 import { AccountLink, Badge, Button, Input, Select, Spinner } from '@/components/ui'
-import { getAssetValues, saveAssetSettings, saveAssetValue, type AssetValue, type AssetValues as Data } from '@/lib/api'
+import { CategorySelect } from '@/components/TxModal'
+import { getAssetValues, getCategories, saveAssetSettings, saveAssetValue, type AssetValue, type AssetValues as Data } from '@/lib/api'
 import { useEscapeKey } from '@/lib/uiHooks'
 import { fmtCur, fmtDate, todayLocal } from '@/lib/utils'
 
 // Reports → Asset Values: homes, cars and valuables. The value is the account's balance, in net worth; the market estimate counts nowhere. Server side: database/asset_values.py.
 
 const GROUPS = [['Real Estate', 'Real estate'], ['Vehicle', 'Vehicles'], ['Asset', 'Other assets']] as const
+// Whether a loss of value is a cost depends on why it happens: wear, or the market
+const LOSS_ADVICE = {
+  Vehicle: 'Makes sense for most cars, motorbikes and boats: they lose value as you use them, so the loss is a cost of having one, like fuel or insurance. Choose for example Automobile : Depreciation. For a classic that keeps or gains value, leave it empty.',
+  'Real Estate': 'Usually better left empty: a home’s value follows the market or the tax tables, and no money is spent when it falls. With a category, a new tax value could look like thousands of spending in one month.',
+  Asset: 'It depends. Yes for things that wear out with use, such as a yacht, a camper, tools or equipment. Better left empty for watches, jewellery, art and collectibles, whose value follows the market.',
+} as const
 const ERR = (e: unknown, fallback: string) => e instanceof Error ? e.message : fallback
 const text = (v: number | null | undefined) => v == null ? '' : String(v)
 const host = (link: string) => { try { return new URL(link).hostname.replace(/^www\./, '') } catch { return 'the link' } }
@@ -78,7 +85,7 @@ function CheckWindow({ a, discount: usual, onClose, onSettings }: { a: AssetValu
         <Label label={`Value (${a.currency})`}><Input type="number" step="0.01" min={0} value={value} onChange={e => setTyped(e.target.value)} /></Label>
         <Label label="On"><Input type="date" value={date} max={todayLocal()} onChange={e => setDate(e.target.value)} /></Label>
       </div>
-      <p className="text-xs text-slate-400">{same ? 'The value stays as it is; only the date of the check is saved.' : 'The difference is entered in the account as a Balance Adjustment, not as income or spending. You can undo it in Tools → Database → Change History.'}</p>
+      <p className="text-xs text-slate-400">{same ? 'The value stays as it is; only the date of the check is saved.' : `The difference is entered in the account as a Balance Adjustment, ${a.loss_category && Number(value) < a.value ? `under ${a.loss_category}` : 'not as income or spending'}. You can undo it in Tools → Database → Change History.`}</p>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="flex justify-end gap-2"><Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
         <Button size="sm" disabled={saving || value.trim() === ''} onClick={() => void save()}>{saving ? 'Saving…' : same ? 'Value is right' : 'Save new value'}</Button></div>
@@ -90,7 +97,8 @@ function SettingsWindow({ a, data, onClose }: { a: AssetValue; data: Data; onClo
   const qc = useQueryClient()
   const home = a.type === 'Real Estate'
   const [f, setF] = useState({ link: a.link ?? '', notes: a.notes ?? '', remind_months: text(a.remind_months), yearly_pct: text(a.yearly_pct), discount_pct: text(a.discount_pct),
-    market_value: text(a.market?.value), market_date: a.market?.date ?? '', index_country: a.index_country ?? '' })
+    market_value: text(a.market?.value), market_date: a.market?.date ?? '', index_country: a.index_country ?? '', loss_category_id: text(a.loss_category_id) })
+  const { data: categories = [] } = useQuery<Record<string, unknown>[]>({ queryKey: ['categories'], queryFn: () => getCategories() })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF(o => ({ ...o, [k]: e.target.value }))
@@ -112,6 +120,12 @@ function SettingsWindow({ a, data, onClose }: { a: AssetValue; data: Data; onClo
         {!home && <Label label="Loses a year (%)"><Input type="number" min={0} max={90} step="0.1" value={f.yearly_pct} onChange={set('yearly_pct')} placeholder={a.yearly_found != null ? `${a.yearly_found}, from its past values` : 'none'} /></Label>}
       </div>
       <p className="text-xs text-slate-400">0 months = no reminder.{!home && ' 0% a year = no suggestion of a lower value.'}</p>
+      <div className="border-t border-slate-100 pt-3 space-y-2">
+        <p className="text-sm font-medium text-slate-700">Category when the value falls (optional)</p>
+        <CategorySelect className="sm:max-w-sm" value={f.loss_category_id} onChange={v => setF(o => ({ ...o, loss_category_id: v }))} categories={categories} />
+        <p className="text-xs text-slate-500">{LOSS_ADVICE[a.type]}</p>
+        <p className="text-xs text-slate-400">Net Worth is the same either way. With a category, the loss also counts as a cost in Income &amp; Expense; with none, it does not. A higher value never gets one, and past entries stay as they are.</p>
+      </div>
       {home && (
         <div className="border-t border-slate-100 pt-3 space-y-3">
           <div><p className="text-sm font-medium text-slate-700">Market estimate (optional)</p>

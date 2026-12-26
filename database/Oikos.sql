@@ -1890,7 +1890,8 @@ CREATE TABLE IF NOT EXISTS Asset_Valuations (
     Notes         TEXT,
     Market_Value  NUMERIC(14,2),            -- an estimate shown next to the value, not in net worth
     Market_Date   DATE,
-    Index_Country VARCHAR(2)
+    Index_Country VARCHAR(2),
+    Loss_Category_Id INTEGER REFERENCES Categories(Categories_Id) ON DELETE SET NULL  -- given to the entry of a lower value; NULL = none
 );
 
 CREATE TABLE IF NOT EXISTS Asset_Value_Checks (

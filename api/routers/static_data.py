@@ -382,6 +382,7 @@ def merge_categories(data: dict):
         cur.execute("UPDATE Recurring_Template_Splits SET Categories_Id=%s WHERE Categories_Id=%s", (target_id, source_id))
         cur.execute("UPDATE Payees SET Categories_Id_Default=%s WHERE Categories_Id_Default=%s", (target_id, source_id))
         cur.execute("UPDATE Payee_Rules SET Categories_Id=%s WHERE Categories_Id=%s", (target_id, source_id))
+        cur.execute("UPDATE Asset_Valuations SET Loss_Category_Id=%s WHERE Loss_Category_Id=%s", (target_id, source_id))
         cur.execute("DELETE FROM Annual_Budgets WHERE Categories_Id=%s", (source_id,))
         cur.execute("DELETE FROM Budgets WHERE Categories_Id=%s", (source_id,))
         cur.execute("DELETE FROM Categories WHERE Categories_Id=%s", (source_id,))

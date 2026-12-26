@@ -2,7 +2,7 @@
 quick check against prices you look up, and an estimate of a home's market value that follows a house price index.
 
 The value is the balance of the asset's account, so it counts in net worth. Nothing changes it but you: a new value is booked as a "Balance Adjustment" for the
-difference, like one typed in the Cash Register, and can be undone the same way. The market estimate is shown next to it and counts nowhere.
+difference, like one typed in the Cash Register, and can be undone the same way. A loss gets the category chosen for that asset, if any. The market estimate is shown next to it and counts nowhere.
 """
 from __future__ import annotations
 
@@ -43,8 +43,10 @@ SCHEMA = [
         Notes         TEXT,
         Market_Value  NUMERIC(14,2),
         Market_Date   DATE,
-        Index_Country VARCHAR(2)
+        Index_Country VARCHAR(2),
+        Loss_Category_Id INTEGER REFERENCES Categories(Categories_Id) ON DELETE SET NULL
     )""",
+    "ALTER TABLE Asset_Valuations ADD COLUMN IF NOT EXISTS Loss_Category_Id INTEGER REFERENCES Categories(Categories_Id) ON DELETE SET NULL",
     """CREATE TABLE IF NOT EXISTS Asset_Value_Checks (
         Asset_Value_Checks_Id SERIAL PRIMARY KEY,
         Accounts_Id     INTEGER NOT NULL REFERENCES Accounts(Accounts_Id) ON DELETE CASCADE,
@@ -101,6 +103,17 @@ def default_months() -> int:
     return max(0, _get_app_setting_lead_days("assetCheckMonths", DEFAULT_MONTHS))
 
 
+def _category_path(cur, category_id: int | None) -> str | None:
+    """The full name of the category an asset's loss gets, e.g. "Automobile : Depreciation"."""
+    cur.execute("""WITH RECURSIVE up AS (
+                       SELECT Categories_Name::text AS path, Categories_Id_Parent FROM Categories WHERE Categories_Id = %s
+                       UNION ALL
+                       SELECT p.Categories_Name || ' : ' || up.path, p.Categories_Id_Parent FROM up JOIN Categories p ON p.Categories_Id = up.Categories_Id_Parent
+                   ) SELECT path FROM up WHERE Categories_Id_Parent IS NULL""", (category_id,))
+    row = cur.fetchone()
+    return row[0] if row else None
+
+
 def yearly_loss(points: list[tuple[date, float]]) -> float | None:
     """% lost a year between the first value (once a purchase paid in parts is complete) and the latest, or None when it did not fall or the time is too short.
     `points` = the value after each day it changed, oldest first."""
@@ -124,7 +137,7 @@ def _accounts(cur, account_id: int | None = None) -> list[dict]:
     cur.execute(f"""
         SELECT a.Accounts_Id AS id, a.Accounts_Name AS name, a.Accounts_Type::text AS type, c.Currencies_ShortName AS currency,
                (SELECT MAX(k.Checked_On) FROM Asset_Value_Checks k WHERE k.Accounts_Id = a.Accounts_Id AND {KEPT}) AS last_checked, v.Remind_Months, v.Yearly_Pct::float AS yearly_pct, v.Discount_Pct::float AS discount_pct, v.Link, v.Notes,
-               v.Market_Value::float AS market_value, v.Market_Date, v.Index_Country,
+               v.Market_Value::float AS market_value, v.Market_Date, v.Index_Country, v.Loss_Category_Id,
                (SELECT MAX(t.Date) FROM Transactions t WHERE t.Accounts_Id = a.Accounts_Id AND t.Date <= CURRENT_DATE AND NOT COALESCE(t.Is_Draft, FALSE)) AS last_entry,
                COALESCE((SELECT SUM(t.Total_Amount) FROM Transactions t WHERE t.Accounts_Id = a.Accounts_Id AND t.Date <= CURRENT_DATE
                          AND NOT COALESCE(t.Is_Draft, FALSE)), 0)::float AS value
@@ -176,6 +189,7 @@ def _describe(cur, a: dict, months: int) -> dict:
             "last_entry": a["last_entry"].isoformat() if a["last_entry"] else None, "due_on": due_on.isoformat() if due_on else None,
             "due": bool(due_on and due_on <= today and abs(a["value"]) >= 0.005), "remind_months": a["remind_months"], "yearly_pct": a["yearly_pct"], "yearly_found": found,
             "suggested": suggested, "discount_pct": a["discount_pct"], "link": a["link"], "notes": a["notes"], "index_country": a["index_country"],
+            "loss_category_id": a["loss_category_id"], "loss_category": _category_path(cur, a["loss_category_id"]),
             "market": _estimate(cur, a), "checks": checks}
 
 
@@ -207,8 +221,12 @@ def save_settings(account_id: int, data: dict) -> None:
     vals = {"Remind_Months": None if months is None else int(months), "Yearly_Pct": _num(data.get("yearly_pct"), "The yearly loss", 0, 90),
             "Discount_Pct": _num(data.get("discount_pct"), "The percentage taken off", 0, 90), "Link": clean_link(data.get("link")),
             "Notes": str(data.get("notes") or "").strip()[:1000] or None, "Market_Value": market, "Market_Date": on if market else None, "Index_Country": country if market else None}
+    category = _num(data.get("loss_category_id"), "The category", 0, 2**31 - 1)
+    vals["Loss_Category_Id"] = int(category) if category else None
     with db.get_db() as conn, conn.cursor() as cur:
         _one(cur, account_id)
+        if vals["Loss_Category_Id"] and not _category_path(cur, vals["Loss_Category_Id"]):
+            raise ValueError("That category no longer exists. Choose another one.")
         cols = list(vals)
         cur.execute(f"""INSERT INTO Asset_Valuations (Accounts_Id, {', '.join(cols)}) VALUES (%s, {', '.join(['%s'] * len(cols))})
                         ON CONFLICT (Accounts_Id) DO UPDATE SET {', '.join(f'{c} = EXCLUDED.{c}' for c in cols)}""", [account_id, *vals.values()])
@@ -252,6 +270,8 @@ def set_value(account_id: int, data: dict) -> dict:
                            VALUES (%s, %s, %s, 'Balance Adjustment', %s, TRUE) RETURNING Transactions_Id""",
                         (account_id, on, _get_or_create_payee_in_cur(cur, "Balance Adjustment"), diff))
             tx = cur.fetchone()[0]
+            if diff < 0 and a["loss_category_id"]:
+                cur.execute("INSERT INTO Splits (Transactions_Id, Categories_Id, Amount) VALUES (%s, %s, %s)", (tx, a["loss_category_id"], diff))
         cur.execute("""INSERT INTO Asset_Value_Checks (Accounts_Id, Checked_On, Old_Value, New_Value, Prices, Discount_Pct, Transactions_Id)
                        VALUES (%s, %s, %s, %s, %s, %s, %s)""", (account_id, on, old, value, json.dumps(prices) if prices else None, discount if prices else None, tx))
     return {"transactions_id": tx, "difference": diff if tx else 0}

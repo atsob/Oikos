@@ -294,6 +294,7 @@ export const reviewShopPrices = (ids: number[], use: boolean) => api.post('/inve
 export interface AssetValue {
   id: number; name: string; type: 'Real Estate' | 'Vehicle' | 'Asset'; currency: string; value: number; last_checked: string | null; last_entry: string | null; due_on: string | null; due: boolean
   remind_months: number | null; yearly_pct: number | null; yearly_found: number | null; suggested: number | null; discount_pct: number | null; link: string | null; notes: string | null; index_country: string | null
+  loss_category_id: number | null; loss_category: string | null
   market: { value: number; date: string | null; now: number | null; as_of: string | null } | null
   checks: { date: string; old: number; new: number; prices: number[] | null; discount_pct: number | null }[]
 }
