@@ -303,9 +303,8 @@ def _rest(start: str, end: str, ids: list[int] | None, total: float) -> list[dic
         f = flows.get(a) or {}
         change = accts[a]["change"] if a in accts else 0.0
         put_in = change - pnl.get(a, 0.0)       # what the result takes as money put into the securities, less money taken out
-        entries = sum(_f(f.get(k)) for k in ("cash", "units", "shares"))
+        entries = sum(_f(f.get(k)) for k in ("cash", "shares"))
         add("exercise", a, _f(f.get("exercise")))
-        add("units", a, _f(f.get("units")))
         add("shares", a, _f(f.get("shares")))
         add("other_cash", a, _f(f.get("other_cash")))
         add("valued", a, put_in - entries)
@@ -332,9 +331,8 @@ def _rest(start: str, end: str, ids: list[int] | None, total: float) -> list[dic
 REST_LINES = {
     "exercise": ("Stock options and share awards exercised", "Money or shares you received from them. The investment result does not count it."),
     "currency": ("Currency moves on foreign money", "The balance of accounts in another currency, worth more or less in euros than before."),
-    "valued": ("Positions valued differently", "Net worth and the investment result do not value these positions the same way. It happens with a share split when the older prices were not adjusted for it, and with a short position, which net worth does not count."),
+    "valued": ("Positions valued differently", "Net worth and the investment result do not value these positions the same way, mostly a short position, which net worth does not count."),
     "shares": ("Shares moved in or out", "Shares or coins that arrived or left without a purchase or sale. Between two of your own accounts, the two sides cancel out."),
-    "units": ("Income paid in units", "Income you received as more units, such as staking rewards. The investment result counts it as income and again in the value of the units, so it is taken off here."),
     "other_cash": ("Fees and interest of the broker", "Cash charged or paid by the broker that belongs to no security, so it is in no security's result."),
     "cash": ("Purchases and sales without matching cash", "What was bought and sold in the account differs from what your bank accounts paid and received: paid in another year, held as cash at the broker, or entered on one side only."),
     "uncounted": ("Entries that are neither income nor spending", "Entries with no category, or with a category of another type, in bank, cash, card and loan accounts."),
@@ -349,15 +347,13 @@ def _investment_flows(p: dict, ids) -> list[dict]:
         WITH e AS (
             SELECT i.Accounts_Id AS a, i.Action::text AS action, i.Securities_Id AS sec, i.Transactions_Id AS tx,
                    COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(fa.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(fs.FX_Rate, 1),
-                            CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + sg.n * COALESCE(i.Commission, 0) END * COALESCE(fs.FX_Rate, 1),
-                            (i.Quantity * hp.Close + sg.n * COALESCE(i.Commission, 0)) * COALESCE(fs.FX_Rate, 1), 0) * sg.n AS flow,
+                            CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + sg.n * COALESCE(i.Commission, 0) END * COALESCE(fs.FX_Rate, 1), 0) * sg.n AS flow,
                    COALESCE(i.Total_Amount_AccCur, 0) * COALESCE(fa.FX_Rate, 1) AS amount
             FROM Investments i JOIN Accounts a ON a.Accounts_Id = i.Accounts_Id
             LEFT JOIN Securities s ON s.Securities_Id = i.Securities_Id
-            CROSS JOIN LATERAL (SELECT CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN 1 WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -1 ELSE 0 END AS n) sg
+            CROSS JOIN LATERAL (SELECT CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN 1 WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -1 ELSE 0 END AS n) sg
             LEFT JOIN LATERAL (SELECT FX_Rate FROM Historical_FX WHERE Currencies_Id_1 = a.Currencies_Id AND Date <= i.Date ORDER BY Date DESC LIMIT 1) fa ON TRUE
             LEFT JOIN LATERAL (SELECT FX_Rate FROM Historical_FX WHERE Currencies_Id_1 = s.Currencies_Id AND Date <= i.Date ORDER BY Date DESC LIMIT 1) fs ON TRUE
-            LEFT JOIN LATERAL (SELECT Close FROM Historical_Prices WHERE Securities_Id = i.Securities_Id AND Date <= i.Date ORDER BY Date DESC LIMIT 1) hp ON i.Action = 'Reinvest'
             WHERE i.Date BETWEEN %(start)s AND %(end)s {'AND i.Accounts_Id = ANY(%(ids)s)' if ids else ''}),
         booked AS (      -- the bank side of what belongs to no security's result
             SELECT t.Accounts_Id_Target AS a, SUM(t.Total_Amount * COALESCE(f.FX_Rate, 1)) AS amount
@@ -365,8 +361,7 @@ def _investment_flows(p: dict, ids) -> list[dict]:
             LEFT JOIN LATERAL (SELECT FX_Rate FROM Historical_FX WHERE Currencies_Id_1 = b.Currencies_Id AND Date <= t.Date ORDER BY Date DESC LIMIT 1) f ON TRUE
             WHERE t.Date BETWEEN %(start)s AND %(end)s {'AND t.Accounts_Id = ANY(%(ids)s)' if ids else ''}
               AND t.Transactions_Id IN (SELECT tx FROM e WHERE tx IS NOT NULL AND (sec IS NULL OR action IN ('CashIn', 'CashOut', 'MiscInc'))) GROUP BY 1)
-        SELECT e.a, SUM(CASE WHEN sec IS NOT NULL AND action NOT IN ('Reinvest', 'ShrIn', 'ShrOut') THEN flow ELSE 0 END)::float AS cash,
-               SUM(CASE WHEN action = 'Reinvest' THEN flow ELSE 0 END)::float AS units,
+        SELECT e.a, SUM(CASE WHEN sec IS NOT NULL AND action NOT IN ('ShrIn', 'ShrOut') THEN flow ELSE 0 END)::float AS cash,
                SUM(CASE WHEN action IN ('ShrIn', 'ShrOut') THEN flow ELSE 0 END)::float AS shares,
                SUM(CASE WHEN action = 'Exercise' THEN e.amount ELSE 0 END)::float AS exercise,
                COALESCE(MAX(b.amount), 0)::float AS other_cash

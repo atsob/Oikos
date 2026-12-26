@@ -31,6 +31,7 @@ warnings.filterwarnings("ignore", message="pandas only supports SQLAlchemy conne
 import pandas as pd
 
 from config.settings import ENV_CONFIG
+from database.price_splits import SPLITS_CTE, price_on, prices_at
 from database.connection import get_connection
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -81,12 +82,8 @@ def _net_worth_as_of(conn, as_of_date: str) -> dict | None:
             ORDER BY Currencies_Id_1, Date DESC
         ),
         -- Prices on or before period end
-        prices AS (
-            SELECT DISTINCT ON (Securities_Id) Securities_Id, Close
-            FROM Historical_Prices
-            WHERE Date <= %s::date
-            ORDER BY Securities_Id, Date DESC
-        ),
+        price_day AS (SELECT %s::date AS day),
+        prices AS (""" + prices_at("(SELECT day FROM price_day)") + """),
         -- Cash / liability account balances reconstructed backwards to period_end
         account_totals AS (
             SELECT
@@ -335,23 +332,16 @@ def _gather_context(conn, month_start: str, month_end: str) -> str:
                     WHERE Accounts_Id = he.Accounts_Id AND Securities_Id = he.Securities_Id
                 ) inv ON true
             ),
+            """ + SPLITS_CTE + """,
             prices_fx AS (
                 SELECT
                     hh.*,
-                    COALESCE(hp_today.Close, 0)  AS price_today,
-                    COALESCE(hp_mtd.Close, 0)    AS price_mtd,
+                    COALESCE(""" + price_on("hh.Securities_Id", "hh.today") + """, 0) AS price_today,
+                    COALESCE(""" + price_on("hh.Securities_Id", "hh.mtd_start") + """, 0) AS price_mtd,
                     COALESCE(fx_today.FX_Rate, 1) AS fx_today,
                     COALESCE(fx_mtd.FX_Rate, 1)   AS fx_mtd
                 FROM historical_holdings hh
                 JOIN Securities s ON hh.Securities_Id = s.Securities_Id
-                LEFT JOIN LATERAL (
-                    SELECT
-                        MAX(Date) FILTER (WHERE Date <= hh.today)      AS d_today,
-                        MAX(Date) FILTER (WHERE Date <= hh.mtd_start)  AS d_mtd
-                    FROM Historical_Prices WHERE Securities_Id = hh.Securities_Id
-                ) pd ON true
-                LEFT JOIN Historical_Prices hp_today ON hp_today.Securities_Id = hh.Securities_Id AND hp_today.Date = pd.d_today
-                LEFT JOIN Historical_Prices hp_mtd   ON hp_mtd.Securities_Id   = hh.Securities_Id AND hp_mtd.Date   = pd.d_mtd
                 LEFT JOIN LATERAL (
                     SELECT
                         MAX(Date) FILTER (WHERE Date <= hh.today)      AS d_today,
@@ -367,7 +357,7 @@ def _gather_context(conn, month_start: str, month_end: str) -> str:
                     -- Converts each cash flow immediately using its specific historical transaction date FX rate
                     SUM(CASE WHEN i.Date > p.mtd_start AND i.Date <= p.today THEN
                         (CASE WHEN i.Action IN ('Buy', 'MiscExp') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share)
-                            WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share)
+                            WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share)
                             ELSE 0 END) * COALESCE(hfx.FX_Rate, 1)
                         ELSE 0 END) AS cf_mtd_eur
                 FROM periods p

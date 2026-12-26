@@ -4,6 +4,7 @@ from typing import Optional
 import math
 import threading
 import pandas as pd
+from database.price_splits import SPLITS_CTE, price_on
 from database.connection import get_db, get_connection
 from api.access import narrow_ids, scope_now, scope_sql   # a restricted user's Dashboard covers their own accounts only (api/access.py)
 
@@ -128,10 +129,11 @@ def get_net_worth(start_date: str = Query("2020-01-01"), account_ids: Optional[s
             (SELECT FX_Rate FROM Historical_FX WHERE Date <= dt.d AND Currencies_Id_1 = c.Currencies_Id ORDER BY Date DESC LIMIT 1) AS fx_rate
         FROM dates dt CROSS JOIN Currencies c
     ),
+    {SPLITS_CTE},
     daily_prices AS (
         SELECT dt.d AS date, s.Securities_Id,
-            (SELECT Close FROM Historical_Prices WHERE Date <= dt.d AND Securities_Id = s.Securities_Id ORDER BY Date DESC LIMIT 1) AS close
-        FROM dates dt CROSS JOIN Securities s
+            {price_on('s.Securities_Id', 'dt.d')} AS close
+        FROM dates dt CROSS JOIN (SELECT DISTINCT Securities_Id FROM Holdings) s
     ),
     final_calculation AS (
         SELECT dt.d AS date,
@@ -335,7 +337,7 @@ def get_account_breakdown(group: str = Query(...), account_ids: Optional[str] = 
         fx = """CASE WHEN cur.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE((
                     SELECT FX_Rate FROM Historical_FX WHERE Date <= dt.d AND Currencies_Id_1 = a.Currencies_Id ORDER BY Date DESC LIMIT 1), 1) END"""
         query = f"""
-        WITH dates AS (SELECT unnest(%(dates)s::date[]) AS d)
+        WITH dates AS (SELECT unnest(%(dates)s::date[]) AS d), {SPLITS_CTE}
         -- cash, savings, assets, loans, cards: the balance less what was booked after that day
         SELECT dt.d AS d, a.Accounts_Id AS id,
                (a.Accounts_Balance - COALESCE((SELECT SUM(Total_Amount) FROM Transactions t WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > dt.d), 0)) * {fx} AS v
@@ -355,7 +357,7 @@ def get_account_breakdown(group: str = Query(...), account_ids: Optional[str] = 
                SUM((h.Quantity - COALESCE((SELECT SUM(CASE WHEN i.Action IN ('Buy','Reinvest','ShrIn') THEN i.Quantity
                                                           WHEN i.Action IN ('Sell','ShrOut') THEN -i.Quantity ELSE 0 END)
                                            FROM Investments i WHERE i.Securities_Id = h.Securities_Id AND i.Accounts_Id = h.Accounts_Id AND i.Date > dt.d), 0))
-                   * COALESCE((SELECT Close FROM Historical_Prices p WHERE p.Date <= dt.d AND p.Securities_Id = h.Securities_Id ORDER BY p.Date DESC LIMIT 1), 0)
+                   * COALESCE({price_on('h.Securities_Id', 'dt.d')}, 0)
                    * CASE WHEN cs.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE((
                          SELECT FX_Rate FROM Historical_FX WHERE Date <= dt.d AND Currencies_Id_1 = s.Currencies_Id ORDER BY Date DESC LIMIT 1), 1) END)
         FROM dates dt CROSS JOIN Holdings h

@@ -25,9 +25,8 @@ EUR, restarted at the period's start:
 For each position realized + unrealized + income equals its value change in EUR
 minus the money put in, so the parts add up to the period's P&L.
 
-Quantities are kept as recorded; stored prices are split-adjusted (as downloaded),
-so a price at an earlier date is converted back to that date's unit count with the
-splits recorded between it and today — the same adjustment get_pnl() makes.
+Quantities are kept as recorded; a stored price that already includes a later split is
+converted back to its own day's unit count (database/price_splits.py), as in get_pnl().
 """
 from __future__ import annotations
 
@@ -36,6 +35,8 @@ from datetime import date, timedelta
 from typing import Optional
 
 import pandas as pd
+
+from database.price_splits import PRICE_SPLITS
 
 PERIODS = ("DTD", "WTD", "MTD", "QTD", "YTD", "1Y", "3Y", "5Y", "All")
 
@@ -75,6 +76,10 @@ class _Series:
         i = bisect_right(self.dates, d)
         return float(self.values[i - 1]) if i else None
 
+    def day(self, d: date) -> Optional[date]:
+        i = bisect_right(self.dates, d)
+        return self.dates[i - 1] if i else None
+
     def last(self) -> Optional[float]:
         return float(self.values[-1]) if self.values else None
 
@@ -86,24 +91,6 @@ def _series(df: pd.DataFrame, key_col: str, date_col: str, val_col: str) -> dict
     df = df.sort_values([key_col, date_col])
     for k, g in df.groupby(key_col):
         out[k] = _Series([pd.Timestamp(x).date() for x in g[date_col]], [float(v) for v in g[val_col]])
-    return out
-
-
-def _splits(df: pd.DataFrame) -> dict:
-    """securities_id → [(effective_date, ratio)], merging same-ratio records under 10
-    days apart (downloaded corporate actions sometimes carry one split twice) — the
-    same de-duplication get_pnl() applies."""
-    out: dict = {}
-    for sid, g in df.sort_values(["securities_id", "effective_date"]).groupby("securities_id"):
-        kept: list = []
-        for d, r in zip(g["effective_date"], g["ratio"]):
-            d = pd.Timestamp(d).date()
-            if not r or pd.isna(r):
-                continue
-            if any(abs((d - kd).days) <= 10 and abs(kr - float(r)) < 1e-9 for kd, kr in kept):
-                continue
-            kept.append((d, float(r)))
-        out[sid] = kept
     return out
 
 
@@ -162,12 +149,10 @@ def compute(conn, cid: int, period: str, today: Optional[date] = None) -> dict:
         "SELECT Currencies_Id_1 AS k, Date AS d, FX_Rate::float AS v FROM Historical_FX "
         "WHERE Currencies_Id_1 = ANY(%(ids)s) AND Date <= %(today)s",
         conn, params={"ids": cur_ids, "today": today}), "k", "d", "v")
-    splits = _splits(pd.read_sql(
-        "SELECT Securities_Id AS securities_id, Effective_Date AS effective_date, "
-        "Ratio_New::float / NULLIF(Ratio_Old, 0)::float AS ratio FROM Corporate_Actions "
-        "WHERE Action_Type IN ('Split', 'Reverse Split') AND Securities_Id = ANY(%(ids)s) "
-        "AND Effective_Date <= %(today)s",
-        conn, params={"ids": sec_ids, "today": today}))
+    splits: dict = {}                        # only those the stored prices include
+    for r in pd.read_sql(f"SELECT Securities_Id AS sid, Effective_Date AS d, ratio::float AS ratio, Raw_Until AS raw FROM ({PRICE_SPLITS}) ps "
+                         "WHERE Securities_Id = ANY(%(ids)s)", conn, params={"ids": sec_ids}).itertuples(index=False):
+        splits.setdefault(int(r.sid), []).append((r.d, float(r.ratio), r.raw))
 
     def rate(cur_id: int, d: date) -> Optional[float]:
         """Storage-base units per 1 unit of cur_id on d; the storage base itself has no
@@ -182,8 +167,9 @@ def compute(conn, cid: int, period: str, today: Optional[date] = None) -> dict:
         if p is None:
             return None
         mult = 1.0
-        for ed, r in splits.get(sid, []):
-            if d < ed <= today:
+        priced = s.day(d)
+        for ed, r, raw_until in splits.get(sid, []):
+            if d < ed and priced > raw_until:
                 mult *= r
         return p * mult
 

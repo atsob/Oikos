@@ -29,7 +29,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
 
 from database.connection import get_db
-from database.fx_effect import _splits
+from database.price_splits import PRICE_SPLITS
 
 router = APIRouter()
 
@@ -134,12 +134,10 @@ def get_day_extremes(
             SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1 AS cid, Date AS date, FX_Rate::float AS rate
             FROM Historical_FX WHERE Currencies_Id_1 = ANY(%(ids)s) AND Date < %(lo)s ORDER BY Currencies_Id_1, Date DESC
         """, conn, params={"ids": ccy_ids, "lo": lo.date()})
-        splits = _splits(pd.read_sql("""
-            SELECT Securities_Id AS securities_id, Effective_Date AS effective_date,
-                   Ratio_New::float / NULLIF(Ratio_Old, 0)::float AS ratio
-            FROM Corporate_Actions WHERE Action_Type IN ('Split', 'Reverse Split')
-              AND Securities_Id = ANY(%(ids)s) AND Effective_Date <= %(end)s
-        """, conn, params={"ids": sec_ids, "end": end}))
+        splits: dict = {}
+        for r in pd.read_sql(f"SELECT Securities_Id AS sid, Effective_Date AS eff, ratio::float AS ratio, Raw_Until AS raw FROM ({PRICE_SPLITS}) ps "
+                             "WHERE Securities_Id = ANY(%(ids)s)", conn, params={"ids": sec_ids}).itertuples(index=False):
+            splits.setdefault(int(r.sid), []).append((r.eff, float(r.ratio), r.raw))
         eur = pd.read_sql("SELECT Currencies_Id AS id FROM Currencies WHERE Currencies_ShortName = 'EUR'", conn)
     eur_id = int(eur.iloc[0, 0]) if not eur.empty else None
 
@@ -167,13 +165,17 @@ def get_day_extremes(
         tp = tp.reindex(tp.index.union(days)).ffill().reindex(days)
         price = price.reindex(columns=price.columns.union(tp.columns))
         price = price.fillna(tp.reindex(columns=price.columns))
-    # Restate prices in each date's unit count: undo splits that happen after the date, since
-    # Historical_Prices is split-adjusted but quantities are as-transacted.
+    # Restate prices in each date's unit count: undo the later splits that a stored price already includes
+    # (database/price_splits.py), since quantities are as-transacted.
     for sid, lst in splits.items():
         if sid in price.columns:
             mult = pd.Series(1.0, index=price.index)
-            for eff, ratio in lst:
-                mult[price.index < pd.Timestamp(eff)] *= ratio
+            for eff, ratio, raw_until in lst:
+                mult[(price.index < pd.Timestamp(eff)) & (price.index.date > raw_until)] *= ratio
+                # from the split to the first price after it, the last one before it still stands: put it in the new shares
+                first = wide.index[wide[sid].notna() & (wide.index >= pd.Timestamp(eff))] if sid in wide.columns else []
+                if raw_until >= eff and len(first):
+                    mult[(price.index >= pd.Timestamp(eff)) & (price.index < first[0])] /= ratio
             price[sid] = price[sid] * mult
 
     def fx_series(cid: int) -> pd.Series:
@@ -207,7 +209,8 @@ def get_day_extremes(
         d, sid, q = r.date, int(r.sid), abs(r.qty or 0.0)
         if d not in flow.index or sid not in flow.columns:
             continue
-        is_split = r.ca_id is not None and not pd.isna(r.ca_id)
+        is_split = (r.ca_id is not None and not pd.isna(r.ca_id)) or (
+            r.action in ("ShrIn", "ShrOut") and not r.price and any(eff == d.date() for eff, _, _ in splits.get(sid, [])))
         if is_split:
             continue
         close_px = price.at[d, sid]

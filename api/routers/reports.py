@@ -6,6 +6,7 @@ import math
 import datetime as _dt
 import pandas as pd
 from dateutil.relativedelta import relativedelta
+from database.price_splits import PRICE_SPLITS, SPLITS_CTE, price_on, prices_at
 from database.connection import get_db, get_connection
 from api.access import narrow_ids, scope_now, scope_sql, held_securities, owner_now   # a restricted user's reports cover their own accounts only (api/access.py)
 
@@ -742,6 +743,7 @@ def get_net_worth_report(
         CROSS JOIN Accounts a
         WHERE a.Accounts_Type NOT IN ('Brokerage','Margin','Pension','Other Investment')
     ),
+    {SPLITS_CTE},
     investment_universe AS (
         SELECT DISTINCT Securities_Id, Accounts_Id
         FROM Investments
@@ -765,11 +767,7 @@ def get_net_worth_report(
                       AND i2.Accounts_Id   = i.Accounts_Id
                       AND i2.Date          <= p.period_end
                 ), 0), 0) *
-                COALESCE((
-                    SELECT Close FROM Historical_Prices
-                    WHERE Securities_Id = i.Securities_Id AND Date <= p.period_end
-                    ORDER BY Date DESC LIMIT 1
-                ), 0) *
+                COALESCE({price_on('i.Securities_Id', 'p.period_end')}, 0) *
                 COALESCE(
                     (SELECT fx_rate FROM daily_fx
                      WHERE period_end = p.period_end AND Currencies_Id = s.Currencies_Id), 1
@@ -875,50 +873,19 @@ def get_pnl(
             UNION
             SELECT Accounts_Id, Securities_Id FROM Investments
         ),
-        -- Cumulative split/reverse-split ratio per security, for splits that happened
-        -- strictly between a reference date and today — see the matching comment in
-        -- get_pnl_period below for the full rationale. Only DTD/WTD/MTD/QTD/YTD need
-        -- this (their reference date can predate a split within the same window);
-        -- All-Time is untouched since it's computed from actual recorded cash flows,
-        -- never from a reference-date quantity × price snapshot.
-        --
-        -- Collapses same-security, same-ratio records less than 10 days apart into
-        -- one application before taking the product — some downloaded corporate
-        -- actions (seen: MIG, Piraeus, CrediaBank) carry the same real split twice
-        -- under two nearby dates (record vs. effective date, most likely), and
-        -- applying the ratio once per duplicate would compound it (e.g. a real
-        -- 1-for-30 reverse split wrongly applied as 1-for-900).
-        security_splits AS (
-            SELECT Securities_Id, ratio, MIN(Effective_Date) AS Effective_Date
-            FROM (
-                SELECT
-                    Securities_Id, Effective_Date, ratio,
-                    SUM(is_new_cluster) OVER (PARTITION BY Securities_Id, ratio ORDER BY Effective_Date) AS cluster_id
-                FROM (
-                    SELECT
-                        Securities_Id, Effective_Date, ratio,
-                        CASE WHEN LAG(Effective_Date) OVER (PARTITION BY Securities_Id, ratio ORDER BY Effective_Date) IS NULL
-                               OR Effective_Date - LAG(Effective_Date) OVER (PARTITION BY Securities_Id, ratio ORDER BY Effective_Date) > 10
-                             THEN 1 ELSE 0 END AS is_new_cluster
-                    FROM (
-                        SELECT Securities_Id, Effective_Date, Ratio_New / NULLIF(Ratio_Old, 0) AS ratio
-                        FROM Corporate_Actions
-                        WHERE Action_Type IN ('Split', 'Reverse Split')
-                    ) base
-                ) flagged
-            ) clustered
-            GROUP BY Securities_Id, ratio, cluster_id
-        ),
+        -- Splits the stored prices already include (database/price_splits.py). A price from before such a split is in
+        -- today's shares while quantities stay as traded, so prices_fx turns each price back into its own day's shares.
+        price_splits AS ({PRICE_SPLITS}),
         historical_holdings AS (
             SELECT
                 p.*,
                 he.Accounts_Id, he.Securities_Id,
                 COALESCE(inv.qty_today, 0) as qty_today,
-                COALESCE(inv.qty_dtd, 0) * COALESCE(mult.mult_dtd, 1) as qty_dtd,
-                COALESCE(inv.qty_wtd, 0) * COALESCE(mult.mult_wtd, 1) as qty_wtd,
-                COALESCE(inv.qty_mtd, 0) * COALESCE(mult.mult_mtd, 1) as qty_mtd,
-                COALESCE(inv.qty_qtd, 0) * COALESCE(mult.mult_qtd, 1) as qty_qtd,
-                COALESCE(inv.qty_ytd, 0) * COALESCE(mult.mult_ytd, 1) as qty_ytd
+                COALESCE(inv.qty_dtd, 0) as qty_dtd,
+                COALESCE(inv.qty_wtd, 0) as qty_wtd,
+                COALESCE(inv.qty_mtd, 0) as qty_mtd,
+                COALESCE(inv.qty_qtd, 0) as qty_qtd,
+                COALESCE(inv.qty_ytd, 0) as qty_ytd
             FROM periods p
             CROSS JOIN historical_entities he
             LEFT JOIN LATERAL (
@@ -944,26 +911,16 @@ def get_pnl(
                 FROM Investments
                 WHERE Accounts_Id = he.Accounts_Id AND Securities_Id = he.Securities_Id
             ) inv ON true
-            LEFT JOIN LATERAL (
-                SELECT
-                    EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > p.dtd_start)) AS mult_dtd,
-                    EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > p.wtd_start)) AS mult_wtd,
-                    EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > p.mtd_start)) AS mult_mtd,
-                    EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > p.qtd_start)) AS mult_qtd,
-                    EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > p.ytd_start)) AS mult_ytd
-                FROM security_splits
-                WHERE Securities_Id = he.Securities_Id AND Effective_Date <= p.today
-            ) mult ON true
         ),
         prices_fx AS (
             SELECT
                 hh.*,
-                hp_today.Close  AS price_today,
-                hp_dtd.Close    AS price_dtd,
-                hp_wtd.Close    AS price_wtd,
-                hp_mtd.Close    AS price_mtd,
-                hp_qtd.Close    AS price_qtd,
-                hp_ytd.Close    AS price_ytd,
+                hp_today.Close * COALESCE(mult.mult_today, 1) AS price_today,
+                hp_dtd.Close * COALESCE(mult.mult_dtd, 1) AS price_dtd,
+                hp_wtd.Close * COALESCE(mult.mult_wtd, 1) AS price_wtd,
+                hp_mtd.Close * COALESCE(mult.mult_mtd, 1) AS price_mtd,
+                hp_qtd.Close * COALESCE(mult.mult_qtd, 1) AS price_qtd,
+                hp_ytd.Close * COALESCE(mult.mult_ytd, 1) AS price_ytd,
                 fx_today.FX_Rate AS fx_today,
                 fx_dtd.FX_Rate   AS fx_dtd,
                 fx_wtd.FX_Rate   AS fx_wtd,
@@ -984,6 +941,16 @@ def get_pnl(
                     MAX(Date) FILTER (WHERE Date <= hh.ytd_start)  AS d_ytd
                 FROM Historical_Prices WHERE Securities_Id = hh.Securities_Id
             ) pd ON true
+            LEFT JOIN LATERAL (
+                SELECT
+                    EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > hh.today AND pd.d_today > Raw_Until)) AS mult_today,
+                    EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > hh.dtd_start AND pd.d_dtd > Raw_Until)) AS mult_dtd,
+                    EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > hh.wtd_start AND pd.d_wtd > Raw_Until)) AS mult_wtd,
+                    EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > hh.mtd_start AND pd.d_mtd > Raw_Until)) AS mult_mtd,
+                    EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > hh.qtd_start AND pd.d_qtd > Raw_Until)) AS mult_qtd,
+                    EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > hh.ytd_start AND pd.d_ytd > Raw_Until)) AS mult_ytd
+                FROM price_splits WHERE Securities_Id = hh.Securities_Id
+            ) mult ON true
             LEFT JOIN Historical_Prices hp_today ON hp_today.Securities_Id = hh.Securities_Id AND hp_today.Date = pd.d_today
             LEFT JOIN Historical_Prices hp_dtd   ON hp_dtd.Securities_Id   = hh.Securities_Id AND hp_dtd.Date   = pd.d_dtd
             LEFT JOIN Historical_Prices hp_wtd   ON hp_wtd.Securities_Id   = hh.Securities_Id AND hp_wtd.Date   = pd.d_wtd
@@ -1008,61 +975,62 @@ def get_pnl(
             LEFT JOIN Historical_FX fx_ytd   ON fx_ytd.Currencies_Id_1   = s.Currencies_Id AND fx_ytd.Date   = fxd.d_ytd
         ),
         cash_flows AS (
+            -- Reinvest is left out: no money moves, and the new units already count in the value at the end.
             SELECT
                 i.Accounts_Id, i.Securities_Id,
                 SUM(CASE WHEN i.Date > (SELECT dtd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0))
                           ELSE 0 END) ELSE 0 END) AS cf_dtd,
                 SUM(CASE WHEN i.Date > (SELECT dtd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close + COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
                           ELSE 0 END) ELSE 0 END) AS cf_dtd_eur,
                 -- Same flows in the security's own currency (Total_Amount_AccCur is in the
                 -- account's currency, cf_dtd_eur in EUR): the Market part of the Market / FX
                 -- split below is a local-currency gain, so its flows must be local too.
                 SUM(CASE WHEN i.Date > (SELECT dtd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close + COALESCE(i.Commission, 0))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close - COALESCE(i.Commission, 0))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close - COALESCE(i.Commission, 0))
                           ELSE 0 END) ELSE 0 END) AS cf_dtd_sec,
                 SUM(CASE WHEN i.Date > (SELECT wtd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0))
                           ELSE 0 END) ELSE 0 END) AS cf_wtd,
                 SUM(CASE WHEN i.Date > (SELECT wtd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close + COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
                           ELSE 0 END) ELSE 0 END) AS cf_wtd_eur,
                 SUM(CASE WHEN i.Date > (SELECT mtd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0))
                           ELSE 0 END) ELSE 0 END) AS cf_mtd,
                 SUM(CASE WHEN i.Date > (SELECT mtd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close + COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
                           ELSE 0 END) ELSE 0 END) AS cf_mtd_eur,
                 SUM(CASE WHEN i.Date > (SELECT qtd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0))
                           ELSE 0 END) ELSE 0 END) AS cf_qtd,
                 SUM(CASE WHEN i.Date > (SELECT qtd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close + COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
                           ELSE 0 END) ELSE 0 END) AS cf_qtd_eur,
                 SUM(CASE WHEN i.Date > (SELECT ytd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0))
                           ELSE 0 END) ELSE 0 END) AS cf_ytd,
                 SUM(CASE WHEN i.Date > (SELECT ytd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close + COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
                           ELSE 0 END) ELSE 0 END) AS cf_ytd_eur,
                 -- Same flows in the security's own currency (Total_Amount_AccCur is in the
                 -- account's currency, cf_ytd_eur in EUR): the Market part of the Market / FX
                 -- split below is a local-currency gain, so its flows must be local too.
                 SUM(CASE WHEN i.Date > (SELECT ytd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close + COALESCE(i.Commission, 0))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close - COALESCE(i.Commission, 0))
+                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close - COALESCE(i.Commission, 0))
                           ELSE 0 END) ELSE 0 END) AS cf_ytd_sec,
                 SUM(CASE WHEN i.Date > (SELECT ytd_start FROM periods) THEN
                     CASE WHEN i.Action IN ('Buy', 'CashOut', 'MiscExp', 'ShrIn')
@@ -1276,51 +1244,13 @@ def get_pnl_period(years: Optional[int] = Query(None, ge=1, le=10), from_date: O
         UNION
         SELECT Accounts_Id, Securities_Id FROM Investments
     ),
-    -- Cumulative split/reverse-split ratio per security, for splits that happened
-    -- strictly between a reference date and today. Historical_Prices comes back
-    -- from both Yahoo and TradingView already split-adjusted — continuous across
-    -- a split, priced in today's-share-equivalent terms even for dates before the
-    -- split (confirmed empirically: neither provider's history endpoint exposes a
-    -- raw/unadjusted series for this app to fall back to) — while Investments.
-    -- Quantity stays in as-transacted, raw terms by design (a split is recorded as
-    -- a forward ShrIn/ShrOut delta on the effective date, not a rescale of old
-    -- lots). Multiplying a reference-date's raw quantity by this ratio converts it
-    -- to the same today's-share basis the (adjusted) reference-date price is
-    -- already on, so qty_ref * price_ref is a real comparable value instead of a
-    -- phantom one inflated/deflated by the split ratio.
-    --
-    -- Collapses same-security, same-ratio records less than 10 days apart into
-    -- one application before taking the product — some downloaded corporate
-    -- actions (seen: MIG, Piraeus, CrediaBank) carry the same real split twice
-    -- under two nearby dates (record vs. effective date, most likely), and
-    -- applying the ratio once per duplicate would compound it (e.g. a real
-    -- 1-for-30 reverse split wrongly applied as 1-for-900).
-    security_splits AS (
-        SELECT Securities_Id, ratio, MIN(Effective_Date) AS Effective_Date
-        FROM (
-            SELECT
-                Securities_Id, Effective_Date, ratio,
-                SUM(is_new_cluster) OVER (PARTITION BY Securities_Id, ratio ORDER BY Effective_Date) AS cluster_id
-            FROM (
-                SELECT
-                    Securities_Id, Effective_Date, ratio,
-                    CASE WHEN LAG(Effective_Date) OVER (PARTITION BY Securities_Id, ratio ORDER BY Effective_Date) IS NULL
-                           OR Effective_Date - LAG(Effective_Date) OVER (PARTITION BY Securities_Id, ratio ORDER BY Effective_Date) > 10
-                         THEN 1 ELSE 0 END AS is_new_cluster
-                FROM (
-                    SELECT Securities_Id, Effective_Date, Ratio_New / NULLIF(Ratio_Old, 0) AS ratio
-                    FROM Corporate_Actions
-                    WHERE Action_Type IN ('Split', 'Reverse Split')
-                ) base
-            ) flagged
-        ) clustered
-        GROUP BY Securities_Id, ratio, cluster_id
-    ),
+    -- Splits the stored prices already include — see get_pnl.
+    price_splits AS (""" + PRICE_SPLITS + """),
     historical_holdings AS (
         SELECT
             p.*, he.Accounts_Id, he.Securities_Id,
             COALESCE(inv.qty_today, 0) AS qty_today,
-            COALESCE(inv.qty_ref, 0) * COALESCE(mult.mult_ref, 1) AS qty_ref
+            COALESCE(inv.qty_ref, 0) AS qty_ref
         FROM periods p
         CROSS JOIN historical_entities he
         LEFT JOIN LATERAL (
@@ -1334,17 +1264,12 @@ def get_pnl_period(years: Optional[int] = Query(None, ge=1, le=10), from_date: O
             FROM Investments
             WHERE Accounts_Id = he.Accounts_Id AND Securities_Id = he.Securities_Id
         ) inv ON true
-        LEFT JOIN LATERAL (
-            SELECT EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > p.ref_start)) AS mult_ref
-            FROM security_splits
-            WHERE Securities_Id = he.Securities_Id AND Effective_Date <= p.today
-        ) mult ON true
     ),
     prices_fx AS (
         SELECT
             hh.*,
-            hp_today.Close AS price_today,
-            hp_ref.Close   AS price_ref,
+            hp_today.Close * COALESCE(mult.mult_today, 1) AS price_today,
+            hp_ref.Close * COALESCE(mult.mult_ref, 1) AS price_ref,
             fx_today.FX_Rate AS fx_today,
             fx_ref.FX_Rate   AS fx_ref,
             s.Currencies_Id AS sec_curr_id
@@ -1356,6 +1281,11 @@ def get_pnl_period(years: Optional[int] = Query(None, ge=1, le=10), from_date: O
                 MAX(Date) FILTER (WHERE Date <= hh.ref_start) AS d_ref
             FROM Historical_Prices WHERE Securities_Id = hh.Securities_Id
         ) pd ON true
+        LEFT JOIN LATERAL (
+            SELECT EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > hh.today AND pd.d_today > Raw_Until))     AS mult_today,
+                   EXP(SUM(LN(ratio)) FILTER (WHERE Effective_Date > hh.ref_start AND pd.d_ref > Raw_Until)) AS mult_ref
+            FROM price_splits WHERE Securities_Id = hh.Securities_Id
+        ) mult ON true
         LEFT JOIN Historical_Prices hp_today ON hp_today.Securities_Id = hh.Securities_Id AND hp_today.Date = pd.d_today
         LEFT JOIN Historical_Prices hp_ref   ON hp_ref.Securities_Id   = hh.Securities_Id AND hp_ref.Date   = pd.d_ref
         LEFT JOIN LATERAL (
@@ -1368,12 +1298,13 @@ def get_pnl_period(years: Optional[int] = Query(None, ge=1, le=10), from_date: O
         LEFT JOIN Historical_FX fx_ref   ON fx_ref.Currencies_Id_1   = s.Currencies_Id AND fx_ref.Date   = fxd.d_ref
     ),
     cash_flows AS (
+        -- Reinvest is left out: no money moves, and the new units already count in the value at the end.
         SELECT
             i.Accounts_Id, i.Securities_Id,
             SUM(CASE WHEN i.Date > (SELECT ref_start FROM periods) THEN
                 (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn')
                         THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close + COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
-                      WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap', 'ShrOut')
+                      WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut')
                         THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
                       ELSE 0 END)
             ELSE 0 END) AS cf_ref_eur
@@ -4706,6 +4637,7 @@ def get_net_worth_by_account(
         FROM period_dates p CROSS JOIN Accounts a
         WHERE a.Accounts_Type NOT IN ('Brokerage','Margin','Pension','Other Investment')
     ),
+    {SPLITS_CTE},
     inv_universe AS (SELECT DISTINCT Securities_Id, Accounts_Id FROM Investments WHERE Action IN ('Buy','Reinvest','ShrIn','Sell','ShrOut')),
     inv_accounts AS (SELECT DISTINCT Accounts_Id FROM inv_universe),
     inv_bal AS (
@@ -4713,7 +4645,7 @@ def get_net_worth_by_account(
             SUM(GREATEST(COALESCE((
                 SELECT SUM(CASE WHEN Action IN ('Buy','Reinvest','ShrIn') THEN Quantity WHEN Action IN ('Sell','ShrOut') THEN -Quantity ELSE 0 END)
                 FROM Investments i2 WHERE i2.Securities_Id=iu.Securities_Id AND i2.Accounts_Id=iu.Accounts_Id AND i2.Date<=p.period_end
-            ),0),0) * COALESCE((SELECT Close FROM Historical_Prices WHERE Securities_Id=iu.Securities_Id AND Date<=p.period_end ORDER BY Date DESC LIMIT 1),0)
+            ),0),0) * COALESCE({price_on('iu.Securities_Id', 'p.period_end')},0)
             * COALESCE((SELECT fx_rate FROM daily_fx WHERE period_end=p.period_end AND Currencies_Id=s.Currencies_Id),1)) AS balance_eur
         FROM period_dates p CROSS JOIN inv_universe iu
         JOIN Accounts a ON iu.Accounts_Id=a.Accounts_Id
@@ -4771,6 +4703,7 @@ def get_investment_positions_history(start_date: str = Query("2020-01-01"), acco
         FROM months WHERE d < date_trunc('month', CURRENT_DATE)
     ),
     dates AS (SELECT d FROM months WHERE d <= CURRENT_DATE UNION SELECT CURRENT_DATE::date),
+    {SPLITS_CTE},
     inv_universe AS (SELECT DISTINCT Securities_Id, Accounts_Id FROM Investments WHERE Action IN ('Buy','Reinvest','ShrIn','Sell','ShrOut'){acct_clause}),
     qty_at AS (
         SELECT dt.d AS date_pt, iu.Securities_Id, iu.Accounts_Id,
@@ -4782,7 +4715,7 @@ def get_investment_positions_history(start_date: str = Query("2020-01-01"), acco
     )
     SELECT qa.date_pt::text AS date, a.Accounts_Id AS accounts_id, a.Accounts_Name AS accounts_name,
         SUM(qa.qty_at_date
-            * COALESCE((SELECT Close FROM Historical_Prices WHERE Securities_Id=qa.Securities_Id AND Date<=qa.date_pt ORDER BY Date DESC LIMIT 1),0)
+            * COALESCE({price_on('qa.Securities_Id', 'qa.date_pt')},0)
             * COALESCE((SELECT FX_Rate FROM Historical_FX WHERE Currencies_Id_1=s.Currencies_Id AND Date<=qa.date_pt ORDER BY Date DESC LIMIT 1),1)
         ) AS value_eur
     FROM qty_at qa
@@ -4826,12 +4759,7 @@ def get_holdings_snapshot(as_of: str = Query(None), account_ids: Optional[str] =
             ), 0), 0) AS qty
         FROM inv_universe iu
     ),
-    prices_at AS (
-        SELECT DISTINCT ON (Securities_Id) Securities_Id, Close, Date AS price_date
-        FROM Historical_Prices
-        WHERE Date <= {date_expr}
-        ORDER BY Securities_Id, Date DESC
-    ),
+    prices_at AS ({prices_at(date_expr)}),
     fx_at AS (
         SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate
         FROM Historical_FX
@@ -4848,7 +4776,7 @@ def get_holdings_snapshot(as_of: str = Query(None), account_ids: Optional[str] =
         c.Currencies_ShortName                                     AS currency,
         q.qty                                                      AS quantity,
         COALESCE(p.Close, 0)                                       AS price,
-        p.price_date::text                                         AS price_date,
+        p.Date::text                                               AS price_date,
         ROUND((q.qty * COALESCE(p.Close,0) * COALESCE(fx.FX_Rate,1))::numeric, 2) AS value_eur
     FROM qty_at q
     JOIN Accounts   a  ON a.Accounts_Id   = q.Accounts_Id
@@ -5774,6 +5702,7 @@ def _get_monthly_portfolio_values(start_date: str, end_date: str, conn, account_
         FROM months WHERE d < date_trunc('month', %(end_date)s::date)
     ),
     dates AS (SELECT d FROM months WHERE d <= %(end_date)s::date UNION SELECT %(end_date)s::date),
+    {SPLITS_CTE},
     inv_universe AS (SELECT DISTINCT Securities_Id, Accounts_Id FROM Investments WHERE Action IN ('Buy','Reinvest','ShrIn','Sell','ShrOut'){acct_clause}),
     qty_at AS (
         SELECT dt.d AS date_pt, iu.Securities_Id, iu.Accounts_Id,
@@ -5785,7 +5714,7 @@ def _get_monthly_portfolio_values(start_date: str, end_date: str, conn, account_
     )
     SELECT qa.date_pt::text AS date,
         SUM(qa.qty_at_date
-            * COALESCE((SELECT Close FROM Historical_Prices WHERE Securities_Id=qa.Securities_Id AND Date<=qa.date_pt ORDER BY Date DESC LIMIT 1),0)
+            * COALESCE({price_on('qa.Securities_Id', 'qa.date_pt')},0)
             * COALESCE((SELECT FX_Rate FROM Historical_FX WHERE Currencies_Id_1=s.Currencies_Id AND Date<=qa.date_pt ORDER BY Date DESC LIMIT 1),1)
         ) AS portfolio_value_eur
     FROM qty_at qa
@@ -7756,7 +7685,7 @@ def _pit_ctes(as_of: Optional[str]) -> tuple[str, str, str]:
         )
     return (
         "fx AS (SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate FROM Historical_FX WHERE Date <= %(as_of)s ORDER BY Currencies_Id_1, Date DESC)",
-        "prices AS (SELECT DISTINCT ON (Securities_Id) Securities_Id, Close FROM Historical_Prices WHERE Date <= %(as_of)s ORDER BY Securities_Id, Date DESC)",
+        f"prices AS ({prices_at('%(as_of)s::date')})",
         """h_src AS (
             SELECT Securities_Id, Accounts_Id,
                    SUM(CASE WHEN Action IN ('Buy','Reinvest','ShrIn') THEN Quantity
@@ -7885,7 +7814,7 @@ def _account_weighted_index(conn, acct_ids: Optional[list], lookback_days: int, 
     same convention _normalize_to_port already uses to line comparison series up).
 
     Each day's return is computed from the PRIOR day's quantities priced on both days —
-    r(t) = qty(t-1)·price(t) / qty(t-1)·price(t-1) - 1 — which is what keeps that day's
+    r(t) = Σ qty(t-1)·(price(t) - price(t-1)) / Σ |qty(t-1)|·price(t-1) — which is what keeps that day's
     own buys/sells out of the return itself: a security bought today only starts
     contributing to tomorrow's return (today's purchase is capital added, not
     performance), and one sold today still earns full credit for today's price move
@@ -7963,6 +7892,14 @@ def _account_weighted_index(conn, acct_ids: Optional[list], lookback_days: int, 
         return None
 
     prices_df["date"] = pd.to_datetime(prices_df["date"])
+    # Prices and quantities on one basis, today's shares: the prices that do not include a split are divided by its ratio, and the
+    # quantities held before any split multiplied by it — otherwise the day of the split looks like a gain or a loss.
+    splits = pd.read_sql(f"""SELECT s.Securities_Name AS ticker, ps.Effective_Date AS eff, ps.ratio::float AS ratio, ps.Raw_Until AS raw_until
+                             FROM ({PRICE_SPLITS}) ps JOIN Securities s ON s.Securities_Id = ps.Securities_Id""", conn)
+    splits = splits[splits["ticker"].isin(prices_df["ticker"].unique())]
+    for sp in splits[splits["raw_until"] > _date(1900, 1, 1)].itertuples():
+        as_quoted = (prices_df["ticker"] == sp.ticker) & (prices_df["date"] < pd.Timestamp(sp.eff)) & (prices_df["date"] <= pd.Timestamp(sp.raw_until))
+        prices_df.loc[as_quoted, "close"] /= sp.ratio
     price_wide_seeded = prices_df.pivot_table(index="date", columns="ticker", values="close", aggfunc="mean").sort_index()
     # Forward-fill across the seeded range (which can start earlier than the requested
     # window, per the carry-in rows above), THEN trim back to the real window — so a
@@ -7998,6 +7935,9 @@ def _account_weighted_index(conn, acct_ids: Optional[list], lookback_days: int, 
     qty_cum = qty_changes.cumsum()
     full_idx = price_wide.index.union(qty_cum.index).sort_values()
     qty_daily = qty_cum.reindex(full_idx).ffill().reindex(price_wide.index).fillna(0)
+    for sp in splits.itertuples():
+        if sp.ticker in qty_daily.columns:
+            qty_daily.loc[qty_daily.index < pd.Timestamp(sp.eff), sp.ticker] *= sp.ratio
 
     prior_qty = qty_daily.shift(1)
     div_wide = None
@@ -8005,12 +7945,15 @@ def _account_weighted_index(conn, acct_ids: Optional[list], lookback_days: int, 
         div_wide, _n = _distributions_wide(conn, list(common), price_ffill.index)
     value_at_prior_qty_today = (prior_qty * (price_ffill + div_wide if div_wide is not None else price_ffill)).sum(axis=1)
     value_at_prior_qty_yesterday = (prior_qty * price_ffill.shift(1)).sum(axis=1)
-    port_ret = (value_at_prior_qty_today / value_at_prior_qty_yesterday.replace(0, pd.NA) - 1).fillna(0)
+    # Measured against everything at risk, short positions included at their size: longs less shorts can be close to zero, which
+    # would turn a small move into a return of hundreds of percent. Without short positions it is simply the value held.
+    at_risk = (prior_qty.abs() * price_ffill.shift(1)).sum(axis=1)
+    port_ret = ((value_at_prior_qty_today - value_at_prior_qty_yesterday) / at_risk.where(at_risk > 0)).fillna(0)
 
     # First valid day is the one right after quantities first become nonzero (i.e. the
     # day following the account's very first purchase in this window) — everything
     # before that has no holding at all, not a 0% return.
-    has_basis = prior_qty.sum(axis=1) > 0
+    has_basis = prior_qty.abs().sum(axis=1) > 0
     if not has_basis.any():
         return None
     port_ret = port_ret[port_ret.index >= has_basis.idxmax()]

@@ -34,6 +34,7 @@ warnings.filterwarnings("ignore", message="pandas only supports SQLAlchemy conne
 import pandas as pd
 
 from config.settings import ENV_CONFIG
+from database.price_splits import SPLITS_CTE, price_on, prices_at
 from database.connection import get_connection
 from ai.llm import init_llm
 
@@ -93,12 +94,8 @@ def _gather_context(conn, week_start: str, period_end: str) -> str:
                 ORDER BY Currencies_Id_1, Date DESC
             ),
             -- Prices on or before period end
-            prices AS (
-                SELECT DISTINCT ON (Securities_Id) Securities_Id, Close
-                FROM Historical_Prices
-                WHERE Date <= %s::date
-                ORDER BY Securities_Id, Date DESC
-            ),
+            price_day AS (SELECT %s::date AS day),
+            prices AS (""" + prices_at("(SELECT day FROM price_day)") + """),
             -- Cash / liability account balances reconstructed backwards to period_end
             account_totals AS (
                 SELECT
@@ -298,26 +295,18 @@ def _gather_context(conn, week_start: str, period_end: str) -> str:
                         WHERE Accounts_Id = he.Accounts_Id AND Securities_Id = he.Securities_Id
                     ) inv ON true
                 ),
+                """ + SPLITS_CTE + """,
                 prices_fx AS (
                     SELECT
                         hh.*,
-                        hp_today.Close  AS price_today,
-                        hp_wtd.Close    AS price_wtd,
+                        """ + price_on("hh.Securities_Id", "hh.today") + """ AS price_today,
+                        """ + price_on("hh.Securities_Id", "hh.wtd_start") + """ AS price_wtd,
                         fx_today.FX_Rate AS fx_today,
                         fx_wtd.FX_Rate   AS fx_wtd,
                         s.Securities_Name, a.Accounts_Name, s.Currencies_Id AS sec_curr_id
                     FROM historical_holdings hh
                     JOIN Securities s ON hh.Securities_Id = s.Securities_Id
                     JOIN Accounts   a ON hh.Accounts_Id   = a.Accounts_Id
-                    -- One scan per security to find latest price date for each period cutoff
-                    LEFT JOIN LATERAL (
-                        SELECT
-                            MAX(Date) FILTER (WHERE Date <= hh.today)      AS d_today,
-                            MAX(Date) FILTER (WHERE Date <= hh.wtd_start)  AS d_wtd
-                        FROM Historical_Prices WHERE Securities_Id = hh.Securities_Id
-                    ) pd ON true
-                    LEFT JOIN Historical_Prices hp_today ON hp_today.Securities_Id = hh.Securities_Id AND hp_today.Date = pd.d_today
-                    LEFT JOIN Historical_Prices hp_wtd   ON hp_wtd.Securities_Id   = hh.Securities_Id AND hp_wtd.Date   = pd.d_wtd
                     -- One scan per currency to find latest FX date for each period cutoff
                     LEFT JOIN LATERAL (
                         SELECT
@@ -334,12 +323,12 @@ def _gather_context(conn, week_start: str, period_end: str) -> str:
                         -- WTD CF
                         SUM(CASE WHEN i.Date > (SELECT wtd_start FROM periods) THEN
                             (CASE WHEN i.Action IN ('Buy', 'MiscExp') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share)
-                                WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share)
+                                WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share)
                                 ELSE 0 END) ELSE 0 END) AS cf_wtd,
                         -- WTD CF EUR
                         SUM(CASE WHEN i.Date > (SELECT wtd_start FROM periods) THEN
                             (CASE WHEN i.Action IN ('Buy', 'MiscExp') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share) * COALESCE(hfx.FX_Rate, 1)
-                                WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'Reinvest', 'RtrnCap') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share) * COALESCE(hfx.FX_Rate, 1)
+                                WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share) * COALESCE(hfx.FX_Rate, 1)
                                 ELSE 0 END) ELSE 0 END) AS cf_wtd_eur,
                         -- Συνολικό CF (για Realized P&L)
                         SUM(CASE WHEN i.Action IN ('Buy', 'MiscExp', 'Reinvest', 'Exercise', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share)
