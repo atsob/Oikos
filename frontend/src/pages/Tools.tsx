@@ -2567,6 +2567,17 @@ function AppSettingsPanel() {
             </p>
           </div>
 
+          {/* Asset values */}
+          <div>
+            <h3 className="text-sm font-semibold text-slate-700 mb-3">Asset Values</h3>
+            <label className="text-xs font-medium text-slate-500 block mb-1" htmlFor="asset-check-months">Remind me after (months)</label>
+            <input id="asset-check-months" type="number" min={0} max={120} className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm max-w-xs"
+              value={form.assetCheckMonths} onChange={e => set('assetCheckMonths', Math.min(120, Math.max(0, Math.floor(Number(e.target.value) || 0))))} />
+            <p className="mt-2 text-xs text-slate-400">
+              An alert when the value of a home, vehicle or other asset (Reports → Asset Values) was not checked for this long, and for the shop links in Home Inventory that Oikos cannot read itself. 0 = no reminder. An asset can have its own.
+            </p>
+          </div>
+
           {/* Change history */}
           <div>
             <h3 className="text-sm font-semibold text-slate-700 mb-3">Change History</h3>

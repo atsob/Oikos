@@ -272,7 +272,7 @@ JOB_TIMEOUT_MIN = {                   # job_id -> minutes a single run may take
     "market_data": 35, "signal_notifications": 15, "news_fetch": 15, "interest_rates": 10,
     "recurring_drafts": 10, "plan_reminders": 5, "credit_card_payments": 10, "bank_balances": 10, "saxo_token_refresh": 5, "import_checks": 25, "market_watch": 10, "market_watch_backtest": 15, "local_watch": 10, "local_watch_backtest": 15, "shiller_cape": 15, "daily_backup": 45,
     "securities_info": 90, "dividend_history": 120, "stock_splits": 90, "fund_composition": 120, "fund_countries": 60, "morningstar": 30,
-    "fundamentals": 180, "morning_maintenance": 180, "weekly_summary": 90, "monthly_summary": 90, "annual_summary": 90,
+    "fundamentals": 180, "morning_maintenance": 180, "weekly_summary": 90, "monthly_summary": 90, "annual_summary": 90, "asset_values": 45,
 }
 # Market-data sub-steps are also limited one by one, so a stuck Yahoo call does not cost the
 # TradingView, bond and FX updates behind it.
@@ -832,6 +832,16 @@ def _news_fetch_job():
         _record_job("news_fetch", "error", str(e))
 
 
+def _asset_values_job():
+    """House price indexes and shop prices, once a month (database/asset_values.py). Changes no value."""
+    try:
+        from database.asset_values import monthly_update
+        _record_job("asset_values", "success", monthly_update())
+    except Exception as e:
+        logging.warning(f"Asset values update failed: {e}")
+        _record_job("asset_values", "error", str(e)[:300])
+
+
 def _interest_rates_job():
     """Refresh €STR / ECB deposit rate (ECB) and SOFR / EFFR / Fed target range (NY Fed).
     The Dashboard's rate alerts are computed live from what this stores."""
@@ -964,6 +974,7 @@ if __name__ == "__main__":
 
     # Shiller CAPE: skip if already ran this month
     _last_shiller_cape_date: date | None = None
+    _last_asset_values_date: date | None = None
 
     # Signal notifications: first run deferred to tick loop
     _last_signal_refresh: datetime = datetime.min
@@ -1098,6 +1109,11 @@ if __name__ == "__main__":
         if _due(sc.get('shiller_cape', ''), now, _last_shiller_cape_date, '4th of month at 07:30'):
             _guard('shiller_cape', _shiller_cape_job)
             _last_shiller_cape_date = now.date()
+
+        # ── House price indexes and shop prices: monthly by default ───────────────────
+        if _due(sc.get('asset_values', ''), now, _last_asset_values_date, '8th of month at 07:30'):
+            _guard('asset_values', _asset_values_job)
+            _last_asset_values_date = now.date()
 
         # ── Signal notifications: every N minutes ─────────────────────────────
         minutes_since_signal = (now - _last_signal_refresh).total_seconds() / 60

@@ -286,7 +286,7 @@ def held_securities() -> set[int] | None:
 
 # Alerts a restricted user never sees: household-wide ones (allocation drift against your targets, private fund calls) and the trend ones, whose messages carry
 # the P&L of the whole position (get_portfolio_signals has no account filter).
-_HOUSEHOLD_ALERTS = {"allocation_drift", "fund_call", "warranty", "rating_news", "rating_check", "import_pending", "import_problem", "job_failed", "ma_cross", "trailing_stop"}
+_HOUSEHOLD_ALERTS = {"allocation_drift", "fund_call", "warranty", "asset_check", "shop_prices", "rating_news", "rating_check", "import_pending", "import_problem", "job_failed", "ma_cross", "trailing_stop"}
 
 
 def restrict_alerts(alerts: list[dict]) -> list[dict]:

@@ -1,19 +1,20 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link2, Paperclip, Plus, X } from 'lucide-react'
+import { ExternalLink, Link2, Paperclip, Plus, X } from 'lucide-react'
 import type { ColDef, GridApi, RowClassRules } from 'ag-grid-community'
 import AppGrid from '@/components/AppGrid'
 import { Badge, Button, Card, CardBody, ColumnsMenu, CopyToExcelButton, Input, Select, Spinner } from '@/components/ui'
 import { Attachments } from '@/components/Attachments'
-import { addAttachment, deleteInventoryItem, getInventory, saveInventoryItem, searchAllTransactions, type InventoryItem } from '@/lib/api'
+import ShopPrices from '@/components/ShopPrices'
+import { addAttachment, deleteInventoryItem, getInventory, readShopPrice, saveInventoryItem, searchAllTransactions, type InventoryItem } from '@/lib/api'
 import { useGridApi, useGridColumnState, useGridFilterState, useGridScrollState } from '@/lib/hooks'
 import { AG_GRID_COLUMN_TYPES, useEscapeKey } from '@/lib/uiHooks'
 import { usePhone } from '@/lib/useMedia'
 import { fmtCur, fmtDate, fmtEur } from '@/lib/utils'
 
 // Belongings for insurance and warranties, not part of net worth. Server side: database/inventory.py.
-type Form = Record<'name' | 'item_type' | 'location' | 'room' | 'purchase_date' | 'price' | 'currency' | 'replacement_value' | 'warranty_until' | 'serial_number' | 'status' | 'notes', string>
+type Form = Record<'name' | 'item_type' | 'location' | 'room' | 'purchase_date' | 'price' | 'currency' | 'replacement_value' | 'warranty_until' | 'serial_number' | 'status' | 'notes' | 'shop_link', string>
   & { transactions_id: number | null; linked: string | null }
 const str = (v: unknown) => v == null ? '' : String(v)
 const txLabel = (date: unknown, payee: unknown, amount: unknown, currency: unknown, account: unknown) =>
@@ -21,7 +22,7 @@ const txLabel = (date: unknown, payee: unknown, amount: unknown, currency: unkno
 
 const formOf = (i: InventoryItem | null): Form => ({
   name: str(i?.name), item_type: str(i?.item_type), location: str(i?.location), room: str(i?.room), purchase_date: str(i?.purchase_date), price: str(i?.price), currency: i?.currency ?? 'EUR',
-  replacement_value: str(i?.replacement_value), warranty_until: str(i?.warranty_until), serial_number: str(i?.serial_number), status: i?.status ?? 'owned', notes: str(i?.notes),
+  replacement_value: str(i?.replacement_value), warranty_until: str(i?.warranty_until), serial_number: str(i?.serial_number), status: i?.status ?? 'owned', notes: str(i?.notes), shop_link: str(i?.shop_link),
   transactions_id: i?.transactions_id ?? null, linked: i?.transactions_id ? txLabel(i.tx_date, i.tx_payee, i.tx_amount, i.tx_currency, i.tx_account) : null,
 })
 
@@ -61,7 +62,9 @@ function ItemWindow({ item, items, statuses, onClose }: { item: InventoryItem | 
   const [files, setFiles] = useState<File[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [reading, setReading] = useState(false)
   useEscapeKey(onClose)
+  const live = items.find(i => i.id === item?.id)       // as last read from the server: `item` is as it was when the window opened
   const place = f.location.trim()
   const known = items.some(i => i.location === place)
   const rooms = names(known ? items.filter(i => i.location === place) : items, 'room')      // only the rooms of the property chosen, when it has items already
@@ -85,6 +88,11 @@ function ItemWindow({ item, items, statuses, onClose }: { item: InventoryItem | 
       await refresh()
       onClose()
     } catch (e) { setError(e instanceof Error ? e.message : 'Not saved') } finally { setSaving(false) }
+  }
+  const readPrice = async () => {
+    if (!item) return
+    setReading(true); setError(null)
+    try { await readShopPrice(item.id); await refresh() } catch (e) { setError(e instanceof Error ? e.message : 'The price could not be read') } finally { setReading(false) }
   }
   const remove = async () => {
     if (!item || !window.confirm(`Delete “${item.name}” and the files attached to it? This cannot be undone. The transaction it is linked to stays. If you no longer have it, you can change its status instead.`)) return
@@ -118,6 +126,17 @@ function ItemWindow({ item, items, statuses, onClose }: { item: InventoryItem | 
           {field('serial_number', 'Serial number')}
           <label className="text-xs font-medium text-slate-500 block">Status<Select className="mt-1 w-full" value={f.status} onChange={e => set('status', e.target.value)}>{statuses.map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</Select></label>
           <label className="text-xs font-medium text-slate-500 block sm:col-span-2">Notes<textarea className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm font-normal bg-transparent" rows={2} value={f.notes} onChange={e => set('notes', e.target.value)} /></label>
+        </div>
+        <div className="space-y-1.5">
+          <div className="flex items-end gap-2">
+            <div className="flex-1 min-w-0">{field('shop_link', 'Link to a shop that sells it (optional)', { placeholder: 'https://', inputMode: 'url' })}</div>
+            {live?.shop_link && f.shop_link === live.shop_link && <a href={live.shop_link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm text-blue-600 hover:underline pb-1.5"><ExternalLink size={14} /> Open</a>}
+            {live?.shop && f.shop_link === live.shop_link && <Button type="button" size="sm" variant="secondary" disabled={reading} onClick={() => void readPrice()}>{reading ? 'Reading…' : 'Read the price'}</Button>}
+          </div>
+          <p className="text-xs text-slate-400">{live?.shop ? `Oikos reads the price at ${live.shop} once a month and asks before it changes the cost to replace.` : 'For the cost to replace. Oikos reads the price itself at Plaisio; for other shops it reminds you to open the link and look.'}</p>
+          {live?.price_problem && <p className="text-xs text-amber-700">{live.price_problem}</p>}
+          {!!live?.prices.length && <ul className="text-xs text-slate-600 space-y-0.5">{live.prices.slice(0, 6).map(p => (
+            <li key={p.id}>{fmtDate(p.date)}: {fmtCur(p.price, p.currency)}{p.status === 'new' ? ', to review above the list' : p.status === 'kept' ? ', not used' : p.old != null && p.old !== p.price ? `, was ${fmtCur(p.old, p.currency)}` : ''}</li>))}</ul>}
         </div>
         <datalist id="inv-places">{names(items, 'location').map(r => <option key={r} value={r} />)}</datalist>
         <datalist id="inv-rooms">{rooms.map(r => <option key={r} value={r} />)}</datalist>
@@ -167,6 +186,7 @@ function columns(open: (i: Item) => void): Col[] {
         { displayKey: 'without', displayName: 'Without a receipt', numberOfInputs: 0, predicate: (_: unknown[], v: number | null) => !v }] },
       cellRenderer: ({ value }: { value: number }) => value ? <span className="inline-flex items-center gap-1"><Paperclip size={12} />{value}</span> : <span className="text-slate-400">None</span> },
     { field: 'status', headerName: 'Status', ...TEXT, width: 120, hide: true },
+    { field: 'shop_link', headerName: 'Shop link', ...TEXT, width: 180, hide: true, tooltipField: 'shop_link' },
     { field: 'notes', headerName: 'Notes', ...TEXT, width: 260, hide: true, tooltipField: 'notes' },
   ]
 }
@@ -243,6 +263,7 @@ export default function HomeInventory() {
           </table>
         </CardBody></Card>
       )}
+      <ShopPrices items={items} onOpen={setOpen} />
       <Card><CardBody>
         {!items.length ? <p className="text-sm text-slate-500 text-center py-8">Nothing here yet. Add what you would have to claim for or repair: appliances, electronics, furniture, jewellery.</p> : (
           <div data-sheet="Home inventory">

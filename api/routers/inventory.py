@@ -37,6 +37,22 @@ def delete(item_id: int):
     return {"deleted": item_id}
 
 
+@router.post("/items/{item_id}/price-check")
+def read_price(item_id: int):
+    return {"result": _run(I.check_prices, item_id)}
+
+
+@router.post("/items/{item_id}/price")
+def typed_price(item_id: int, data: dict):
+    _run(I.type_price, item_id, data.get("price"))
+    return {"id": item_id}
+
+
+@router.post("/prices/review")
+def review(data: dict):
+    return {"reviewed": _run(I.review_prices, [int(x) for x in data.get("ids") or []], bool(data.get("use")))}
+
+
 @router.get("/items/{item_id}/attachments")
 def files(item_id: int):
     return A.listing("item", item_id)

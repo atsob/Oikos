@@ -5,7 +5,9 @@ import { Button, Select, Spinner, Tooltip } from '@/components/ui'
 import { useTheme } from '@/lib/themeContext'
 import { usePersist } from '@/lib/hooks'
 import { fmtEur, fmtPct, fmtDate, plotLayout, plotAxis } from '@/lib/utils'
-import { getYearReview, generateYearReview, type YearReview, type YearReviewFigures } from '@/lib/api'
+import { getYearReview, generateYearReview, type YearReview, type YearReviewFigures, type YearReviewPart } from '@/lib/api'
+import { useSearchParams } from 'react-router-dom'
+import YearReviewDetails from '@/components/YearReviewDetails'
 
 // Reports → Year in Review: the year's figures (the same queries as the other Reports tabs) and the AI's summary of them.
 // Server side: ai/annual_summary.py and /api/reports/year-review. The AI can be re-run at any time, since statements,
@@ -19,20 +21,41 @@ const tone = (v: number | null | undefined, goodWhenUp = true) =>
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const monthLabel = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(2, 4)}`
 
-function Kpi({ label, value, sub, tip, color }: { label: string; value: string; sub?: React.ReactNode; tip?: string; color?: string }) {
-  return (
-    <div className="bg-slate-50 rounded-lg p-3">
-      <p className="text-xs text-slate-500 mb-1">{tip ? <Tooltip text={tip}>{label}</Tooltip> : label}</p>
-      <p className={`text-base font-bold tabular-nums ${color ?? ''}`}>{value}</p>
-      {sub && <div className="text-xs text-slate-400 mt-0.5">{sub}</div>}
-    </div>
-  )
+// onOpen: a click opens what is behind the figure
+function Kpi({ label, value, sub, tip, color, onOpen }: { label: string; value: string; sub?: React.ReactNode; tip?: string; color?: string; onOpen?: () => void }) {
+  const box = 'bg-slate-50 rounded-lg p-3 text-left w-full h-full'
+  const inside = <>
+    <p className="text-xs text-slate-500 mb-1">{tip
+      ? <span onClick={e => { if (window.matchMedia('(hover: none)').matches) e.stopPropagation() }}><Tooltip text={tip}>{label}</Tooltip></span>   // on a touch screen a tap here shows the explanation, not the details
+      : label}</p>
+    <p className={`text-base font-bold tabular-nums ${color ?? ''}`}>{value}</p>
+    {sub && <div className="text-xs text-slate-400 mt-0.5">{sub}</div>}
+  </>
+  return onOpen
+    ? <div role="button" tabIndex={0} aria-label={`${label}: ${value}. Show the details`} onClick={onOpen} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }}
+        className={`${box} cursor-pointer border border-transparent hover:border-blue-300 focus-visible:border-blue-400 outline-none transition-colors`}>{inside}</div>
+    : <div className={box}>{inside}</div>
 }
 
 const PENSION_TIP = 'What your pension accounts gained or lost: the change in their value, plus what was paid out to your bank account, less what you paid in from it. Growth and employer contributions raise it; tax and fees taken off a payout lower it. Savings accounts are not here: money put aside is in Saved.'
 const ASSETS_TIP = 'The change in value of property, vehicles and other assets, without what you paid for them or received for them from your accounts.'
 const MOVED_TIP = "Transfers between the preset's accounts and accounts outside it: + came in, − went out. Within the preset (cash to a brokerage, say) a transfer changes nothing."
-const REST_TIP = "What the other figures do not cover: currency moves on foreign-currency cash, uncategorised transactions, and cash in investment accounts that is not part of a security's result (fees, cash interest)."
+const REST_TIP = "What no other figure covers. It can include: currency moves on foreign money, stock options exercised, shares moved in or out, broker fees and interest, purchases paid in another year, and entries without a category. Click to see which."
+
+const PART_TITLE: Record<YearReviewPart, string> = {
+  net_worth: 'Net worth', income: 'Income', expense: 'Spending', tax: 'Tax', saved: 'Saved', investments: 'Investment result',
+  pension: 'Pension', assets: 'Property & other assets', moved: 'Moved from or to other accounts', rest: 'Other changes',
+}
+
+function partText(part: YearReviewPart, f: YearReviewFigures): { title: string; value: string; about?: string } {
+  const nw = f.net_worth, cf = f.cash_flow
+  const value: Record<YearReviewPart, string> = {
+    net_worth: fmtEur(nw.end), income: fmtEur(cf.income + cf.interest), expense: fmtEur(cf.expense), tax: fmtEur(cf.tax), saved: signed(cf.net),
+    investments: signed(f.investments.result), pension: signed(nw.pension_result), assets: signed(nw.assets_result), moved: signed(nw.moved_in), rest: signed(nw.rest),
+  }
+  return { title: `${PART_TITLE[part]} ${f.partial ? `to ${fmtDate(f.end)}` : `in ${f.year}`}`, value: value[part],
+    about: part === 'rest' ? 'What no other figure covers, taken apart.' : f.partial && ['income', 'expense', 'tax', 'saved'].includes(part) ? `Compared with the same days of ${f.year - 1}.` : undefined }
+}
 
 function Section({ title, tip, children }: { title: string; tip?: string; children: React.ReactNode }) {
   return (
@@ -113,7 +136,7 @@ function AiSummary({ data, onRun, starting, scopeLabel }: { data: YearReview; on
 }
 
 // ── Figures ───────────────────────────────────────────────────────────────────
-function Figures({ f, isDark }: { f: YearReviewFigures; isDark: boolean }) {
+function Figures({ f, isDark, onOpen }: { f: YearReviewFigures; isDark: boolean; onOpen: (part: YearReviewPart) => void }) {
   const nw = f.net_worth, cf = f.cash_flow, inv = f.investments, p = f.prev
   const toLabel = f.partial ? ` to ${fmtDate(f.end)}` : ''
   const prevLabel = p ? `${p.year}${f.partial ? ' (same days)' : ''}` : ''
@@ -132,40 +155,40 @@ function Figures({ f, isDark }: { f: YearReviewFigures; isDark: boolean }) {
     <div className="space-y-6">
       {/* Headline */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi label={`Net worth${f.partial ? ` on ${fmtDate(f.end)}` : ' at year end'}`} value={fmtEur(nw.end)}
+        <Kpi onOpen={() => onOpen('net_worth')} label={`Net worth${f.partial ? ` on ${fmtDate(f.end)}` : ' at year end'}`} value={fmtEur(nw.end)}
           sub={nw.change != null && <span className={tone(nw.change)}>{signed(nw.change)} in the year</span>}
           tip="Net worth as in Reports → Net Worth: cash, investments, pension & savings and assets, less debts." />
-        <Kpi label={`Income${toLabel}`} value={fmtEur(cf.income + cf.interest)}
+        <Kpi onOpen={() => onOpen('income')} label={`Income${toLabel}`} value={fmtEur(cf.income + cf.interest)}
           sub={vsPrev(cf.income + cf.interest, p ? p.income + p.interest : null)}
           tip="Income and interest in your cash accounts, as Reports → Income & Expense." />
-        <Kpi label={`Spending${toLabel}`} value={fmtEur(cf.expense)}
+        <Kpi onOpen={() => onOpen('expense')} label={`Spending${toLabel}`} value={fmtEur(cf.expense)}
           sub={vsPrev(cf.expense, p?.expense, false)}
           tip="Expense categories from your cash accounts, as Reports → Income & Expense. Tax is shown separately." />
-        <Kpi label={`Tax${toLabel}`} value={fmtEur(cf.tax)}
+        <Kpi onOpen={() => onOpen('tax')} label={`Tax${toLabel}`} value={fmtEur(cf.tax)}
           sub={vsPrev(cf.tax, p?.tax, false)}
           tip="Tax categories from your cash accounts, as Reports → Income & Expense." />
       </div>
 
       {/* What the change in net worth is made of: these tiles add up to it */}
       <Section title={nw.change != null ? `What made the ${signed(nw.change)} change in net worth` : 'What changed'}
-        tip={nw.change != null ? 'These figures add up to the change in net worth over the year. Income, spending and tax are inside Saved.' : undefined}>
+        tip={nw.change != null ? 'These figures add up to the change in net worth over the year. Income, spending and tax are inside Saved. Click a figure to see what is behind it.' : undefined}>
         <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-3">
-        <Kpi label={`Saved${toLabel}`} value={signed(cf.net)} color={tone(cf.net)}
+        <Kpi onOpen={() => onOpen('saved')} label={`Saved${toLabel}`} value={signed(cf.net)} color={tone(cf.net)}
           sub={<>{cf.savings_rate != null ? `${fmtPct(cf.savings_rate)} of income` : ''}{p?.savings_rate != null && cf.savings_rate != null ? ` · ${fmtPct(p.savings_rate)} in ${prevLabel}` : ''}</>}
           tip="Income and interest less spending and tax, from your cash and savings accounts (as Reports → Income & Expense). Transfers between your own accounts, to a savings account for example, are left out." />
-        <Kpi label={`Investment result${toLabel}`} value={signed(inv.result)} color={tone(inv.result)}
+        <Kpi onOpen={() => onOpen('investments')} label={`Investment result${toLabel}`} value={signed(inv.result)} color={tone(inv.result)}
           sub={vsPrev(inv.result, p?.investment_result)}
           tip="The year's P&L of all investments, as the YTD of Reports → Inv. Performance: price moves, currency and income received, after buying and selling." />
         {nw.change != null && <>
           {shown(nw.pension_result, nw.pension_value_change) && (
-            <Kpi label="Pension" value={signed(nw.pension_result)} color={tone(nw.pension_result)}
+            <Kpi onOpen={() => onOpen('pension')} label="Pension" value={signed(nw.pension_result)} color={tone(nw.pension_result)}
               sub={partSub(nw.pension_value_change, nw.pension_received)} tip={PENSION_TIP} />)}
           {shown(nw.assets_result, nw.assets_value_change) && (
-            <Kpi label="Property & other assets" value={signed(nw.assets_result)} color={tone(nw.assets_result)}
+            <Kpi onOpen={() => onOpen('assets')} label="Property & other assets" value={signed(nw.assets_result)} color={tone(nw.assets_result)}
               sub={partSub(nw.assets_value_change, nw.assets_received)} tip={ASSETS_TIP} />)}
           {shown(nw.moved_in) && (
-            <Kpi label={(nw.moved_in ?? 0) < 0 ? 'Moved out to other accounts' : 'Moved in from other accounts'} value={signed(nw.moved_in)} color={tone(nw.moved_in)} tip={MOVED_TIP} />)}
-          {shown(nw.rest) && <Kpi label="Other changes" value={signed(nw.rest)} color={tone(nw.rest)} tip={REST_TIP} />}
+            <Kpi onOpen={() => onOpen('moved')} label={(nw.moved_in ?? 0) < 0 ? 'Moved out to other accounts' : 'Moved in from other accounts'} value={signed(nw.moved_in)} color={tone(nw.moved_in)} tip={MOVED_TIP} />)}
+          {shown(nw.rest) && <Kpi onOpen={() => onOpen('rest')} label="Other changes" value={signed(nw.rest)} color={tone(nw.rest)} tip={REST_TIP} />}
         </>}
         </div>
       </Section>
@@ -353,6 +376,11 @@ export default function YearInReview({ accountIds, presetName }: { accountIds?: 
   const [year, setYearState] = useState<number | undefined>(savedYear ?? undefined)
   const setYear = (y: number | undefined) => { setYearState(y); if (y !== undefined) setSavedYear(y) }
   const [refreshing, setRefreshing] = useState(false)
+  // The figure whose details are open is in the address, so Back from an entry opened from them returns to them
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('figure') as YearReviewPart | null
+  const part = asked && asked in PART_TITLE ? asked : null
+  const openPart = (p: YearReviewPart | null) => setParams(prev => { const n = new URLSearchParams(prev); if (p) n.set('figure', p); else n.delete('figure'); return n }, { replace: true })
   const idsKey = accountIds?.length ? [...accountIds].sort((a, b) => a - b).join(',') : 'all'
   const scopeLabel = accountIds?.length ? (presetName || 'chosen accounts') : undefined
   const queryKey = ['year-review', year ?? 'default', idsKey]
@@ -413,7 +441,8 @@ export default function YearInReview({ accountIds, presetName }: { accountIds?: 
           <AiSummary data={data} onRun={() => run.mutate(data.year)} starting={run.isPending} scopeLabel={scopeLabel} />
           {run.isError && <p className="text-sm text-red-600">Could not start the AI: {run.error instanceof Error ? run.error.message : 'error'}</p>}
 
-          <Figures f={data.figures} isDark={isDark} />
+          <Figures f={data.figures} isDark={isDark} onOpen={openPart} />
+          {part && <YearReviewDetails key={`${part}-${data.year}`} year={data.year} part={part} {...partText(part, data.figures)} accountsKey={data.figures.accounts_key || undefined} onClose={() => openPart(null)} />}
         </>}
     </div>
   )

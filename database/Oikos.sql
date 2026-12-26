@@ -1843,8 +1843,23 @@ CREATE TABLE IF NOT EXISTS Inventory_Items (
     Status            VARCHAR(20) NOT NULL DEFAULT 'owned',
     Notes             TEXT,
     Transactions_Id   INTEGER,
-    Created_At        TIMESTAMPTZ NOT NULL DEFAULT now()
+    Created_At        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    Shop_Link         TEXT,                 -- a shop that sells it, for the cost to replace
+    Price_Checked_On  DATE,
+    Price_Problem     TEXT
 );
+
+-- Shop prices found for an item: 'new' until reviewed, then 'used' as its Replacement_Value or 'kept' (the old value stays)
+CREATE TABLE IF NOT EXISTS Inventory_Prices (
+    Inventory_Prices_Id SERIAL PRIMARY KEY,
+    Inventory_Items_Id  INTEGER NOT NULL REFERENCES Inventory_Items(Inventory_Items_Id) ON DELETE CASCADE,
+    Found_On    DATE NOT NULL DEFAULT CURRENT_DATE,
+    Price       NUMERIC(14,2) NOT NULL,
+    Currency    VARCHAR(3) NOT NULL,
+    Old_Value   NUMERIC(14,2),
+    Status      VARCHAR(10) NOT NULL DEFAULT 'new'
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_prices ON Inventory_Prices (Inventory_Items_Id, Inventory_Prices_Id);
 
 CREATE TABLE IF NOT EXISTS Attachments (
     Attachments_Id     SERIAL PRIMARY KEY,
@@ -1860,6 +1875,43 @@ CREATE TABLE IF NOT EXISTS Attachments (
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_tx ON Attachments (Transactions_Id) WHERE Transactions_Id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_attachments_item ON Attachments (Inventory_Items_Id) WHERE Inventory_Items_Id IS NOT NULL;
+
+-- =============================================================================
+-- ASSET VALUES  (database/asset_values.py: Reports -> Asset Values)
+-- =============================================================================
+
+-- How each Real Estate / Vehicle / Asset account is valued; the value itself is the account's balance
+CREATE TABLE IF NOT EXISTS Asset_Valuations (
+    Accounts_Id   INTEGER PRIMARY KEY REFERENCES Accounts(Accounts_Id) ON DELETE CASCADE,
+    Remind_Months INTEGER,                  -- NULL = as in App Settings, 0 = no reminder
+    Yearly_Pct    NUMERIC(6,2),             -- lost a year; NULL = worked out from the account (vehicles)
+    Discount_Pct  NUMERIC(5,2),             -- taken off asking prices
+    Link          TEXT,
+    Notes         TEXT,
+    Market_Value  NUMERIC(14,2),            -- an estimate shown next to the value, not in net worth
+    Market_Date   DATE,
+    Index_Country VARCHAR(2)
+);
+
+CREATE TABLE IF NOT EXISTS Asset_Value_Checks (
+    Asset_Value_Checks_Id SERIAL PRIMARY KEY,
+    Accounts_Id     INTEGER NOT NULL REFERENCES Accounts(Accounts_Id) ON DELETE CASCADE,
+    Checked_On      DATE NOT NULL,
+    Old_Value       NUMERIC(14,2) NOT NULL,
+    New_Value       NUMERIC(14,2) NOT NULL,
+    Prices          JSONB,
+    Discount_Pct    NUMERIC(5,2),
+    Transactions_Id INTEGER,                -- the entry it made, if the value changed; undone or deleted = the check no longer counts
+    Created_At      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_asset_value_checks ON Asset_Value_Checks (Accounts_Id, Checked_On);
+
+CREATE TABLE IF NOT EXISTS House_Price_Index (
+    Country VARCHAR(2) NOT NULL,
+    Quarter DATE NOT NULL,                  -- its first day
+    Value   NUMERIC(12,4) NOT NULL,
+    PRIMARY KEY (Country, Quarter)
+);
 
 -- =============================================================================
 -- CHANGE HISTORY  (database/change_log.py: undo, History, recovery from a backup)

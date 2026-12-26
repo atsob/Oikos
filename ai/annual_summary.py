@@ -208,20 +208,18 @@ def _plan(year: int) -> dict:
 
 
 def _moved_in(start: str, end: str, ids: list[int] | None) -> float:
-    """Transfers between the set's accounts and accounts outside it (+ = money that came into the set), in EUR.
+    """Transfers between the set's accounts and accounts outside it (+ = money that came into the set), in EUR at each day's rate.
     Zero for the full portfolio, where every transfer stays inside."""
     if not ids:
         return 0.0
+    from api.routers.reports import day_fx_sql
     conn = get_connection()
     try:
         cur = conn.cursor()
-        cur.execute("""
-            WITH fx AS (SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate FROM Historical_FX ORDER BY Currencies_Id_1, Date DESC)
-            SELECT COALESCE(SUM(t.Total_Amount * CASE WHEN cur.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE(fx.FX_Rate, 1) END), 0)
+        cur.execute(f"""
+            SELECT COALESCE(SUM(t.Total_Amount * {day_fx_sql('t.Date')}), 0)
             FROM Transactions t
             JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
-            JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id
-            LEFT JOIN fx ON fx.Currencies_Id_1 = a.Currencies_Id
             WHERE t.Date BETWEEN %s AND %s AND t.Accounts_Id = ANY(%s)
               AND t.Accounts_Id_Target IS NOT NULL AND NOT (t.Accounts_Id_Target = ANY(%s))""", (start, end, ids, ids))
         return round(_f(cur.fetchone()[0]), 2)
@@ -236,17 +234,15 @@ def _part_moves(start: str, end: str, ids: list[int] | None) -> dict:
     by the CashOut of a pension account shortly before it and at least as large (the difference is tax or fees taken off)."""
     acct = " AND t.Accounts_Id = ANY(%(ids)s)" if ids else ""
     other = " AND {a}.Accounts_Id = ANY(%(ids)s)" if ids else ""
+    from api.routers.reports import day_fx_sql
     conn = get_connection()
     try:
         cur = conn.cursor()
         cur.execute(f"""
-            WITH fx AS (SELECT DISTINCT ON (Currencies_Id_1) Currencies_Id_1, FX_Rate FROM Historical_FX ORDER BY Currencies_Id_1, Date DESC),
-            tx AS (
-                SELECT t.*, CASE WHEN cur.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE(fx.FX_Rate, 1) END AS rate
+            WITH tx AS (
+                SELECT t.*, {day_fx_sql('t.Date')} AS rate
                 FROM Transactions t
                 JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
-                JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id
-                LEFT JOIN fx ON fx.Currencies_Id_1 = a.Currencies_Id
                 WHERE t.Date BETWEEN %(start)s AND %(end)s{acct}
                   AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
             )

@@ -2,6 +2,20 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-26
+
+### Added
+- **Asset Values: keep what your home, car and valuables are worth up to date.** A new report lists every Real Estate, Vehicle and Asset account with the day its value was last checked, and an alert reminds you once a year. For a vehicle Oikos works out what it loses a year and suggests the new value. You can also save a link to a search for similar ones, type a few of the prices asked, and Oikos takes the middle one less a percentage. A home can have a market estimate that follows the country's house price index, next to its value and not counted in Net Worth. Nothing changes until you accept it, and you can undo it in Tools → Database → Change History.
+- **Home Inventory: shop prices.** Give an item a link to a shop that sells it. At Plaisio, Oikos reads the price once a month and shows the new ones for you to use or leave as the cost to replace. For other shops it reminds you once a year to open the link and type the price.
+
+### Improved
+- **Year in Review: click a figure to see what is behind it.** Net worth opens the accounts; Income, Spending and Tax the categories against the year before, and each category its entries; Saved the months; Investment result every security; Pension and Property & other assets the change in value and the money that went to and from them; money moved to other accounts the transfers. From an entry you can go to it in the Cash Register or Investments, and Back returns to the window.
+- **Year in Review: "Other changes" is explained.** Its window takes it apart line by line and account by account: currency moves on foreign money, stock options exercised, shares moved in or out, broker fees and interest, purchases paid in another year, entries without a category. The lines add up to the figure.
+
+### Fixed
+- **Year in Review: foreign currencies are converted to euros.** Income and spending from an account in another currency were added as if they were euros, so a trip paid in forints could look like tens of thousands of euros of spending, with *Other changes* making up the difference. Each amount now counts at the exchange rate of its own day, also in the largest categories and the comparison with the year before. If an AI summary was written for such a year, the tab says the figures have changed: press **Re-run AI** to write it again.
+- **Costs by Broker: fees in other currencies are converted to euros** too, at the rate of the day they were charged.
+
 ## 2026-12-25
 
 ### Added

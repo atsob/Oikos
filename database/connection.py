@@ -402,8 +402,8 @@ _STARTUP_LOCK_KEY = 0x0150_1C05
 
 def extra_schema() -> list[str]:
     """Tables and columns kept with the code that uses them: made at startup, and again after a restore of a backup from before they existed."""
-    from database import attachments, inventory, labels
-    return labels.SCHEMA + inventory.SCHEMA + attachments.SCHEMA + [
+    from database import asset_values, attachments, inventory, labels
+    return labels.SCHEMA + inventory.SCHEMA + attachments.SCHEMA + asset_values.SCHEMA + [
         # Budget carry-over (Reports → Budget & Spending): From_Year is the first year whose leftover goes into the next one
         """CREATE TABLE IF NOT EXISTS Budget_Carryover (
                Budget_Carryover_Id SERIAL PRIMARY KEY,

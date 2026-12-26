@@ -7942,6 +7942,11 @@ def check_triggered_alerts() -> list:
         # a warranty that ends within a month (Reports → Home Inventory)
         from database.inventory import get_warranty_alerts
         _source('warranty', get_warranty_alerts)
+        # the value of a home, car or other asset not checked for a year; new shop prices for the inventory
+        from database.asset_values import get_alerts as get_asset_alerts
+        from database.inventory import get_price_alerts
+        _source('asset_check', get_asset_alerts)
+        _source('shop_prices', get_price_alerts)
         # a card statement due within a week that its paying account cannot cover (Reports → Credit Cards)
         from database.card_interest import get_alerts as get_card_due_alerts
         _source('card', get_card_due_alerts)

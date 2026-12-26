@@ -1627,7 +1627,7 @@ _BUILTIN_JOB_IDS = {
     "market_data", "daily_backup", "morning_maintenance",
     "weekly_summary", "monthly_summary", "annual_summary", "securities_info",
     "dividend_history", "stock_splits", "recurring_drafts", "credit_card_payments", "bank_balances", "saxo_token_refresh", "import_checks", "market_watch", "market_watch_backtest", "local_watch", "local_watch_backtest", "fund_countries", "morningstar", "news_fetch", "fund_composition",
-    "fundamentals", "shiller_cape", "interest_rates", "plan_reminders",
+    "fundamentals", "shiller_cape", "interest_rates", "plan_reminders", "asset_values",
 }
 
 _SEED_JOBS = [
@@ -1657,6 +1657,7 @@ _SEED_JOBS = [
     ("fund_composition",    "Fund Composition (X-Ray)", "Downloads ETF/Mutual Fund look-through data (sector weights, top holdings, asset mix, expense ratio) from Yahoo Finance for Portfolio X-Ray.", "2nd of month at 07:30", True),
     ("fundamentals",        "Securities Fundamentals", "Downloads stock financial statements (balance sheet, income statement, cash flow) from Yahoo Finance, feeding the Piotroski F-Score and Altman Z-Score in Securities Analysis.", "3rd of month at 07:30", True),
     ("shiller_cape",        "CAPE Ratios",             "Downloads U.S. Shiller CAPE (shillerdata.com) and country-level CAPE ratios (Siblis Research's free API, 10 countries) feeding the Dashboard's market valuation tile and Market Data -> CAPE Ratios.", "4th of month at 07:30", True),
+    ("asset_values",        "Asset Values and Shop Prices", "Downloads the house price indexes used in Reports → Asset Values (ECB Data Portal) and reads the shop prices of the items in Home Inventory whose link leads to a shop Oikos can read. Changes no value: new prices wait for your review.", "8th of month at 07:30", True),
     ("interest_rates",      "Interest Rates",          "Downloads €STR and the ECB deposit rate (ECB Data Portal) plus SOFR, EFFR and the Fed target range (NY Fed). Feeds Market Data -> Rates and the Dashboard's rate-change, €STR/SOFR-move and XEON-tracking alerts.", "Every 120 min, 24×7", True),
 ]
 
@@ -1783,6 +1784,9 @@ def _do_job(job_id: str):
     elif job_id == "import_checks":
         from data.import_checks import run as run_import_checks
         run_import_checks()
+    elif job_id == "asset_values":
+        from database.asset_values import monthly_update
+        monthly_update()
     elif job_id == "credit_card_payments":
         from database.card_statements import refresh_card_payment_templates
         refresh_card_payment_templates()

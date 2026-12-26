@@ -30,7 +30,7 @@ from api.routers import auth as auth_router
 from api.routers import dashboard, register, reports, static_data, market_data
 from api.routers import investments, recurring, ai_router, tools_router, importers_router
 from api.routers import stress, day_extremes, country_exposure, currency_exposure, market_watch, local_watch
-from api.routers import securities, bank_router, preferences, news, notify, plan, retirement, private_funds, history, labels, inventory
+from api.routers import securities, bank_router, preferences, news, notify, plan, retirement, private_funds, history, labels, inventory, asset_values
 from config.settings import ENV_CONFIG
 from config.logfile import file_handler
 from database.queries import bootstrap_admin_user
@@ -96,6 +96,7 @@ app.include_router(preferences.router,         prefix="/api/preferences",  tags=
 app.include_router(news.router,                prefix="/api/news",        tags=["news"],          dependencies=_auth)
 app.include_router(labels.router,              prefix="/api/labels",      tags=["labels"],        dependencies=_auth)
 app.include_router(inventory.router,           prefix="/api/inventory",   tags=["inventory"],     dependencies=_auth)
+app.include_router(asset_values.router,        prefix="/api/asset-values", tags=["asset-values"],  dependencies=_auth)
 app.include_router(history.router,             prefix="/api/history",     tags=["history"],       dependencies=_auth)
 
 

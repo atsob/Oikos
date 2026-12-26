@@ -764,7 +764,20 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>pension</b> (growth and employer contributions, less tax or fees taken off a payout), <b>property and other assets</b>, money moved in from or out to accounts outside an
           Account Preset, and <b>other changes</b> such as currency; income, spending, tax, what was <b>saved</b> and the <b>savings rate</b> month by month, the year against the year before,
           the largest spending categories and the biggest changes, the investment result with its realised and currency parts and the best and worst
-          investments, and the Plan steps that were due in the year.
+          investments, and the Plan steps that were due in the year. Amounts in other currencies count in euros, at the rate of their own day.
+        </P>
+        <P>
+          <b>Click a figure</b> to see what is behind it. <i>Net worth</i> shows every account at the start and at the end; <i>Income</i>, <i>Spending</i> and <i>Tax</i> the
+          categories against the year before, and a category its entries; <i>Saved</i> how it adds up and month by month; <i>Investment result</i> every security;
+          <i> Pension</i> and <i>Property &amp; other assets</i> the change in value and the money that went to and from your bank accounts; the figure for other accounts the transfers. Click the date of an entry to
+          open it; Back returns to the window.
+        </P>
+        <P>
+          <b>Other changes</b> is what no other figure covers. Its window takes it apart into the lines that apply: <b>currency moves</b> on accounts in another currency; <b>stock options and
+          share awards</b> exercised, which the investment result does not count; <b>shares moved</b> in or out without a purchase or sale; <b>income paid in units</b>, such as staking rewards; <b>fees and interest
+          of the broker</b> that belong to no security; <b>purchases and sales without matching cash</b>, such as a trade paid in the next year; <b>positions valued differently</b> by the two reports, after a share
+          split for example; <b>entries that are neither income nor spending</b>, usually without a category; and small differences between the two sides of a <b>transfer</b>. Click a line to see the accounts.
+          A large amount in the last three is worth a look: something may be missing or entered on one side only.
         </P>
         <P>
           <b>Which accounts.</b> With <i>Full Portfolio</i> every account counts, open or closed: net worth over all of them (debts subtracted),
@@ -1243,7 +1256,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           a broker, then a category, to drill down to individual transactions; double-click one to open it (Cash
           Register or Investments, whichever it actually lives in). A reimbursement posted under the same category
           — e.g. someone else's share of a cost you fronted, credited back to you — nets against it rather than
-          adding to it, shown in green when a category or broker nets to a credit overall.
+          adding to it, shown in green when a category or broker nets to a credit overall. Fees in other currencies
+          are shown in euros, at the rate of the day they were charged.
         </Note>
 
         <H3>💹 Inv. Performance</H3>
@@ -1612,6 +1626,23 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           distributed to date. A fund's commitment counts from its first entry. Amounts in EUR at the latest rate.
         </Note>
 
+        <H3>🏷️ Asset Values</H3>
+        <P>
+          Your homes, vehicles and other assets (accounts of the type Real Estate, Vehicle or Asset) at the value they have in Net Worth, with the day each was last checked. For admins only.
+          An <b>alert</b> on the Dashboard (Events group) reminds you when one was not checked for 12 months; change that in Tools → System → App Settings → <b>Asset Values</b>, or for one asset in its <b>Settings</b>.
+          Nothing changes until you accept it: a new value is entered in the account as a <b>Balance Adjustment</b>, which is not income or spending and can be undone in Tools → Database → <b>Change History</b>.
+        </P>
+        <P>
+          <b>Real estate</b> — press <b>Check value</b> and type the value from your latest property tax statement (ENFIA in Greece), or the value you prefer to use. If it is the same, <b>Value is right</b> saves only the date.
+          In Settings you can also give a <b>market estimate</b>: what the home would have sold for on a date. It then follows the country's house price index (from the European Central Bank's data portal) every quarter.
+          It is shown next to the value and is not counted in Net Worth. The index is for homes, so it does not suit land, nor a tax value.
+        </P>
+        <P>
+          <b>Vehicles</b> — Oikos works out how much a vehicle loses a year from its past values and, a year after the last check, suggests a new one: press <b>Use this value</b> to accept it. You can set the percentage yourself.
+          <b>Check prices</b> gives a better figure: save a link to a search for similar ones in Settings, open it, and type three to five of the prices asked. Oikos takes the middle one less 10%, since prices asked are usually above prices paid
+          (change the percentage in Settings). The next suggestions start from there. <b>Other assets</b>, such as a watch, work the same but get no suggestion unless you give a yearly percentage.
+        </P>
+
         <H3>🏠 Home Inventory</H3>
         <P>
           Your belongings, for an insurance claim or a repair: what they are, the property and the room, price, cost to replace, serial number and the end of the warranty, with receipts and photos. For admins only, and not part of Net Worth.
@@ -1626,6 +1657,11 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>Property</b> is the home, holiday house or storage unit an item is in, and <b>Room</b> the room there; both suggest the names you used before. Choose a property above the list to see only its items and its rooms.
           With more than one property, a table shows how many items each has, what you paid and what replacing them would cost, for example to insure each home for the right amount. Click a property in it to see only that one, and again to see them all.
           If you wrote both in one field before, such as <i>Home - Kitchen</i>, they were separated for you; a place without <i> - </i> is now the property, so move it to Room if it was one.
+        </P>
+        <P>
+          <b>Shop prices</b> — give an item a <b>link to a shop that sells it</b> to keep its cost to replace up to date. Where the shop's terms do not forbid it, which for now means Plaisio, Oikos reads the price once a month (Tools → Scheduled Tasks → <i>Asset Values and Shop Prices</i>)
+          or when you press <b>Read the price</b>. A new price waits above the list, with an alert on the Dashboard: <b>Use</b> it as the cost to replace, or <b>Keep old</b>. For any other shop Oikos reminds you once a year to open the link and type the price you see.
+          The item's window lists the prices found before.
         </P>
         <P>
           Click a <b>column header</b> to sort by it, and use the filter icon in the header to filter, for example a price above 500, a purchase date before 2020, or items <b>Without a receipt</b>. You can combine filters, and the totals at the top follow them.

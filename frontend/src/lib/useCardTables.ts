@@ -10,7 +10,7 @@ const NOISE = /[↑↓▲▼⇅⇵ⓘ✏✓]|\uFE0F/g   // ✏️ is ✏ plus a 
 const MIN_COLS = 4, MAX_COLS = 10
 
 function headerNames(table: HTMLTableElement): string[] {
-  const headRow = [...table.querySelectorAll('thead tr')].pop()
+  const headRow = [...table.tHead?.rows ?? []].pop()      // its own header: a table opened inside one of its rows has another
   const names: string[] = []
   if (headRow) {
     for (const th of Array.from(headRow.children) as HTMLTableCellElement[]) {
@@ -29,7 +29,7 @@ function eligible(table: HTMLTableElement, names: string[]): boolean {
 
 function label(table: HTMLTableElement, names: string[]) {
   table.querySelectorAll('tr').forEach(tr => {
-    if (tr.closest('thead')) return
+    if (tr.closest('thead') || tr.closest('table') !== table) return
     let col = 0, titled = false
     for (const td of Array.from(tr.children) as HTMLTableCellElement[]) {
       const name = names[col] ?? ''

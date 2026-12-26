@@ -11,6 +11,7 @@ import CreditCards from '@/components/CreditCards'
 import CreditRating from '@/components/CreditRating'
 import LabelsReport from '@/components/LabelsReport'
 import HomeInventory from '@/components/HomeInventory'
+import AssetValues from '@/components/AssetValues'
 import DebtPlan from '@/components/DebtPlan'
 import { CashWhatIf } from '@/components/CashWhatIf'
 import { whatIfFlows, type WhatIfItem } from '@/lib/whatIf'
@@ -90,6 +91,7 @@ const REPORT_TABS = [
   { key: 'securities',      label: '🔍 Securities Analysis' },
   { key: 'planning',        label: '🏖️ Financial Planning' },
   { key: 'private-funds',   label: '🏛️ Private Funds' },
+  { key: 'asset-values',    label: '🏷️ Asset Values' },
   { key: 'home-inventory',  label: '🏠 Home Inventory' },
   { key: 'custom',          label: '📋 Custom Reports' },
 ]
@@ -11852,7 +11854,7 @@ function DividendSourceBadge({ source }: { source: string }) {
 
 export default function Reports() {
   const { isAdmin } = useRole()
-  const tabs = isAdmin ? REPORT_TABS : REPORT_TABS.filter(t => t.key !== 'private-funds' && t.key !== 'home-inventory' && t.key !== 'year-review' && t.key !== 'credit-cards')       // the household's private funds and its Year in Review stay with the admin
+  const tabs = isAdmin ? REPORT_TABS : REPORT_TABS.filter(t => t.key !== 'private-funds' && t.key !== 'home-inventory' && t.key !== 'asset-values' && t.key !== 'year-review' && t.key !== 'credit-cards')       // the household's private funds and its Year in Review stay with the admin
   const [searchParams, setSearchParams] = useSearchParams()
   const [activeTab, setActiveTab] = usePersist('reports_active_tab', searchParams.get('tab') ?? 'net-worth')
   const [startDate, setStartDate] = useState('2020-01-01')
@@ -11910,18 +11912,18 @@ export default function Reports() {
           {['net-worth', 'inv-positions', 'inv-performance', 'securities', 'planning', 'custom'].includes(activeTab) && (
             <PricesUpdatedAuto className="ml-auto mr-4" />
           )}
-          {activeTab !== 'year-review' && activeTab !== 'home-inventory' && activeTab !== 'credit-cards' && activeTab !== 'net-worth' && activeTab !== 'funds-flow' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
+          {activeTab !== 'year-review' && activeTab !== 'home-inventory' && activeTab !== 'asset-values' && activeTab !== 'credit-cards' && activeTab !== 'net-worth' && activeTab !== 'funds-flow' && activeTab !== 'inv-performance' && activeTab !== 'income-expense' && activeTab !== 'securities' && activeTab !== 'custom' && activeTab !== 'inv-positions' && activeTab !== 'cashflow' && activeTab !== 'tax' && activeTab !== 'budget' && activeTab !== 'planning' && (
             <div className="flex items-center gap-2">
               <Input type="date" className="w-36 text-sm" value={startDate} onChange={e => setStartDate(e.target.value)} />
               <span className="text-slate-400 text-sm">to</span>
               <Input type="date" className="w-36 text-sm" value={endDate} onChange={e => setEndDate(e.target.value)} />
             </div>
           )}
-          <button onClick={handleExport} disabled={exporting === 'busy'}
+          {activeTab !== 'asset-values' && <button onClick={handleExport} disabled={exporting === 'busy'}
             title="Save the figures and every table of this report to one Excel file: the figures on the first sheet, then one sheet per table. Collapsed sections are included; nothing has to be expanded first."
             className="no-print ml-3 flex items-center gap-1.5 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white hover:bg-slate-50 text-slate-600 disabled:opacity-50 whitespace-nowrap">
             {exporting === 'busy' ? 'Exporting…' : exporting === 'none' ? 'Nothing to export' : exporting === 'failed' ? 'Export failed' : '⬇ Export to Excel'}
-          </button>
+          </button>}
         </div>
 
         <GridExportRegistry.Provider value={grids}>
@@ -11942,6 +11944,7 @@ export default function Reports() {
               {activeTab === 'tax' && <TaxSection />}
               {activeTab === 'planning' && <PlanningSection />}
               {activeTab === 'private-funds' && <PrivateFunds />}
+              {activeTab === 'asset-values' && current?.key === 'asset-values' && <AssetValues />}
               {activeTab === 'home-inventory' && current?.key === 'home-inventory' && <HomeInventory />}
               {activeTab === 'custom' && <CustomReportsSection />}
             </CardBody>

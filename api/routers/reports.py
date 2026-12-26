@@ -27,6 +27,14 @@ def _fnum(v, default: float = 0.0) -> float:
     return float(v)
 
 
+def day_fx_sql(date_col: str, currency_col: str = "a.Currencies_Id") -> str:
+    """SQL for the EUR rate of a currency on a day: the last rate up to that day, else the first one after it
+    (a currency whose rates start later, such as one the euro replaced), else 1."""
+    return f"""(CASE WHEN {currency_col} = (SELECT Currencies_Id FROM Currencies WHERE Currencies_ShortName = 'EUR') THEN 1 ELSE COALESCE(
+            (SELECT f.FX_Rate FROM Historical_FX f WHERE f.Currencies_Id_1 = {currency_col} AND f.Date <= {date_col} ORDER BY f.Date DESC LIMIT 1),
+            (SELECT f.FX_Rate FROM Historical_FX f WHERE f.Currencies_Id_1 = {currency_col} AND f.Date > {date_col} ORDER BY f.Date LIMIT 1), 1) END)"""
+
+
 # ── Manual account interest rate schedules (shared by Cash Flow Forecast and the
 # Savings tab's own Forecast view) ──────────────────────────────────────────────
 
@@ -341,7 +349,7 @@ def get_income_expense(
     end_date: str = Query("2099-12-31"),
     account_ids: Optional[str] = Query(None),
 ):
-    """Monthly income vs expense totals, EUR-converted. account_ids (comma-separated, an Account Preset) limits it to those accounts."""
+    """Monthly income vs expense totals, in EUR at each day's rate. account_ids (comma-separated, an Account Preset) limits it to those accounts."""
     acct = _acct_clause(_parse_account_ids(account_ids if isinstance(account_ids, str) else None, scoped=False), "t.Accounts_Id")   # called from Python, the default is a Query
     query = """
     WITH RECURSIVE CategoryHierarchy AS (
@@ -356,7 +364,7 @@ def get_income_expense(
     tx_with_cat AS (
         SELECT
             date_trunc('month', t.Date)::date AS month,
-            COALESCE(s.Amount, t.Total_Amount) AS amount,
+            COALESCE(s.Amount, t.Total_Amount) * {fx} AS amount,
             COALESCE(cat.Categories_Type, 'Uncategorized') AS cat_type,
             SPLIT_PART(COALESCE(cat.Full_Path, 'Uncategorized'), ' : ', 1) AS top_category,
             COALESCE(cat.Full_Path, 'Uncategorized') AS full_category
@@ -376,7 +384,7 @@ def get_income_expense(
     FROM tx_with_cat
     GROUP BY month
     ORDER BY month ASC
-    """.replace("{acct}", acct)
+    """.replace("{acct}", acct).replace("{fx}", day_fx_sql("t.Date"))
     with get_db() as conn:
         df = pd.read_sql(query, conn, params={"start_date": start_date, "end_date": end_date})
     return _df_to_list(df)
@@ -390,7 +398,7 @@ def get_top_categories(
     top_n: int = Query(10),
     account_ids: Optional[str] = Query(None),
 ):
-    """Top N income or expense categories for the period. account_ids (comma-separated, an Account Preset) limits it to those accounts."""
+    """Top N income or expense categories for the period, in EUR at each day's rate. account_ids (comma-separated, an Account Preset) limits it to those accounts."""
     acct = _acct_clause(_parse_account_ids(account_ids if isinstance(account_ids, str) else None, scoped=False), "t.Accounts_Id")   # called from Python, the default is a Query
     query = """
     WITH RECURSIVE CategoryHierarchy AS (
@@ -406,7 +414,7 @@ def get_top_categories(
         SPLIT_PART(COALESCE(cat.Full_Path,'Uncategorized'),' : ',1) AS category,
         SUM(CASE WHEN cat.Categories_Type IN ('Expense','Tax') THEN -COALESCE(s.Amount, t.Total_Amount)
                  WHEN cat.Categories_Type IN ('Income','Interest') THEN COALESCE(s.Amount, t.Total_Amount)
-                 ELSE ABS(COALESCE(s.Amount, t.Total_Amount)) END) AS total
+                 ELSE ABS(COALESCE(s.Amount, t.Total_Amount)) END * {fx}) AS total
     FROM Transactions t
     LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
     LEFT JOIN CategoryHierarchy cat ON s.Categories_Id = cat.Categories_Id
@@ -418,7 +426,7 @@ def get_top_categories(
     GROUP BY 1
     ORDER BY total DESC
     LIMIT %(top_n)s
-    """.replace("{acct}", acct)
+    """.replace("{acct}", acct).replace("{fx}", day_fx_sql("t.Date"))
     with get_db() as conn:
         df = pd.read_sql(query, conn, params={
             "start_date": start_date,
@@ -528,7 +536,7 @@ def get_costs_by_broker(
         -- to you — is conventionally positive, and ABS()-ing it would count
         -- it as an ADDITIONAL cost instead of netting it against the real
         -- one. Summed per broker/category below, so it nets correctly there.
-        -COALESCE(s.Amount, t.Total_Amount) AS amount
+        -COALESCE(s.Amount, t.Total_Amount) * {fx} AS amount   -- in EUR at the day's rate
     FROM Transactions t
     JOIN Accounts a ON t.Accounts_Id = a.Accounts_Id
     LEFT JOIN Institutions i ON a.Institutions_Id = i.Institutions_Id
@@ -538,7 +546,7 @@ def get_costs_by_broker(
     WHERE t.Date BETWEEN %(start_date)s AND %(end_date)s
       AND t.Accounts_Id_Target IS NULL
       AND SPLIT_PART(COALESCE(cat.Full_Path, ''), ' : ', 1) = 'Investment Expenses'
-    """
+    """.replace("{fx}", day_fx_sql("t.Date"))
     investment_query = """
     SELECT
         COALESCE(inst.Institutions_Name, 'No Institution Set') AS broker,
@@ -554,14 +562,14 @@ def get_costs_by_broker(
         -- this query (MiscExp, CHARGE-tagged CashOut) is already a genuine
         -- outflow, so ABS() here is a no-op, not a netting risk like the
         -- cash-side query above.
-        ABS(i.Total_Amount_AccCur) AS amount
+        ABS(i.Total_Amount_AccCur) * {fx} AS amount
     FROM Investments i
     JOIN Accounts a ON i.Accounts_Id = a.Accounts_Id
     LEFT JOIN Institutions inst ON a.Institutions_Id = inst.Institutions_Id
     WHERE i.Date BETWEEN %(start_date)s AND %(end_date)s
       AND i.Total_Amount_AccCur != 0
       AND (i.Action = 'MiscExp' OR (i.Action = 'CashOut' AND i.Description ILIKE '%%|CHARGE|%%'))
-    """
+    """.replace("{fx}", day_fx_sql("i.Date"))
     with get_db() as conn:
         cash_df = pd.read_sql(cash_query, conn, params={"start_date": start_date, "end_date": end_date})
         inv_df = pd.read_sql(investment_query, conn, params={"start_date": start_date, "end_date": end_date})
@@ -8860,6 +8868,20 @@ def get_year_review(year: Optional[int] = Query(None), fresh: bool = Query(False
                    "written_to": (s["figures"] or {}).get("end"), "preset_name": s.get("preset_name")}
     return {"year": year, "years": years, "with_summary": years_with_summary(key), "figures": fig, "summary": summary,
             "running_since": running, "last_error": error}
+
+
+@router.get("/year-review/details")
+def get_year_review_details(year: int = Query(...), part: str = Query(...), account_ids: Optional[str] = Query(None), category: Optional[str] = Query(None)):
+    """What is behind one figure of the Year in Review (ai/year_review_details.py)."""
+    from ai.year_review_details import PARTS, details
+    if part not in PARTS or year > _dt.date.today().year or year < 1900:
+        raise HTTPException(400, "Unknown figure or year")
+    key = _yr_key(account_ids)
+    try:
+        total = _year_figures(year, key, None)["net_worth"].get("rest") if part == "rest" else None
+        return details(year, part, [int(x) for x in key.split(",")] if key else None, category, total)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @router.post("/year-review/generate")

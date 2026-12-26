@@ -279,11 +279,28 @@ export interface InventoryItem {
   warranty_until: string | null; warranty_days: number | null; serial_number: string | null; status: string; notes: string | null
   transactions_id: number | null; tx_date: string | null; tx_amount: number | null; tx_payee: string | null; tx_account: string | null; tx_currency: string | null
   files: number; price_eur: number | null; replacement_eur: number | null
+  shop_link: string | null; shop: string | null; price_checked_on: string | null; price_problem: string | null; look_up: boolean      // shop = its name when Oikos reads the price itself
+  prices: { id: number; date: string; price: number; currency: string; old: number | null; status: 'new' | 'used' | 'kept' }[]
 }
 export const getInventory = (): Promise<{ items: InventoryItem[]; statuses: string[] }> => api.get('/inventory/items').then(r => r.data)
 export const saveInventoryItem = (data: Record<string, unknown>, id?: number): Promise<{ id: number }> =>
   (id ? api.put(`/inventory/items/${id}`, data) : api.post('/inventory/items', data)).then(r => r.data)
 export const deleteInventoryItem = (id: number) => api.delete(`/inventory/items/${id}`).then(r => r.data)
+export const readShopPrice = (id: number): Promise<{ result: string }> => api.post(`/inventory/items/${id}/price-check`).then(r => r.data)
+export const typeShopPrice = (id: number, price: string | null) => api.post(`/inventory/items/${id}/price`, { price }).then(r => r.data)
+export const reviewShopPrices = (ids: number[], use: boolean) => api.post('/inventory/prices/review', { ids, use }).then(r => r.data)
+
+// ── Asset values ──────────────────────────────────────────────────────────────
+export interface AssetValue {
+  id: number; name: string; type: 'Real Estate' | 'Vehicle' | 'Asset'; currency: string; value: number; last_checked: string | null; last_entry: string | null; due_on: string | null; due: boolean
+  remind_months: number | null; yearly_pct: number | null; yearly_found: number | null; suggested: number | null; discount_pct: number | null; link: string | null; notes: string | null; index_country: string | null
+  market: { value: number; date: string | null; now: number | null; as_of: string | null } | null
+  checks: { date: string; old: number; new: number; prices: number[] | null; discount_pct: number | null }[]
+}
+export interface AssetValues { items: AssetValue[]; default_months: number; default_discount: number; indexes: { country: string; name: string; loaded: boolean }[] }
+export const getAssetValues = (): Promise<AssetValues> => api.get('/asset-values').then(r => r.data)
+export const saveAssetSettings = (id: number, data: Record<string, unknown>) => api.put(`/asset-values/${id}`, data).then(r => r.data)
+export const saveAssetValue = (id: number, data: Record<string, unknown>) => api.post(`/asset-values/${id}/value`, data).then(r => r.data)
 
 // ── Debts and budget carry-over ───────────────────────────────────────────────
 export interface DebtRow { accounts_id: number; name: string; type: string; balance_eur: number; rate_pct: number | null; payment_eur: number | null }
@@ -380,6 +397,15 @@ export interface YearReview {
 export const getYearReview = (year?: number, fresh = false, accountIds?: number[], presetName?: string): Promise<YearReview> =>
   api.get('/reports/year-review', { params: { ...(year ? { year } : {}), ...(fresh ? { fresh: true } : {}),
     ...(accountIds?.length ? { account_ids: accountIds.join(','), preset_name: presetName } : {}) } }).then(r => r.data)
+// What is behind one figure of the Year in Review: small tables whose total is the figure (ai/year_review_details.py)
+export type YearReviewPart = 'net_worth' | 'income' | 'expense' | 'tax' | 'saved' | 'investments' | 'pension' | 'assets' | 'moved' | 'rest'
+export interface YearReviewColumn { key: string; label: string; kind: 'text' | 'date' | 'month' | 'eur' | 'signed' | 'signed_cost' }
+export type YearReviewCell = string | number | null | undefined
+export interface YearReviewRow { [key: string]: YearReviewCell | { columns: YearReviewColumn[]; rows: YearReviewRow[] } }
+export interface YearReviewTable { title: string; note: string | null; columns: YearReviewColumn[]; rows: YearReviewRow[]; total: YearReviewRow | null }
+export interface YearReviewDetails { year: number; part: YearReviewPart; start: string; end: string; total: number; tables: YearReviewTable[] }
+export const getYearReviewDetails = (year: number, part: YearReviewPart, accountsKey?: string, category?: string): Promise<YearReviewDetails> =>
+  api.get('/reports/year-review/details', { params: { year, part, ...(accountsKey ? { account_ids: accountsKey } : {}), ...(category !== undefined ? { category } : {}) } }).then(r => r.data)
 export const generateYearReview = (year: number, accountIds?: number[], presetName?: string): Promise<{ status: string; year: number; running_since: string | null }> =>
   api.post('/reports/year-review/generate', { year, ...(accountIds?.length ? { account_ids: accountIds, preset_name: presetName } : {}) }).then(r => r.data)
 
