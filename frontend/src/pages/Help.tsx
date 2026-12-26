@@ -789,6 +789,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <Note>
           <b>The AI summary and Re-run AI.</b> The AI (your local model, or Claude if <code>AI_PROVIDER</code> is <code>anthropic</code>) writes five short paragraphs
           from the figures on the page only — the year in two sentences, money in and out, investments, spending, and what to watch next year.
+          Oikos checks the text before saving it: every amount and percentage must be in the figures the AI was given. If one is not, the AI writes the text again, up to
+          twice; a sentence that is still wrong is left out, and if most of the text is wrong nothing is saved and the earlier summary stays.
+          The check covers the numbers, not the reasoning, so if a comment looks odd, trust the figures on the page.
           The scheduler writes last year's summary on <b>2 January</b> and again on <b>16 January</b> (Tools → Scheduled Tasks → <i>Annual AI Summary</i>),
           and <b>Re-run AI</b> on the tab writes it again at any time from today's figures, replacing the text — for statements, transactions, dividends
           or prices that came in after it was written. The text keeps the figures it was written from, and the tab tells you when net worth, income,
@@ -2656,7 +2659,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           flow, investment P&amp;L, and net worth — shown on the Dashboard. Both end with numbered lists that Oikos
           writes itself rather than the AI model, so they are always complete and one item per line: the 10 largest
           spending categories by full path (<i>Household : Super Market</i>, net of refunds), then the monthly one's
-          top 10 payees and the weekly one's 5 largest transactions (payee, amount, income or expense, date). <b>Regenerate</b> rewrites a past
+          top 10 payees and the weekly one's 5 largest transactions (payee, amount, income or expense, date). The amounts in the AI&apos;s own text are checked against your figures, as in Year in Review. <b>Regenerate</b> rewrites a past
           week or month in the current layout. A larger local model (<code>OLLAMA_MODEL</code>, e.g. <code>llama3.1:8b</code>)
           follows the layout more closely than the default <code>llama3.2:3b</code>. The <b>annual</b> summary is in Reports → <b>Year in Review</b>, with the year's figures and a <b>Re-run AI</b> button.
         </P>

@@ -543,10 +543,16 @@ def generate_summary(llm, context: str) -> str:
         f"=== END OF DATA ===\n\n"
         f"Write the 3 paragraph summary now:"
     )
+    from ai.amount_check import AmountsWrong, checked_text
+
+    def write(ask: str) -> str:
+        response = llm.invoke(ask)
+        return strip_echoed_data_lines(response.content.strip() if hasattr(response, "content") else str(response).strip())
+
     try:
-        response = llm.invoke(prompt)
-        text = response.content.strip() if hasattr(response, "content") else str(response).strip()
-        return strip_echoed_data_lines(text)
+        return checked_text(write, prompt, context)
+    except AmountsWrong:
+        raise                       # nothing is saved, the job reports it
     except Exception as e:
         return f"[LLM error: {e}]\n\nRaw context:\n{context}"
 

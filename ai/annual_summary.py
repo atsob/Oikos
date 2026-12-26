@@ -310,6 +310,7 @@ def compute_figures(year: int, account_ids=None, preset_name: str | None = None)
             "income": prev_cf["income"], "interest": prev_cf["interest"], "expense": prev_cf["expense"], "tax": prev_cf["tax"],
             "net": prev_cf["net"], "savings_rate": prev_cf["savings_rate"],
             "net_worth_change": prev_nw["change"], "investment_result": prev_inv["result"], "dividends": prev_inv["dividends"],
+            "best": prev_inv["best"][:3], "worst": prev_inv["worst"][:3],
         } if has_prev else None,
     }
 
@@ -368,7 +369,7 @@ def data_block(fig: dict) -> str:
               # spelled out, so the model does not have to compare numbers itself (a small model gets it wrong)
               "SPENDING ALONE WAS " + ("LESS" if cf["expense"] < money_in else "MORE") + " THAN INCOME AND INTEREST",
               ("INCOME AND INTEREST COVERED SPENDING AND TAX" if money_in >= money_out
-               else "SPENDING AND TAX TOGETHER WERE MORE THAN INCOME AND INTEREST")]
+               else f"SPENDING AND TAX TOGETHER WERE MORE THAN INCOME AND INTEREST, BY {_eur(-_f(cf['net']))}")]
     if cf["savings_rate"] is not None:
         lines.append(f"SAVINGS RATE: {cf['savings_rate']:.1f}% of income")
     lines += [f"INVESTMENT RESULT (price moves, currency and income from investments): {_signed(inv['result'])}",
@@ -393,6 +394,10 @@ def data_block(fig: dict) -> str:
                   + (f", savings rate {p['savings_rate']:.1f}%" if p["savings_rate"] is not None else ""),
                   f"  investment result {_signed(p['investment_result'])}, dividends and interest from investments {_eur(p['dividends'])}"
                   + (f", net worth change {_signed(p['net_worth_change'])}" if p["net_worth_change"] is not None else "")]
+        # the model compares these with this year's; without them it made the amounts up
+        for key in ("best", "worst"):
+            if p.get(key):
+                lines.append(f"  {key} investments in {p['year']}: " + "; ".join(f"{i['name']} {_signed(i['pnl'])}" for i in p[key]))
     pl = fig["plan"]
     if pl["total"]:
         lines.append(f"PLAN STEPS DUE IN {y}: {pl['total']} — {pl['done']} done, {pl['skipped']} skipped, {pl['open']} still open")
@@ -428,18 +433,23 @@ SYSTEM_PROMPT = textwrap.dedent("""\
 
 
 def generate_text(fig: dict) -> str:
+    from ai.amount_check import checked_text
     from ai.llm import init_llm
-    prompt = (f"{SYSTEM_PROMPT}\n\n=== DATA ===\n{data_block(fig)}\n=== END OF DATA ===\n\n"
+    data = data_block(fig)
+    prompt = (f"{SYSTEM_PROMPT}\n\n=== DATA ===\n{data}\n=== END OF DATA ===\n\n"
               f"Write the 5 paragraphs now:")
     # The local model needs a long time for a text this size (a monthly summary takes ~15 min), so the request gets up to 45 minutes.
     llm = init_llm(num_predict=900, timeout=2700)
-    response = llm.invoke(prompt)
-    text = response.content if hasattr(response, "content") else str(response)
-    text = text.strip() if isinstance(text, str) else str(text)
     # A line the model copied straight from the DATA block ("LABEL: value") is dropped.
-    labels = tuple(l.split(":")[0].strip().upper() for l in data_block(fig).splitlines() if ":" in l)
-    kept = [l for l in text.splitlines() if not (":" in l and l.split(":")[0].strip().upper() in labels)]
-    return "\n".join(kept).strip()
+    labels = tuple(l.split(":")[0].strip().upper() for l in data.splitlines() if ":" in l)
+
+    def write(ask: str) -> str:
+        response = llm.invoke(ask)
+        text = response.content if hasattr(response, "content") else str(response)
+        text = text.strip() if isinstance(text, str) else str(text)
+        return "\n".join(l for l in text.splitlines() if not (":" in l and l.split(":")[0].strip().upper() in labels)).strip()
+
+    return checked_text(write, prompt, data)
 
 
 def save(year: int, text: str, fig: dict) -> None:
