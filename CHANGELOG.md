@@ -13,6 +13,10 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ### Changed
 - **Market Data → Anomalies: one row per jump.** Each jump shows both dates and prices, the change, the sources and a possible reason, such as missing prices in between. Jumps while you held the security are marked and come first.
+- **A security's Price Anomalies tab** shows the same list of jumps. Select a jump and delete the price before or after it; "Delete all listed" is gone, because it also deleted correct prices.
+- **Market Data → Anomalies: Compared with your trades.** A second view lists buys and sells whose price is far from the stored closing price of that day, taking splits into account. It replaces Tools → Price Quality.
+- **Market Data → Anomalies: Missing prices.** A third view lists the days you traded without a stored closing price, next to the closest one, and adds the ones you select. It replaces Tools → Fill Missing Prices.
+- **Tools: Investment Data Quality is now under Database.** It no longer flags trades whose price is in the account's currency, and its suggestions are right when no commission is recorded.
 - **Dividend Tracker: "Portfolio YOC" is now "YOC of dividend payers"**, since it only counts the securities that pay a dividend.
 
 ### Fixed
@@ -27,6 +31,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Net Worth: "Why did it change?"** opens with the Start and End Date of the report. Tax or fees withheld from a pension payout are shown on their own, no longer as a loss of the pension.
 - **Read a document: totals of tax statements.** The total of a tax statement such as ENFIA is found by adding up its instalments, which are shown too. A statement with nothing to pay, such as one of your properties, no longer gets a total from its square metres.
 - **Merge Payees takes everything along, and can be undone.** Merging a payee used in a recurring template failed, and its payee rules lost their payee. Both now go to the payee that stays, with the default category and note if it had none. Undo brings the merged payee back.
+
+### Removed
+- **Tools: Normalize Investments.** It replaced the quantity and price of trades with calculated ones and could not be undone.
 
 ## 2026-12-26
 

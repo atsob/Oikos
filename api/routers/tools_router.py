@@ -6,7 +6,7 @@ import math
 import os
 import threading
 from typing import Optional, List
-from fastapi import APIRouter, HTTPException, UploadFile, Form
+from fastapi import Query, APIRouter, HTTPException, UploadFile, Form
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 import pandas as pd
@@ -446,13 +446,12 @@ def scheduler_status():
         return {"jobs": [], "note": "Scheduler not running in this process"}
 
 
-# ── Price Anomalies ────────────────────────────────────────────────────────────
+# ── Stored prices against the user's own trades (Market Data → Anomalies) ──────
 
-@router.get("/price-anomalies")
-def price_anomalies(threshold: float = 100.0):
-    from database.queries import get_price_anomalies
-    df = get_price_anomalies(threshold)
-    return _df_records(df)
+@router.get("/trade-price-mismatches")
+def trade_price_mismatches(threshold: float = Query(25.0, gt=0)):
+    from database.queries import get_trade_price_mismatches
+    return _df_records(get_trade_price_mismatches(threshold))
 
 
 class DeletePricesRequest(BaseModel):
@@ -482,25 +481,6 @@ def insert_missing_prices(req: InsertPricesRequest):
     from database.crud import insert_prices_from_transactions
     inserted = insert_prices_from_transactions(req.rows)
     return {"inserted": inserted}
-
-
-# ── Normalize Investments ──────────────────────────────────────────────────────
-
-@router.get("/dummy-prices")
-def dummy_prices(tolerance_pct: float = 10.0):
-    from database.queries import get_investments_with_dummy_prices
-    df = get_investments_with_dummy_prices(price_tolerance_pct=tolerance_pct)
-    return _df_records(df)
-
-
-class NormalizeRequest(BaseModel):
-    ids: List[int]
-
-@router.post("/normalize-investments")
-def normalize_investments(req: NormalizeRequest):
-    from database.crud import normalize_investment_prices
-    updated = normalize_investment_prices(req.ids)
-    return {"updated": updated}
 
 
 # ── Import Prices from File ────────────────────────────────────────────────────
@@ -681,6 +661,7 @@ def _detect_inv_anomaly(row: dict) -> tuple:
     ATOL, PTOL = 0.10, 0.005
     TRADEABLE = {"Buy", "Sell", "Reinvest", "ShrIn", "ShrOut"}
     issues, recs = [], []
+    row = {k: (None if isinstance(v, float) and v != v else v) for k, v in row.items()}   # an empty cell arrives as NaN
     qty      = float(row.get("quantity") or 0)
     price    = float(row.get("price") or 0)
     comm_raw = float(row.get("commission") or 0)
@@ -691,7 +672,7 @@ def _detect_inv_anomaly(row: dict) -> tuple:
     action   = str(row.get("action") or "")
     same     = row.get("acc_currency") == row.get("sec_currency")
     notional = qty * price
-    if t_acc is None:
+    if t_acc is None and action not in ("ShrIn", "ShrOut"):   # moving shares in or out has no amount of its own
         issues.append("NULL total_acc")
         if t_sec is not None:
             recs.append(f"Set total_acc = {float(t_sec) * fx:.2f}")
@@ -701,7 +682,7 @@ def _detect_inv_anomaly(row: dict) -> tuple:
     if same and abs(fx - 1.0) > 0.001:
         issues.append(f"Same ccy but FX_Rate={fx:.4f}")
         recs.append("Set FX_Rate = 1.0")
-    if not same and fx and abs(fx - 1.0) < 0.001:
+    if not same and fx and abs(fx - 1.0) < 0.001 and (t_acc or t_sec):
         issues.append("Cross-ccy but FX_Rate=1.0")
         recs.append("Look up correct FX rate for trade date")
     if t_acc is not None and t_sec is not None and fx:
@@ -716,7 +697,9 @@ def _detect_inv_anomaly(row: dict) -> tuple:
         t_sec_f = float(t_sec)
         diff = abs(t_sec_f - notional)
         tol = max(ATOL, comm + abs(notional) * PTOL)
-        if diff > tol:
+        # some brokers (CFD accounts) give the price in the account's currency: then it is the account's total that fits
+        in_acc_cur = not same and t_acc is not None and abs(float(t_acc) - notional) <= max(ATOL, comm + abs(notional) * PTOL)
+        if diff > tol and not in_acc_cur:
             issues.append(f"total_sec ({t_sec_f:.2f}) != qty×price ({notional:.2f})")
             exp = notional + comm_raw if action in ("Buy", "ShrIn", "Reinvest") else max(0.0, notional + comm_raw)
             recs.append(f"Expected total_sec ~= {exp:.2f}")

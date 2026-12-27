@@ -532,122 +532,38 @@ def get_investment_accounts():
     return df
 
 
-def get_price_anomalies(threshold_pct: float = 100.0, securities_ids: tuple = None):
-    """
-    Detect Historical_Prices rows that are outliers via two independent signals:
-      1. Day-to-day spike: price ratio vs previous OR next trading day >= threshold.
-      2. Transaction divergence: price deviates from the nearest buy/sell within 7 days
-         by >= threshold — catches prices that clearly mismatch a same-week transaction.
-         The window is intentionally short (7 days) to avoid false positives from
-         cost-basis dummy entries created for corporate restructuring events.
-    A LATERAL join fetches the nearest transaction once per price row efficiently.
-    """
+def get_trade_price_mismatches(threshold_pct: float = 25.0) -> pd.DataFrame:
+    """Buys, sells and reinvestments whose price per share is far from the stored closing price of that day (or the
+    nearest one within 3 days): one row per trade, the biggest difference first. A trade made before a split is compared
+    both as it was entered and restated for the later splits, because applying a split may or may not have changed it."""
     conn = get_connection()
-
-    sec_filter = (
-        f"AND hp.Securities_Id IN ({', '.join(str(int(i)) for i in securities_ids)})"
-        if securities_ids else ""
-    )
-    ratio = 1.0 + threshold_pct / 100.0
-
-    query = f"""
-    WITH price_neighbors AS (
-        -- Step 1: compute LAG/LEAD for all price rows (sequential scan, unavoidable).
-        SELECT
-            hp.Securities_Id,
-            s.Securities_Name AS security_name,
-            hp.Date,
-            hp.Close,
-            hp.Source,
-            hp.Downloaded_At,
-            LAG(hp.Close)  OVER (PARTITION BY hp.Securities_Id ORDER BY hp.Date) AS prev_close,
-            LEAD(hp.Close) OVER (PARTITION BY hp.Securities_Id ORDER BY hp.Date) AS next_close
-        FROM Historical_Prices hp
-        JOIN Securities s ON s.Securities_Id = hp.Securities_Id
-        WHERE hp.Close > 0
-          {sec_filter}
-    ),
-    tx_nearby AS (
-        -- Step 2: cheap set — which (Securities_Id, Date) pairs are within 7 days
-        -- of ANY qualifying transaction.  Uses the small Investments table only.
-        SELECT DISTINCT hp.Securities_Id, hp.Date
-        FROM Investments i
-        JOIN Historical_Prices hp
-          ON  hp.Securities_Id = i.Securities_Id
-          AND hp.Date BETWEEN i.Date - 7 AND i.Date + 7
-        WHERE i.Action IN ('Buy','Sell','Reinvest','ShrIn','ShrOut')
-          AND i.Quantity > 0
-          {sec_filter.replace('hp.', 'i.')}
-    ),
-    candidates AS (
-        -- Step 3: union of Signal-1 hits and near-transaction rows.
-        -- The LATERAL join will run ONLY on these rows, not on all price rows.
-        SELECT Securities_Id, Date FROM price_neighbors
-        WHERE (prev_close > 0 AND (Close/prev_close >= {ratio} OR prev_close/Close >= {ratio}))
-           OR (next_close > 0 AND (Close/next_close >= {ratio} OR next_close/Close >= {ratio}))
-        UNION
-        SELECT Securities_Id, Date FROM tx_nearby
-    ),
-    enriched AS (
-        -- Step 4: LATERAL join scoped to candidates only.
-        SELECT
-            pn.*,
-            CASE WHEN pn.prev_close > 0
-                 THEN ROUND(((pn.Close / pn.prev_close) - 1) * 100, 1) END AS pct_vs_prev,
-            CASE WHEN pn.next_close > 0
-                 THEN ROUND(((pn.Close / pn.next_close) - 1) * 100, 1) END AS pct_vs_next,
-            tx.tx_date,
-            tx.tx_action,
-            tx.tx_price,
-            tx.days_diff
-        FROM price_neighbors pn
-        JOIN candidates c ON c.Securities_Id = pn.Securities_Id AND c.Date = pn.Date
-        LEFT JOIN LATERAL (
-            SELECT
-                i.Date   AS tx_date,
-                i.Action AS tx_action,
-                ROUND((i.Total_Amount_AccCur / NULLIF(i.Quantity, 0))::numeric, 4) AS tx_price,
-                ABS(pn.Date - i.Date) AS days_diff
-            FROM Investments i
-            WHERE i.Securities_Id = pn.Securities_Id
-              AND i.Action IN ('Buy','Sell','Reinvest','ShrIn','ShrOut')
-              AND i.Quantity > 0
-              AND ABS(pn.Date - i.Date) <= 7
-            ORDER BY ABS(pn.Date - i.Date)
-            LIMIT 1
-        ) tx ON TRUE
-    )
-    SELECT
-        Securities_Id AS securities_id,
-        security_name,
-        Date          AS date,
-        Close         AS price,
-        prev_close,
-        next_close,
-        pct_vs_prev,
-        pct_vs_next,
-        tx_date,
-        tx_action,
-        tx_price,
-        days_diff,
-        CASE WHEN tx_price > 0
-             THEN ROUND(((Close / tx_price) - 1) * 100, 1)
-        END           AS pct_vs_tx,
-        Source        AS source,
-        Downloaded_At AS downloaded_at
-    FROM enriched
-    WHERE
-        (prev_close > 0 AND (Close / prev_close >= {ratio} OR prev_close / Close >= {ratio}))
-        OR
-        (next_close > 0 AND (Close / next_close >= {ratio} OR next_close / Close >= {ratio}))
-        OR
-        (tx_price > 0 AND (Close / tx_price >= {ratio} OR tx_price / Close >= {ratio}))
-    ORDER BY security_name, date
-    """
-
-    df = pd.read_sql(query, conn)
-    conn.close()
-    return df
+    try:
+        return pd.read_sql("""
+            WITH t AS (
+                SELECT i.Investments_Id, i.Securities_Id, i.Date, i.Action::text AS action, i.Quantity,
+                       i.Price_Per_Share::float AS trade_price, p.Close::float AS close, p.Date AS price_date, p.Source,
+                       COALESCE((SELECT EXP(SUM(LN(ca.Ratio_New / ca.Ratio_Old)))::float FROM Corporate_Actions ca
+                                 WHERE ca.Securities_Id = i.Securities_Id AND ca.Action_Type IN ('Split', 'Reverse Split')
+                                   AND ca.Ratio_New > 0 AND ca.Ratio_Old > 0 AND ca.Effective_Date > i.Date), 1) AS later_splits
+                FROM Investments i
+                JOIN LATERAL (SELECT h.Close, h.Date, h.Source FROM Historical_Prices h
+                              WHERE h.Securities_Id = i.Securities_Id AND h.Close > 0 AND h.Date BETWEEN i.Date - 3 AND i.Date + 3
+                              ORDER BY ABS(h.Date - i.Date), h.Date LIMIT 1) p ON TRUE
+                WHERE i.Action IN ('Buy', 'Sell', 'Reinvest') AND i.Price_Per_Share > 0 AND i.Quantity > 0
+            ),
+            m AS (SELECT t.*, close / trade_price AS r, close * later_splits / trade_price AS rs FROM t),
+            b AS (SELECT m.*, CASE WHEN ABS(LN(r)) <= ABS(LN(rs)) THEN r ELSE rs END AS best FROM m)
+            SELECT b.Investments_Id AS investments_id, b.Securities_Id AS securities_id, s.Securities_Name AS security_name,
+                   b.Date::text AS date, b.action, b.Quantity::float AS quantity, b.trade_price,
+                   b.price_date::text AS price_date, b.close AS price, ROUND(((b.best - 1) * 100)::numeric, 1)::float AS diff_pct,
+                   b.Source AS source, c.Currencies_ShortName AS currency
+            FROM b JOIN Securities s ON s.Securities_Id = b.Securities_Id
+            JOIN Currencies c ON c.Currencies_Id = s.Currencies_Id
+            WHERE GREATEST(b.best, 1 / b.best) >= %(r)s
+            ORDER BY GREATEST(b.best, 1 / b.best) DESC, b.Date
+        """, conn, params={"r": 1.0 + threshold_pct / 100.0})
+    finally:
+        conn.close()
 
 
 def get_missing_tx_prices() -> pd.DataFrame:
@@ -655,10 +571,13 @@ def get_missing_tx_prices() -> pd.DataFrame:
 
     When multiple transactions for the same security exist on the same date the
     average price is used.  Only actions that carry a meaningful per-share price
-    are included (Buy, Sell, Reinvest, ShrIn, ShrOut).
+    are included (Buy, Sell, Reinvest; a transfer in or out carries the cost, not a market price). near_* is the closest stored price within a week, to compare.
     """
     conn = get_connection()
     df = pd.read_sql("""
+        SELECT m.*, n.Close::float AS near_price, n.Date AS near_date,
+               ROUND(((m.price / n.Close - 1) * 100)::numeric, 1)::float AS near_diff_pct
+        FROM (
         SELECT
             i.Securities_Id                      AS securities_id,
             s.Securities_Name                    AS security_name,
@@ -669,132 +588,21 @@ def get_missing_tx_prices() -> pd.DataFrame:
         FROM Investments i
         JOIN Securities s ON s.Securities_Id = i.Securities_Id
         WHERE i.Price_Per_Share > 0
-          AND i.Action IN ('Buy','Sell','Reinvest','ShrIn','ShrOut')
+          AND i.Action IN ('Buy','Sell','Reinvest')
           AND NOT EXISTS (
               SELECT 1 FROM Historical_Prices hp
               WHERE hp.Securities_Id = i.Securities_Id
                 AND hp.Date          = i.Date
           )
         GROUP BY i.Securities_Id, s.Securities_Name, i.Date
-        ORDER BY s.Securities_Name, i.Date
+        ) m
+        LEFT JOIN LATERAL (
+            SELECT h.Close, h.Date FROM Historical_Prices h
+            WHERE h.Securities_Id = m.securities_id AND h.Close > 0 AND h.Date BETWEEN m.date - 7 AND m.date + 7
+            ORDER BY ABS(h.Date - m.date), h.Date LIMIT 1
+        ) n ON TRUE
+        ORDER BY m.security_name, m.date
     """, conn)
-    conn.close()
-    return df
-
-
-def get_investments_with_dummy_prices(price_tolerance_pct: float = 1.0) -> pd.DataFrame:
-    """Return Investments rows where Quantity or Price_Per_Share looks like a placeholder.
-
-    Detection: Price_Per_Share is a whole number (no decimal component) AND either
-    a Historical_Price exists (buy side) or there are corresponding buys to match against
-    (sell side).
-
-    The second branch (whole-number quantity + price differs from close) uses a
-    percentage-based tolerance so that normal intraday execution-price variation is
-    not flagged as a dummy.  price_tolerance_pct defaults to 1.0 (1 %).
-
-    Preview columns:
-      • Buys  — new_qty = Total_Amount_SecCur / hist_price  (phase-1 formula)
-      • Sells — new_qty = total_buy_qty × (sell_total / all_sell_total)  (phase-2 formula,
-                so positions close correctly)
-
-    Total_Amount_AccCur is never touched.
-    """
-    conn = get_connection()
-    tol = float(price_tolerance_pct) / 100.0   # e.g. 1.0 % → 0.01
-    df = pd.read_sql("""
-        WITH
-        -- Identify candidate rows (whole-number price → dummy placeholder)
-        candidates AS (
-            SELECT i.Investments_Id, i.Accounts_Id, i.Securities_Id,
-                   i.Date, i.Action::text AS action,
-                   i.Total_Amount_AccCur, i.Quantity, i.Price_Per_Share
-            FROM Investments i
-            WHERE i.Action IN ('Buy','Sell','Reinvest','ShrIn','ShrOut')
-              AND i.Price_Per_Share > 0
-              AND i.Total_Amount_AccCur    > 0
-              AND (
-                  -- Whole-number price that also differs from hist close beyond tolerance
-                  (i.Price_Per_Share = FLOOR(i.Price_Per_Share)
-                   AND EXISTS (
-                       SELECT 1 FROM Historical_Prices hp2
-                       WHERE hp2.Securities_Id = i.Securities_Id
-                         AND hp2.Date          = i.Date
-                         AND ABS(i.Price_Per_Share - hp2.Close)
-                             / NULLIF(hp2.Close, 0) > %(tol)s
-                   ))
-                  OR
-                  -- Whole-number quantity whose price also differs beyond tolerance
-                  (i.Quantity = FLOOR(i.Quantity)
-                   AND EXISTS (
-                       SELECT 1 FROM Historical_Prices hp2
-                       WHERE hp2.Securities_Id = i.Securities_Id
-                         AND hp2.Date          = i.Date
-                         AND ABS(i.Price_Per_Share - hp2.Close)
-                             / NULLIF(hp2.Close, 0) > %(tol)s
-                   ))
-              )
-        ),
-        -- Normalised buy totals per (account, security) — used to pin sell quantities
-        buy_totals AS (
-            SELECT c.Accounts_Id, c.Securities_Id,
-                   SUM(ROUND((c.Total_Amount_AccCur / NULLIF(hp.Close, 0))::numeric, 6)) AS total_buy_qty
-            FROM candidates c
-            JOIN Historical_Prices hp
-                 ON hp.Securities_Id = c.Securities_Id AND hp.Date = c.Date
-            WHERE c.action IN ('Buy','Reinvest','ShrIn')
-            GROUP BY c.Accounts_Id, c.Securities_Id
-        ),
-        -- Use ABS so losing trades (negative Total_Amount) don't invert weights
-        sell_totals AS (
-            SELECT Accounts_Id, Securities_Id,
-                   SUM(ABS(Total_Amount_AccCur)) AS total_sell_amt_abs
-            FROM candidates
-            WHERE action IN ('Sell','ShrOut')
-            GROUP BY Accounts_Id, Securities_Id
-        )
-        SELECT
-            c.Investments_Id                        AS investments_id,
-            c.Accounts_Id                           AS accounts_id,
-            a.Accounts_Name                         AS account_name,
-            c.Securities_Id                         AS securities_id,
-            s.Securities_Name                       AS security_name,
-            c.Date                                  AS date,
-            c.action,
-            c.Total_Amount_AccCur                          AS total_amount,
-            c.Quantity                              AS current_qty,
-            c.Price_Per_Share                       AS current_price,
-            hp.Close                                AS hist_price,
-            CASE
-                WHEN c.action IN ('Buy','Reinvest','ShrIn') THEN
-                    ROUND((c.Total_Amount_AccCur / NULLIF(hp.Close, 0))::numeric, 6)
-                ELSE
-                    -- sell: proportional share of total normalised buy qty;
-                    -- ABS(Total_Amount) so losing trades (negative) stay positive
-                    ROUND((bt.total_buy_qty
-                           * (ABS(c.Total_Amount_AccCur) / NULLIF(st.total_sell_amt_abs, 0)))::numeric, 6)
-            END                                     AS new_qty,
-            CASE
-                WHEN c.action IN ('Buy','Reinvest','ShrIn') THEN hp.Close
-                ELSE
-                    ROUND((ABS(c.Total_Amount_AccCur)
-                           / NULLIF(bt.total_buy_qty
-                                    * (ABS(c.Total_Amount_AccCur) / NULLIF(st.total_sell_amt_abs, 0)), 0))::numeric, 4)
-            END                                     AS new_price
-        FROM candidates c
-        JOIN Securities s ON s.Securities_Id = c.Securities_Id
-        JOIN Accounts   a ON a.Accounts_Id   = c.Accounts_Id
-        LEFT JOIN Historical_Prices hp
-             ON hp.Securities_Id = c.Securities_Id AND hp.Date = c.Date
-        LEFT JOIN buy_totals  bt ON bt.Accounts_Id  = c.Accounts_Id
-                                AND bt.Securities_Id = c.Securities_Id
-        LEFT JOIN sell_totals st ON st.Accounts_Id  = c.Accounts_Id
-                                AND st.Securities_Id = c.Securities_Id
-        -- Buys require a hist price; sells require a buy total to distribute against
-        WHERE (c.action IN ('Buy','Reinvest','ShrIn') AND hp.Close IS NOT NULL)
-           OR (c.action IN ('Sell','ShrOut')           AND bt.total_buy_qty IS NOT NULL)
-        ORDER BY s.Securities_Name, c.Date
-    """, conn, params={"tol": tol})
     conn.close()
     return df
 

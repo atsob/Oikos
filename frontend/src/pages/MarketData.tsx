@@ -9,12 +9,15 @@ import AppGrid from '@/components/AppGrid'
 import type { ColDef, ICellRendererParams, RowClickedEvent } from 'ag-grid-community'
 import Plot from '@/components/Plot'
 import { useRole } from '@/lib/auth'
+import { PRICE_JUMP_COLS } from '../lib/priceJumps'
 import { getCurrencies, getSecurities, getPriceAnomalies, getPriceFeedProblems, retryPriceFeed, getPriceMismatches, refreshBrokerPrices, storeBrokerPrice, refreshFx, upsertSecurity, upsertCurrency, api, downloadCountryExposure, downloadYahooInfo, downloadYahooDividends, downloadStockSplits, downloadFundComposition, downloadMorningstar, downloadFundamentals, downloadYahooPrices, downloadTvInfo, downloadTvPrices, downloadSolidusBonds, downloadIsin, getWatchlist, upsertWatchlistItem, deleteWatchlistItem, getAlertsDefinitions, saveAlert, toggleAlert, deleteAlert, searchTicker, lookupTicker, getTaxCategoryRules, getIssuers, getShillerCape, getShillerCapeSummary, downloadShillerCape, getCountryCapeRatios, upsertCountryCapeRatio, deleteCountryCapeRatio, downloadCountryCapeRatios, getInterestRates, getInterestRatesSummary, downloadInterestRates, getRateSeriesDefs, saveRateSeries, deleteRateSeries, addRateValue, getRateTracking, saveRateTracking, deleteRateTracking, getRateFundDurations } from '@/lib/api'
 import type { PriceMismatch } from '@/lib/api'
 import { PageHeader, Input, Button, Spinner, Card, CardBody, ColHeader, ColumnsMenu, CopyToExcelButton, Tooltip } from '@/components/ui'
 import { useSortTable, useEscapeKey, AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { MarketWatchTab } from '@/components/MarketWatch'
+import MissingPrices from '@/components/MissingPrices'
+import TradePriceMismatches from '@/components/TradePriceMismatches'
 import { LocalWatchTab } from '@/components/LocalWatch'
 import { plotLayout, plotAxis, fmtNum, fmtPct, todayLocal, fmtDate } from '@/lib/utils'
 import { useTheme } from '@/lib/themeContext'
@@ -54,19 +57,6 @@ function Modal({ title, onClose, children, footer, wide }: { title: string; onCl
 }
 
 const TABS = ['Currencies', 'Securities', 'Rates', 'Downloads', 'Anomalies', 'Price Feeds', 'Watchlist', 'CAPE Ratios', 'Market Watch', 'Local Market Watch', 'Alerts']
-
-const ANOMALY_COLS: ColDef[] = [
-  { field: 'security_name', headerName: 'Security', flex: 2, minWidth: 200 },
-  { field: 'held', headerName: 'Held', width: 90, cellDataType: false, headerTooltip: 'An account held this security at the time of the jump', valueFormatter: p => p.value ? 'Yes' : '', filterValueGetter: p => p.data?.held ? 'Yes' : 'No' },
-  { field: 'prev_date', headerName: 'From', width: 115 },
-  { field: 'prev_close', headerName: 'Price before', width: 125, type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: p => fmtNum(Number(p.value), 4) },
-  { field: 'date', headerName: 'To', width: 115 },
-  { field: 'close', headerName: 'Price after', width: 120, type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: p => fmtNum(Number(p.value), 4) },
-  { field: 'change_pct', headerName: 'Change', width: 115, type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: p => `${Number(p.value) > 0 ? '+' : ''}${fmtNum(Number(p.value), 1)}%` },
-  { field: 'days_between', headerName: 'Days', width: 90, type: 'numericColumn', filter: 'agNumberColumnFilter', headerTooltip: 'Days between the two prices' },
-  { field: 'source', headerName: 'Source', width: 190, headerTooltip: 'Where the two prices come from', valueGetter: p => p.data?.prev_source === p.data?.source ? (p.data?.source ?? '') : `${p.data?.prev_source ?? 'Unknown'} → ${p.data?.source ?? 'Unknown'}` },
-  { field: 'note', headerName: 'Possible reason', width: 190 },
-]
 
 type TickerSearchResult = { symbol: string; name: string; type: string; exchange: string }
 
@@ -1988,12 +1978,12 @@ export default function MarketData() {
   const [search, setSearch] = usePersist('market_data_search', '')
   const navigate = useNavigate()
   // the security's name opens its Security Detail
-  const anomalyCols = useMemo<ColDef[]>(() => ANOMALY_COLS.map(c => c.field === 'security_name' ? {
-    ...c,
+  const anomalyCols = useMemo<ColDef[]>(() => [{
+    field: 'security_name', headerName: 'Security', flex: 2, minWidth: 200,
     cellRenderer: (p: { value: string; data?: Record<string, unknown> }) => p.data?.security_id == null ? p.value : (
       <button onClick={() => navigate(`/securities/${p.data!.security_id}`)} className="text-blue-600 hover:underline text-left truncate w-full">{p.value}</button>
     ),
-  } : c), [navigate])
+  }, ...PRICE_JUMP_COLS], [navigate])
   const anomalyGridCols = useGridColumnState('market-data-price-jumps', anomalyCols)
   const anomalyGridScroll = useGridScrollState('market-data-price-jumps')
   const anomalyGridFilter = useGridFilterState('market-data-price-jumps')
@@ -2001,10 +1991,12 @@ export default function MarketData() {
     if (anomalyGridFilter.filterModel) api.setFilterModel(anomalyGridFilter.filterModel)
   })
 
+  const [anomalyView, setAnomalyView] = usePersist<'jumps' | 'trades' | 'missing'>('market_data_anomalies_view', 'jumps')
+  const showJumps = !isAdmin || anomalyView === 'jumps'   // the other views are about the household's trades: admins only
   const { data: anomalyData = [], isLoading: anomLoading } = useQuery({
     queryKey: ['price-anomalies'],
     queryFn: () => getPriceAnomalies(100),
-    enabled: tab === 'Anomalies',
+    enabled: tab === 'Anomalies' && showJumps,
   })
   // A jump that a recorded split or reverse split explains is not a bad price: hidden unless asked for.
   const [showExplained, setShowExplained] = usePersist('market_data_anomalies_explained', false)
@@ -2031,7 +2023,18 @@ export default function MarketData() {
             {tab === 'Currencies' && <CurrenciesTab search={search} onSearchChange={setSearch} />}
             {tab === 'Securities' && <SecuritiesTab search={search} onSearchChange={setSearch} />}
             {tab === 'Downloads' && <DownloadsTab />}
-            {tab === 'Anomalies' && (
+            {tab === 'Anomalies' && isAdmin && (
+              <div className="flex gap-2 px-4 py-2 border-b border-slate-100">
+                {([['jumps', 'Jumps'], ['trades', 'Compared with your trades'], ['missing', 'Missing prices']] as const).map(([k, label]) => (
+                  <button key={k} onClick={() => setAnomalyView(k)}
+                    className={`px-3 py-1.5 text-xs rounded border font-medium ${anomalyView === k ? 'bg-blue-600 border-blue-600 text-white' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {tab === 'Anomalies' && !showJumps && (anomalyView === 'missing' ? <MissingPrices /> : <TradePriceMismatches />)}
+            {tab === 'Anomalies' && showJumps && (
               anomLoading ? <div className="flex justify-center py-12"><Spinner /></div> : (
                 <div>
                   <div className="flex items-center justify-end gap-2 px-4 py-2 border-b border-slate-100 bg-slate-50">

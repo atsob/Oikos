@@ -12,9 +12,6 @@ import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tansta
 import {
   getDbHealth, runDbMaintenance, getReferentialIntegrity, toolsSyncBalances,
   runSql, exportExcel, runBackup,
-  getToolsPriceAnomalies, deleteHistoricalPrices,
-  getMissingTxPrices, insertMissingPrices,
-  getDummyPrices, normalizeInvestments, refreshHoldings,
   getSchedulerJobs, updateSchedulerJob, triggerSchedulerJob, getSchedulerJobLog,
   getBackupDbInfo, getReplicationStatus, listBackups, downloadBackupUrl, deleteBackup, restoreBackup, restoreBackupUpload,
   getInvestmentConsistency, updateInvestmentRow,
@@ -633,378 +630,6 @@ function BackupRestore() {
   )
 }
 
-// ── Price Quality ──────────────────────────────────────────────────────────────
-function PriceQuality() {
-  const [threshold, setThreshold] = useState(100)
-  const [selectedSecs, setSelectedSecs] = useState<string[]>([])
-  const [checked, setChecked] = useState<Set<number>>(new Set())
-  const [confirm, setConfirm] = useState<'selected' | 'all' | null>(null)
-  const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
-
-  const { data: allRows = [], isLoading, refetch } = useQuery({
-    queryKey: ['price-anomalies', threshold],
-    queryFn: () => getToolsPriceAnomalies(threshold),
-    staleTime: 60_000,
-  })
-
-  const secNames = useMemo(() => [...new Set((allRows as Row[]).map(r => r.security_name as string))].sort(), [allRows])
-  const rows: Row[] = useMemo(
-    () => selectedSecs.length ? (allRows as Row[]).filter(r => selectedSecs.includes(r.security_name as string)) : allRows as Row[],
-    [allRows, selectedSecs],
-  )
-
-  const { sorted: sortedRows, sortKey: pqSK, sortDir: pqSD, toggleSort: pqSort } = useSortTable(rows, 'date', 'desc')
-
-  const delMut = useMutation({
-    mutationFn: deleteHistoricalPrices,
-    onSuccess: (d: { deleted: number }) => {
-      setMsg({ type: 'success', text: `Deleted ${d.deleted} price record(s).` })
-      setChecked(new Set()); setConfirm(null); refetch()
-    },
-    onError: () => { setMsg({ type: 'error', text: 'Delete failed.' }); setConfirm(null) },
-  })
-
-  function toggleCheck(i: number) {
-    setChecked(prev => { const s = new Set(prev); if (s.has(i)) s.delete(i); else s.add(i); return s })
-  }
-
-  function doDelete(target: Row[]) {
-    delMut.mutate(target.map(r => ({ securities_id: r.securities_id as number, date: r.date as string })))
-  }
-
-  if (isLoading) return <Spinner />
-  const display = ['security_name', 'date', 'price', 'prev_close', 'next_close', 'pct_vs_prev', 'pct_vs_next', 'source']
-  const selectedRows = rows.filter((_, i) => checked.has(i))
-
-  return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader><CardTitle>🔍 Price Data Quality</CardTitle></CardHeader>
-        <CardBody className="space-y-4">
-          <p className="text-xs text-slate-500">Flags prices that changed by more than the threshold vs the previous or next trading day.</p>
-          <div className="flex items-center gap-4">
-            <label className="text-sm font-medium">Flag when move exceeds (%):</label>
-            <input type="range" min={10} max={1000} step={10} value={threshold}
-              onChange={e => { setThreshold(Number(e.target.value)); setChecked(new Set()) }}
-              className="w-40" />
-            <span className="text-sm font-mono">{threshold}%</span>
-          </div>
-
-          {allRows.length === 0 ? (
-            <Alert type="success">No prices flagged at the {threshold}% threshold.</Alert>
-          ) : (
-            <>
-              <Alert type="warning">{(allRows as Row[]).length.toLocaleString()} suspicious price record(s) — {secNames.length} security/ies.</Alert>
-
-              <div className="flex flex-wrap gap-2">
-                {secNames.map(s => (
-                  <button key={s}
-                    className={cn('px-2 py-0.5 rounded-full text-xs border transition-colors',
-                      selectedSecs.includes(s) ? 'bg-blue-100 border-blue-400 text-blue-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50')}
-                    onClick={() => setSelectedSecs(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s])}>
-                    {s}
-                  </button>
-                ))}
-                {selectedSecs.length > 0 && (
-                  <button className="text-xs text-slate-400 underline" onClick={() => setSelectedSecs([])}>clear filter</button>
-                )}
-              </div>
-
-              {msg && <Alert type={msg.type}>{msg.text}</Alert>}
-
-              {confirm === 'selected' && (
-                <ConfirmBanner
-                  message={`Delete ${selectedRows.length} selected price record(s)? This cannot be undone.`}
-                  onYes={() => doDelete(selectedRows)} onNo={() => setConfirm(null)}
-                  yesLabel="Yes, delete" isPending={delMut.isPending} />
-              )}
-              {confirm === 'all' && (
-                <ConfirmBanner
-                  message={`Delete all ${rows.length} listed price record(s)? This cannot be undone.`}
-                  onYes={() => doDelete(rows)} onNo={() => setConfirm(null)}
-                  yesLabel="Yes, delete all" isPending={delMut.isPending} />
-              )}
-
-              <div className="flex gap-2">
-                <Button size="sm" variant={checked.size > 0 ? 'destructive' : 'secondary'}
-                  disabled={checked.size === 0} onClick={() => setConfirm('selected')}>
-                  🗑 Delete {checked.size > 0 ? `${checked.size} selected` : 'selected'}
-                </Button>
-                <Button size="sm" variant="destructive" onClick={() => setConfirm('all')}>
-                  🗑 Delete all {rows.length} listed
-                </Button>
-              </div>
-
-              <div className="overflow-auto border border-slate-200 rounded-lg max-h-96">
-                <table className="w-full text-xs">
-                  <thead className="bg-slate-50 sticky top-0">
-                    <tr>
-                      <th className="px-2 py-2 text-left">
-                        <input type="checkbox"
-                          checked={rows.length > 0 && checked.size === rows.length}
-                          onChange={e => setChecked(e.target.checked ? new Set(rows.map((_, i) => i)) : new Set())} />
-                      </th>
-                      {display.map(c => <ColHeader key={c} label={c} sortKey={c} currentKey={pqSK} currentDir={pqSD} onSort={pqSort} className="px-3 py-2 text-left text-slate-600" />)}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortedRows.map((row) => { const i = rows.indexOf(row); return (
-                      <tr key={i} className={cn(checked.has(i) ? 'bg-red-50' : i % 2 === 0 ? 'bg-white' : 'bg-slate-50')}>
-                        <td className="px-2 py-1.5">
-                          <input type="checkbox" checked={checked.has(i)} onChange={() => toggleCheck(i)} />
-                        </td>
-                        {display.map(c => (
-                          <td key={c} className="px-3 py-1.5 text-slate-700 whitespace-nowrap">{String(row[c] ?? '')}</td>
-                        ))}
-                      </tr>
-                    )})}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </CardBody>
-      </Card>
-    </div>
-  )
-}
-
-// ── Fill Missing Prices ────────────────────────────────────────────────────────
-function FillMissingPrices() {
-  const [selectedSecs, setSelectedSecs] = useState<string[]>([])
-  const [confirm, setConfirm] = useState<'filtered' | 'all' | null>(null)
-  const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
-
-  const { data: allRows = [], isLoading, refetch } = useQuery({
-    queryKey: ['missing-tx-prices'], queryFn: getMissingTxPrices, staleTime: 60_000,
-  })
-
-  const secNames = useMemo(() => [...new Set((allRows as Row[]).map(r => r.security_name as string))].sort(), [allRows])
-  const filtered: Row[] = useMemo(
-    () => selectedSecs.length ? (allRows as Row[]).filter(r => selectedSecs.includes(r.security_name as string)) : allRows as Row[],
-    [allRows, selectedSecs],
-  )
-
-  const insMut = useMutation({
-    mutationFn: insertMissingPrices,
-    onSuccess: (d: { inserted: number }) => {
-      setMsg({ type: 'success', text: `Inserted ${d.inserted} price record(s).` })
-      setConfirm(null); refetch()
-    },
-    onError: () => { setMsg({ type: 'error', text: 'Insert failed.' }); setConfirm(null) },
-  })
-
-  function doInsert(target: Row[]) {
-    insMut.mutate(target.map(r => ({ securities_id: r.securities_id as number, date: r.date as string, price: r.price as number })))
-  }
-
-  if (isLoading) return <Spinner />
-
-  return (
-    <Card>
-      <CardHeader><CardTitle>📥 Fill Missing Prices from Transactions</CardTitle></CardHeader>
-      <CardBody className="space-y-4">
-        <p className="text-xs text-slate-500">
-          Finds transaction dates with no Historical Price entry and fills them from the transaction's Price Per Share.
-        </p>
-        {allRows.length === 0 ? (
-          <Alert type="success">No missing prices found — every transaction date already has a Historical Price entry.</Alert>
-        ) : (
-          <>
-            <Alert type="info">{(allRows as Row[]).length.toLocaleString()} missing price record(s) across {secNames.length} security/ies.</Alert>
-
-            <div className="flex flex-wrap gap-2">
-              {secNames.map(s => (
-                <button key={s}
-                  className={cn('px-2 py-0.5 rounded-full text-xs border transition-colors',
-                    selectedSecs.includes(s) ? 'bg-blue-100 border-blue-400 text-blue-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50')}
-                  onClick={() => setSelectedSecs(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s])}>
-                  {s}
-                </button>
-              ))}
-              {selectedSecs.length > 0 && (
-                <button className="text-xs text-slate-400 underline" onClick={() => setSelectedSecs([])}>clear filter</button>
-              )}
-            </div>
-
-            {msg && <Alert type={msg.type}>{msg.text}</Alert>}
-
-            {confirm === 'filtered' && (
-              <ConfirmBanner
-                message={`Insert ${filtered.length.toLocaleString()} missing price record(s)? Existing prices will not be overwritten.`}
-                onYes={() => doInsert(filtered)} onNo={() => setConfirm(null)}
-                yesLabel="Yes, insert" isPending={insMut.isPending} />
-            )}
-            {confirm === 'all' && (
-              <ConfirmBanner
-                message={`Insert all ${(allRows as Row[]).length.toLocaleString()} missing price records? Existing prices will not be overwritten.`}
-                onYes={() => doInsert(allRows as Row[])} onNo={() => setConfirm(null)}
-                yesLabel="Yes, insert all" isPending={insMut.isPending} />
-            )}
-
-            <div className="flex gap-2">
-              <Button size="sm" onClick={() => setConfirm('filtered')}>
-                📥 Insert {selectedSecs.length > 0 ? `filtered (${filtered.length})` : 'all'}
-              </Button>
-              {selectedSecs.length > 0 && (
-                <Button size="sm" variant="secondary" onClick={() => setConfirm('all')}>
-                  📥 Insert all ({(allRows as Row[]).length})
-                </Button>
-              )}
-            </div>
-
-            <div className="max-h-80 overflow-auto">
-              <DataTable rows={filtered} hideCols={['securities_id']} />
-            </div>
-          </>
-        )}
-      </CardBody>
-    </Card>
-  )
-}
-
-// ── Normalize Investments ──────────────────────────────────────────────────────
-function NormalizeInvestments() {
-  const [tolerancePct, setTolerancePct] = useState(10)
-  const [selectedAccs, setSelectedAccs] = useState<string[]>([])
-  const [selectedSecs, setSelectedSecs] = useState<string[]>([])
-  const [confirm, setConfirm] = useState<'filtered' | 'all' | null>(null)
-  const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
-
-  const { data: allRows = [], isLoading, refetch } = useQuery({
-    queryKey: ['dummy-prices', tolerancePct],
-    queryFn: () => getDummyPrices(tolerancePct),
-    staleTime: 30_000,
-  })
-
-  const accNames = useMemo(() => [...new Set((allRows as Row[]).map(r => r.account_name as string))].sort(), [allRows])
-  const filtered1: Row[] = useMemo(
-    () => selectedAccs.length ? (allRows as Row[]).filter(r => selectedAccs.includes(r.account_name as string)) : allRows as Row[],
-    [allRows, selectedAccs],
-  )
-  const secNames = useMemo(() => [...new Set(filtered1.map(r => r.security_name as string))].sort(), [filtered1])
-  const filtered: Row[] = useMemo(
-    () => selectedSecs.length ? filtered1.filter(r => selectedSecs.includes(r.security_name as string)) : filtered1,
-    [filtered1, selectedSecs],
-  )
-
-  const normMut = useMutation({
-    mutationFn: (ids: number[]) => normalizeInvestments(ids),
-    onSuccess: (d: { updated: number }) => {
-      setMsg({ type: 'success', text: `Updated ${d.updated} investment row(s).` })
-      setConfirm(null); refetch()
-    },
-    onError: () => { setMsg({ type: 'error', text: 'Normalize failed.' }); setConfirm(null) },
-  })
-
-  const holdMut = useMutation({
-    mutationFn: refreshHoldings,
-    onSuccess: () => setMsg({ type: 'success', text: 'Holdings recalculated.' }),
-  })
-
-  if (isLoading) return <Spinner />
-
-  return (
-    <Card>
-      <CardHeader><CardTitle>⚖ Normalize Investment Prices</CardTitle></CardHeader>
-      <CardBody className="space-y-4">
-        <p className="text-xs text-slate-500">
-          Finds transactions with placeholder prices and updates Price Per Share to the actual historical close.
-        </p>
-
-        <div className="flex items-center gap-4">
-          <label className="text-sm font-medium">Price tolerance vs. historical close (%):</label>
-          <input type="range" min={5} max={50} step={1} value={tolerancePct}
-            onChange={e => { setTolerancePct(Number(e.target.value)); setSelectedAccs([]); setSelectedSecs([]) }}
-            className="w-32" />
-          <span className="text-sm font-mono">{tolerancePct}%</span>
-        </div>
-
-        {allRows.length === 0 ? (
-          <Alert type="success">No investments with dummy prices found.</Alert>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-center">
-              {[
-                { label: 'Total flagged', value: (allRows as Row[]).length },
-                { label: 'Accounts', value: accNames.length },
-                { label: 'After filters', value: filtered.length },
-              ].map(m => (
-                <div key={m.label} className="bg-slate-50 rounded-lg p-3">
-                  <div className="text-2xl font-bold text-slate-800">{m.value}</div>
-                  <div className="text-xs text-slate-500">{m.label}</div>
-                </div>
-              ))}
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-slate-600">Filter by account:</p>
-              <div className="flex flex-wrap gap-2">
-                {accNames.map(a => (
-                  <button key={a}
-                    className={cn('px-2 py-0.5 rounded-full text-xs border transition-colors',
-                      selectedAccs.includes(a) ? 'bg-blue-100 border-blue-400 text-blue-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50')}
-                    onClick={() => setSelectedAccs(prev => prev.includes(a) ? prev.filter(x => x !== a) : [...prev, a])}>
-                    {a}
-                  </button>
-                ))}
-              </div>
-              {secNames.length > 0 && (
-                <>
-                  <p className="text-xs font-medium text-slate-600">Filter by security:</p>
-                  <div className="flex flex-wrap gap-2">
-                    {secNames.map(s => (
-                      <button key={s}
-                        className={cn('px-2 py-0.5 rounded-full text-xs border transition-colors',
-                          selectedSecs.includes(s) ? 'bg-blue-100 border-blue-400 text-blue-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50')}
-                        onClick={() => setSelectedSecs(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s])}>
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-
-            {msg && <Alert type={msg.type}>{msg.text}</Alert>}
-
-            {confirm === 'filtered' && (
-              <ConfirmBanner
-                message={`This will overwrite prices and quantities for ${filtered.length.toLocaleString()} investment row(s). Cannot be undone.`}
-                onYes={() => normMut.mutate(filtered.map(r => r.investments_id as number))}
-                onNo={() => setConfirm(null)} yesLabel="Yes, normalize" isPending={normMut.isPending} />
-            )}
-            {confirm === 'all' && (
-              <ConfirmBanner
-                message={`This will overwrite prices and quantities for all ${(allRows as Row[]).length.toLocaleString()} flagged rows. Cannot be undone.`}
-                onYes={() => normMut.mutate((allRows as Row[]).map(r => r.investments_id as number))}
-                onNo={() => setConfirm(null)} yesLabel="Yes, normalize all" isPending={normMut.isPending} />
-            )}
-
-            <div className="flex gap-2 flex-wrap">
-              <Button size="sm" onClick={() => setConfirm('filtered')} disabled={filtered.length === 0}>
-                ⚖ Normalize {(selectedAccs.length || selectedSecs.length) ? `filtered (${filtered.length})` : 'all'}
-              </Button>
-              {(selectedAccs.length || selectedSecs.length) > 0 && (
-                <Button size="sm" variant="secondary" onClick={() => setConfirm('all')}>
-                  ⚖ Normalize all ({(allRows as Row[]).length})
-                </Button>
-              )}
-              <Button size="sm" variant="secondary" onClick={() => holdMut.mutate()} disabled={holdMut.isPending}>
-                {holdMut.isPending ? <Spinner size={12} /> : null} 🔄 Refresh Holdings
-              </Button>
-            </div>
-
-            <div className="max-h-80 overflow-auto">
-              <DataTable rows={filtered} hideCols={['investments_id', 'accounts_id', 'securities_id']} />
-            </div>
-          </>
-        )}
-      </CardBody>
-    </Card>
-  )
-}
-
 // ── Investment Data Quality ────────────────────────────────────────────────────
 function InvestmentDataQuality() {
   const [accountIds, setAccountIds] = useState<number[]>([])
@@ -1091,7 +716,7 @@ function InvestmentDataQuality() {
     <Card>
       <CardHeader><CardTitle>🩺 Investment Data Quality</CardTitle></CardHeader>
       <CardBody className="space-y-4">
-        <p className="text-xs text-slate-500">Detects anomalies in Quantity × Price, Commission, Total and FX Rate.</p>
+        <p className="text-xs text-slate-500">Investment transactions whose quantity × price, commission, totals and exchange rate do not fit together. A price given in the account's currency, as some CFD brokers do, is not flagged.</p>
 
         <div className="flex flex-wrap gap-4 items-center">
           <label className="flex items-center gap-2 text-sm">
@@ -1164,9 +789,9 @@ function InvestmentDataQuality() {
                 <thead className="bg-slate-50 sticky top-0">
                   <tr>
                     {(['date', 'account', 'security', 'action'] as const).map(c => (
-                      <ColHeader key={c} label={c} sortKey={c} currentKey={idSK} currentDir={idSD} onSort={idSort} className="px-3 py-2 text-left text-slate-600" />
+                      <ColHeader key={c} label={c[0].toUpperCase() + c.slice(1)} sortKey={c} currentKey={idSK} currentDir={idSD} onSort={idSort} className="px-3 py-2 text-left text-slate-600" />
                     ))}
-                    {['quantity', 'price', 'commission', 'total_acc', 'total_sec', 'fx_rate', '⚠️ anomalies', '💡 recommendations'].map(c => (
+                    {['Quantity', 'Price', 'Commission', 'Total (account)', 'Total (security)', 'FX rate', 'What does not fit', 'Suggestion'].map(c => (
                       <th key={c} className="px-3 py-2 text-left font-medium text-slate-600 whitespace-nowrap">{c}</th>
                     ))}
                   </tr>
@@ -3237,16 +2862,11 @@ const CATEGORIES: Record<string, string[]> = {
     '🧩 Fix Duplicate Investment Cash Links',
     '🏦 Fix Missing Investment Account on Cash Tx',
     '✂️ Splits/Reverse Splits Missing Transactions',
+    '🩺 Investment Data Quality',
   ],
   '⚙️ System': [
     '⚙️ App Settings',
     '📅 Scheduled Tasks',
-  ],
-  '📊 Market Data & Prices': [
-    '📥 Fill Missing Prices',
-    '🔍 Price Quality',
-    '⚖ Normalize Investments',
-    '🩺 Investment Data Quality',
   ],
   '📋 Logs': ['📋 Log Viewer'],
 }
@@ -3267,9 +2887,6 @@ const TOOL_COMPONENTS: Record<string, React.ComponentType> = {
   '🧩 Fix Duplicate Investment Cash Links': FixDuplicateInvCashLinks,
   '🏦 Fix Missing Investment Account on Cash Tx': FixInvAccountTarget,
   '✂️ Splits/Reverse Splits Missing Transactions': FixMissingSplitTransactions,
-  '📥 Fill Missing Prices': FillMissingPrices,
-  '🔍 Price Quality': PriceQuality,
-  '⚖ Normalize Investments': NormalizeInvestments,
   '🩺 Investment Data Quality': InvestmentDataQuality,
   '📋 Log Viewer': LogViewer,
 }
@@ -3277,7 +2894,6 @@ const TOOL_COMPONENTS: Record<string, React.ComponentType> = {
 const TOOL_DEFAULTS: Record<string, string> = {
   '💾 Database': '💾 Backup & Restore',
   '⚙️ System': '⚙️ App Settings',
-  '📊 Market Data & Prices': '📥 Fill Missing Prices',
   '📋 Logs': '📋 Log Viewer',
 }
 

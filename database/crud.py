@@ -671,15 +671,17 @@ def insert_prices_from_transactions(rows: list) -> int:
     conn = get_connection()
     cur = conn.cursor()
     try:
-        cur.executemany(
-            """
-            INSERT INTO Historical_Prices (Securities_Id, Date, Close, Source, Downloaded_At)
-            VALUES (%s, %s, %s, 'Transactions', NOW())
-            ON CONFLICT (Securities_Id, Date) DO NOTHING
-            """,
-            [(int(r['securities_id']), r['date'], float(r['price'])) for r in rows],
-        )
-        inserted = cur.rowcount
+        inserted = 0
+        for r in rows:   # one by one: rowcount after executemany counts the last row only
+            cur.execute(
+                """
+                INSERT INTO Historical_Prices (Securities_Id, Date, Close, Source, Downloaded_At)
+                VALUES (%s, %s, %s, 'Transactions', NOW())
+                ON CONFLICT (Securities_Id, Date) DO NOTHING
+                """,
+                (int(r['securities_id']), r['date'], float(r['price'])),
+            )
+            inserted += cur.rowcount
         conn.commit()
         return inserted
     finally:
@@ -743,123 +745,6 @@ def resolve_investment_fx(cur, total_acc_cur, acc_currencies_id, sec_currencies_
 
     # No FX data available — treat as 1:1
     return total_acc_cur, 1.0
-
-
-def normalize_investment_prices(investments_ids: list) -> int:
-    """Normalize Quantity and Price_Per_Share for investment transactions using Historical_Prices.
-
-    Two-phase update so positions close correctly:
-
-    Phase 1 — Buy / Reinvest / ShrIn:
-        Price_Per_Share = Historical_Prices.Close on that date
-        Quantity        = Total_Amount_SecCur / Close  (falls back to Total_Amount_AccCur when NULL)
-
-    Phase 2 — Sell / ShrOut:
-        Quantity is distributed proportionally from the total normalised buy quantity
-        for the same (account, security), so sum(sell_qty) = sum(buy_qty) and the
-        position closes.  Price_Per_Share is back-computed as Total_Amount_SecCur / Quantity
-        (effective realised price, which may differ from the hist close).
-
-    Total_Amount_AccCur is never modified, so account balances are preserved.
-    Returns the total number of rows updated (buys + sells).
-    """
-    if not investments_ids:
-        return 0
-    conn = get_connection()
-    cur = conn.cursor()
-    try:
-        # ── Phase 1: normalise buy-side rows ─────────────────────────────────
-        cur.execute(
-            """
-            UPDATE Investments i
-               SET Price_Per_Share = hp.Close,
-                   Quantity        = ROUND(
-                       (COALESCE(i.Total_Amount_SecCur, i.Total_Amount_AccCur)
-                        / NULLIF(hp.Close, 0))::numeric, 6)
-              FROM Historical_Prices hp
-             WHERE hp.Securities_Id = i.Securities_Id
-               AND hp.Date          = i.Date
-               AND i.Action IN ('Buy', 'Reinvest', 'ShrIn')
-               AND i.Investments_Id = ANY(%s)
-            """,
-            (investments_ids,),
-        )
-        buy_updated = cur.rowcount
-
-        # ── Phase 2: normalise sell-side rows ─────────────────────────────────
-        # Sell qty is distributed proportionally from the total normalised buy qty
-        # for the same (account, security), so sum(sell_qty) = sum(buy_qty) and the
-        # position closes correctly.
-        #
-        # IMPORTANT: use ABS(Total_Amount) throughout so that sells whose
-        # Total_Amount is negative (e.g. a losing CFD trade) still produce a
-        # positive quantity.  Price is back-computed as ABS(Total_Amount) / Quantity
-        # so that Quantity × Price_Per_Share = ABS(Total_Amount).
-        cur.execute(
-            """
-            WITH buy_totals AS (
-                -- Sum of already-normalised buy quantities for each (account, security)
-                -- that has at least one sell being normalised now.
-                SELECT i.Accounts_Id, i.Securities_Id,
-                       SUM(i.Quantity) AS total_buy_qty
-                FROM Investments i
-                WHERE i.Action IN ('Buy', 'Reinvest', 'ShrIn')
-                  AND EXISTS (
-                      SELECT 1 FROM Investments s2
-                      WHERE s2.Investments_Id = ANY(%s)
-                        AND s2.Action IN ('Sell', 'ShrOut')
-                        AND s2.Accounts_Id   = i.Accounts_Id
-                        AND s2.Securities_Id = i.Securities_Id
-                  )
-                GROUP BY i.Accounts_Id, i.Securities_Id
-            ),
-            sell_totals AS (
-                -- Use ABS so mixed-sign amounts (losing trades) don't cancel
-                -- each other out or invert the proportional weight.
-                -- Prefer Total_Amount_SecCur (security-native) for accuracy; fall back
-                -- to Total_Amount_AccCur when not yet populated.
-                SELECT Accounts_Id, Securities_Id,
-                       SUM(ABS(COALESCE(Total_Amount_SecCur, Total_Amount_AccCur))) AS total_sell_amt_abs
-                FROM Investments
-                WHERE Action IN ('Sell', 'ShrOut')
-                  AND Investments_Id = ANY(%s)
-                GROUP BY Accounts_Id, Securities_Id
-            )
-            UPDATE Investments i
-               SET Quantity        = ROUND(
-                       (bt.total_buy_qty
-                        * (ABS(COALESCE(i.Total_Amount_SecCur, i.Total_Amount_AccCur))
-                           / NULLIF(st.total_sell_amt_abs, 0)))::numeric,
-                       6),
-                   Price_Per_Share = ROUND(
-                       (ABS(COALESCE(i.Total_Amount_SecCur, i.Total_Amount_AccCur))
-                        / NULLIF(bt.total_buy_qty
-                                 * (ABS(COALESCE(i.Total_Amount_SecCur, i.Total_Amount_AccCur))
-                                    / NULLIF(st.total_sell_amt_abs, 0)),
-                                 0))::numeric,
-                       4)
-              FROM buy_totals bt
-              JOIN sell_totals st
-                   ON  st.Accounts_Id   = bt.Accounts_Id
-                   AND st.Securities_Id = bt.Securities_Id
-             WHERE i.Accounts_Id   = bt.Accounts_Id
-               AND i.Securities_Id = bt.Securities_Id
-               AND i.Action IN ('Sell', 'ShrOut')
-               AND i.Investments_Id = ANY(%s)
-            """,
-            (investments_ids, investments_ids, investments_ids),
-        )
-        sell_updated = cur.rowcount
-
-        conn.commit()
-
-        # Refresh Holdings so the portfolio view is immediately consistent.
-        update_holdings()
-
-        return buy_updated + sell_updated
-    finally:
-        cur.close()
-        conn.close()
 
 
 # =============================================================================

@@ -1282,17 +1282,13 @@ export const runDbMaintenance = (operation: string, table?: string, dbName?: str
 export const toolsSyncBalances = (target: string) => api.post('/tools/sync-balances', { target }).then(r => r.data)
 export const getReferentialIntegrity = () => api.get('/tools/referential-integrity').then(r => r.data)
 export const exportExcel = () => api.get('/tools/export-excel', { responseType: 'blob' }).then(r => r.data)
-export const getToolsPriceAnomalies = (threshold: number) =>
-  api.get('/tools/price-anomalies', { params: { threshold } }).then(r => r.data)
+export const getTradePriceMismatches = (threshold: number) =>
+  api.get('/tools/trade-price-mismatches', { params: { threshold } }).then(r => r.data)
 export const deleteHistoricalPrices = (rows: {securities_id: number, date: string}[]) =>
   api.delete('/tools/historical-prices', { data: { rows } }).then(r => r.data)
 export const getMissingTxPrices = () => api.get('/tools/missing-tx-prices').then(r => r.data)
 export const insertMissingPrices = (rows: {securities_id: number, date: string, price: number}[]) =>
   api.post('/tools/insert-missing-prices', { rows }).then(r => r.data)
-export const getDummyPrices = (tolerancePct: number) =>
-  api.get('/tools/dummy-prices', { params: { tolerance_pct: tolerancePct } }).then(r => r.data)
-export const normalizeInvestments = (ids: number[]) =>
-  api.post('/tools/normalize-investments', { ids }).then(r => r.data)
 export const refreshHoldings = () => api.post('/tools/refresh-holdings').then(r => r.data)
 export const getInvestmentConsistency = (accountIds?: number[]) =>
   api.get('/tools/investment-consistency', { params: accountIds?.length ? { account_ids: accountIds.join(',') } : {} }).then(r => r.data)

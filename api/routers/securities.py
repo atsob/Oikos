@@ -1566,10 +1566,10 @@ def apply_split_corporate_action(sec_id: int, ca_id: int):
 
 @router.get("/{sec_id}/price-anomalies")
 def get_security_price_anomalies(sec_id: int, threshold_pct: float = Query(100.0)):
-    from api.routers.market_data import price_anomaly_sql
+    from api.routers.market_data import price_jumps_sql
     ratio = 1.0 + threshold_pct / 100.0
     with get_db() as conn:
-        df = pd.read_sql(price_anomaly_sql("AND hp.Securities_Id = %(sid)s"), conn, params={"sid": sec_id, "r": ratio})
+        df = pd.read_sql(price_jumps_sql("AND Securities_Id = %(sid)s"), conn, params={"sid": sec_id, "r": ratio})
     return _df(df)
 
 

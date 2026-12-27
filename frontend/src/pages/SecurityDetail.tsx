@@ -12,6 +12,8 @@ import { Card, CardBody, PageHeader, Button, Input, Spinner, StatCard, ColumnsMe
 import { AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { plotLayout, plotAxis, fmtNum, fmtPct, fmtEur, fmtDate, todayLocal, toLocalISODate, daysAgoLocal } from '@/lib/utils'
+import type { ColDef } from 'ag-grid-community'
+import { PRICE_JUMP_COLS } from '@/lib/priceJumps'
 import { usePhone } from '@/lib/useMedia'
 import { MobileCard } from '@/components/mobile'
 import { useTheme } from '@/lib/themeContext'
@@ -1090,59 +1092,54 @@ function InvestmentTransactionsTab({ secId }: { secId: number }) {
 }
 
 // ── Price Anomalies Tab ───────────────────────────────────────────────────────
-const anomalyPctFmt = (v: unknown) => v != null ? fmtPctLocal((Number(v) - 1) * 100, 1) : '—'
-const PRICE_ANOMALIES_COLS = [
-  { colId: 'select', checkboxSelection: true, width: 50, pinned: 'left' as const },
-  { field: 'date', headerName: 'Date', width: 120 },
-  { field: 'close', headerName: 'Price', width: 110, valueFormatter: (p: { value: unknown }) => fmt(p.value) },
-  { field: 'prev_close', headerName: 'Prev Close', width: 120, valueFormatter: (p: { value: unknown }) => fmt(p.value) },
-  { field: 'next_close', headerName: 'Next Close', width: 120, valueFormatter: (p: { value: unknown }) => fmt(p.value) },
-  { field: 'ratio_prev', headerName: '% vs Prev', width: 110, valueFormatter: (p: { value: unknown }) => anomalyPctFmt(p.value) },
-  { field: 'ratio_next', headerName: '% vs Next', width: 110, valueFormatter: (p: { value: unknown }) => anomalyPctFmt(p.value) },
-  { field: 'explained_by_split', headerName: 'Split', width: 90, cellDataType: false, headerTooltip: 'A recorded split or reverse split explains this move', valueFormatter: (p: { value: unknown }) => p.value ? 'Explained' : '' },
+const PRICE_ANOMALIES_COLS: ColDef[] = [
+  { colId: 'select', checkboxSelection: true, width: 50, pinned: 'left' },
+  ...PRICE_JUMP_COLS,
 ]
 
 function PriceAnomaliesTab({ secId }: { secId: number }) {
-  const gridCols = useGridColumnState('security-detail-anomalies', PRICE_ANOMALIES_COLS)
-  const gridScroll = useGridScrollState(`security-detail-anomalies-${secId}`)   // per security: an offset from another one means nothing here
+  const gridCols = useGridColumnState('security-detail-price-jumps', PRICE_ANOMALIES_COLS)
+  const gridScroll = useGridScrollState(`security-detail-price-jumps-${secId}`)   // per security: an offset from another one means nothing here
   const { gridApi, onGridReady } = useGridApi()
   const qc = useQueryClient()
   const [threshold, setThreshold] = useState(100)
-  const [selected, setSelected] = useState<string[]>([])
+  const [selected, setSelected] = useState<Record<string, unknown>[]>([])
   const [showExplained, setShowExplained] = useState(false)
 
   const { data = [], isLoading } = useQuery({
     queryKey: ['sec-anomalies', secId, threshold],
     queryFn: () => getSecurityPriceAnomalies(secId, threshold),
   })
-  // A move that a recorded split or reverse split explains is not a bad price: hidden unless asked for (and never part of "Delete all listed").
+  // A move that a recorded split or reverse split explains is not a bad price: hidden unless asked for.
   const all = data as Record<string, unknown>[]
   const explained = useMemo(() => all.filter(r => r.explained_by_split).length, [all])
   const anomalies = useMemo(() => showExplained ? all : all.filter(r => !r.explained_by_split), [all, showExplained])     // memoised: a new array each render reloads the grid
 
+  const heldCount = anomalies.filter(r => r.held).length
+  const gapCount = anomalies.filter(r => r.note === 'Prices missing in between').length
+
   const deleteMut = useMutation({
-    mutationFn: (date: string) => deleteSecurityPrice(secId, date),
-    onSuccess: () => {
+    mutationFn: async (dates: string[]) => { for (const d of dates) await deleteSecurityPrice(secId, d) },
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ['sec-anomalies', secId] })
       qc.invalidateQueries({ queryKey: ['price-history', secId] })
       setSelected([])
     },
   })
-
-  const deleteSelected = async () => {
-    for (const d of selected) await deleteMut.mutateAsync(d)
-  }
-  const deleteAll = async () => {
-    for (const r of anomalies) await deleteMut.mutateAsync(r.date as string)
+  // Of the two prices of a jump only one is wrong, so the user says which; a day in both of two selected jumps goes once.
+  const deletePrices = (side: 'prev_date' | 'date') => {
+    const dates = [...new Set(selected.map(r => r[side] as string))].sort()
+    const list = dates.length > 6 ? `${dates.slice(0, 6).join(', ')} and ${dates.length - 6} more` : dates.join(', ')
+    if (window.confirm(`Delete the price of ${list}?`)) deleteMut.mutate(dates)
   }
 
   return (
     <div className="p-3 sm:p-4 space-y-4">
       <p className="text-sm text-slate-500">
-        Flags prices that changed by more than the chosen threshold vs the previous or next trading day.
+        Every jump between two consecutive prices above the chosen threshold. Not each one is an error: prices missing in between make a slow move look like a jump. For a wrong price, select its jump and delete the price before or after it.
       </p>
       <div className="space-y-1">
-        <label className="text-xs font-medium text-slate-500">Flag when move exceeds (%): <span className="font-bold text-slate-700">{threshold}</span></label>
+        <label className="text-xs font-medium text-slate-500">Show jumps of more than (%): <span className="font-bold text-slate-700">{threshold}</span></label>
         <input type="range" min={5} max={500} step={5} value={threshold} onChange={e => setThreshold(Number(e.target.value))}
           className="w-full max-w-md accent-red-500" />
       </div>
@@ -1151,13 +1148,13 @@ function PriceAnomaliesTab({ secId }: { secId: number }) {
         <>
           {anomalies.length > 0 && (
             <div className="bg-yellow-50 border border-yellow-200 rounded-lg px-4 py-2 text-sm text-yellow-800 font-medium">
-              {anomalies.length} suspicious price record(s).
+              {anomalies.length} jump{anomalies.length === 1 ? '' : 's'}{heldCount > 0 ? `, ${heldCount} while you held it` : ''}{gapCount > 0 ? `, ${gapCount} with prices missing in between` : ''}
             </div>
           )}
           {explained > 0 && (
             <label className="flex items-center gap-2 text-xs text-slate-500 cursor-pointer select-none">
               <input type="checkbox" className="rounded" checked={showExplained} onChange={e => setShowExplained(e.target.checked)} />
-              Show {explained} move{explained === 1 ? '' : 's'} explained by a recorded split or reverse split {showExplained ? '' : '(hidden)'}
+              Show {explained} jump{explained === 1 ? '' : 's'} explained by a recorded split or reverse split {showExplained ? '' : '(hidden)'}
             </label>
           )}
           <div className="ag-theme-alpine" style={{ height: '400px', width: '100%' }}>
@@ -1166,21 +1163,22 @@ function PriceAnomaliesTab({ secId }: { secId: number }) {
               onGridReady={onGridReady}
               rowData={anomalies}
               rowSelection="multiple"
-              onSelectionChanged={e => setSelected(e.api.getSelectedRows().map((r: Record<string, unknown>) => r.date as string))}
+              onSelectionChanged={e => setSelected(e.api.getSelectedRows())}
               initialState={gridScroll.initialState}
               onStateUpdated={gridScroll.onStateUpdated}
               onColumnMoved={gridCols.onColumnMoved}
               onColumnResized={gridCols.onColumnResized}
               columnDefs={gridCols.colDefs}
               defaultColDef={{ resizable: true, sortable: true }}
+              columnTypes={AG_GRID_COLUMN_TYPES}
             />
           </div>
-          <div className="flex items-center gap-3">
-            <Button size="sm" variant="secondary" disabled={selected.length === 0 || deleteMut.isPending} onClick={deleteSelected}>
-              <Trash2 size={13} /> Delete selected
+          <div className="flex flex-wrap items-center gap-3">
+            <Button size="sm" variant="secondary" disabled={selected.length === 0 || deleteMut.isPending} onClick={() => deletePrices('prev_date')}>
+              <Trash2 size={13} /> Delete price before
             </Button>
-            <Button size="sm" variant="destructive" disabled={anomalies.length === 0 || deleteMut.isPending} onClick={deleteAll}>
-              <Trash2 size={13} /> Delete all {anomalies.length} listed
+            <Button size="sm" variant="secondary" disabled={selected.length === 0 || deleteMut.isPending} onClick={() => deletePrices('date')}>
+              <Trash2 size={13} /> Delete price after
             </Button>
             <ColumnsMenu columns={gridCols.columns} onToggle={gridCols.toggleColumn} />
             <CopyToExcelButton gridApi={gridApi} />

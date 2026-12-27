@@ -665,58 +665,23 @@ def get_prices_freshness(security_id: Optional[int] = Query(None)):
 
 # A price jump is not an anomaly when a split or reverse split explains it: a recorded Split / Reverse Split whose date falls within SPLIT_WINDOW_DAYS of the jump (the
 # data providers and the recorded date rarely agree to the day) and whose price factor (Ratio_Old / Ratio_New — 8 for a 1-for-8 reverse split) is within SPLIT_TOLERANCE of the
-# jump. Both sides of a row are looked at: a row is "explained" when every side that crossed the threshold is explained by a split.
+# jump.
 SPLIT_WINDOW_DAYS = 20
 SPLIT_TOLERANCE = 0.15
-
-
-def price_anomaly_sql(security_filter: str = "") -> str:
-    """The anomaly query for a security's Price Anomalies tab, one row per price (`security_filter`, e.g. 'AND hp.Securities_Id = %(sid)s'). Parameter: %(r)s,
-    the ratio threshold. Each row carries `explained_by_split`."""
-    lo, hi = 1 - SPLIT_TOLERANCE, 1 + SPLIT_TOLERANCE
-    split_match = lambda change, lo_date, hi_date: f"""EXISTS (
-                SELECT 1 FROM Corporate_Actions ca
-                WHERE ca.Securities_Id = f.Securities_Id AND ca.Action_Type IN ('Split', 'Reverse Split')
-                  AND ca.Ratio_New > 0 AND ca.Ratio_Old > 0 AND ca.Effective_Date IS NOT NULL
-                  AND ca.Effective_Date BETWEEN {lo_date} - {SPLIT_WINDOW_DAYS} AND {hi_date} + {SPLIT_WINDOW_DAYS}
-                  AND ({change}) / (ca.Ratio_Old::numeric / ca.Ratio_New) BETWEEN {lo} AND {hi})"""
-    return f"""
-        WITH pn AS (
-            SELECT hp.Securities_Id, hp.Date, hp.Close,
-                   LAG(hp.Close)  OVER w AS prev_close, LEAD(hp.Close) OVER w AS next_close,
-                   LAG(hp.Date)   OVER w AS prev_date,  LEAD(hp.Date)  OVER w AS next_date
-            FROM Historical_Prices hp
-            WHERE hp.Close > 0 {security_filter}
-            WINDOW w AS (PARTITION BY hp.Securities_Id ORDER BY hp.Date)
-        ),
-        f AS (
-            SELECT pn.*,
-                   COALESCE(Close / NULLIF(prev_close, 0) >= %(r)s OR prev_close / NULLIF(Close, 0) >= %(r)s, FALSE) AS flag_prev,
-                   COALESCE(Close / NULLIF(next_close, 0) >= %(r)s OR next_close / NULLIF(Close, 0) >= %(r)s, FALSE) AS flag_next
-            FROM pn
-        )
-        SELECT f.Securities_Id AS security_id, s.Securities_Name AS security_name, f.Date::text AS date,
-               f.Close AS close, f.prev_close, f.next_close,
-               ROUND((f.Close / NULLIF(f.prev_close, 0))::numeric, 3) AS ratio_prev,
-               ROUND((f.Close / NULLIF(f.next_close, 0))::numeric, 3) AS ratio_next,
-               ((NOT f.flag_prev OR {split_match('f.Close / f.prev_close', 'f.prev_date', 'f.Date')})
-                AND (NOT f.flag_next OR {split_match('f.next_close / f.Close', 'f.Date', 'f.next_date')})) AS explained_by_split
-        FROM f JOIN Securities s ON s.Securities_Id = f.Securities_Id
-        WHERE f.flag_prev OR f.flag_next
-        ORDER BY s.Securities_Name, f.Date
-    """
 
 
 # Prices further apart than this many days are called a gap: the move happened over the days without prices, not in one day.
 JUMP_GAP_DAYS = 10
 
-# One row per jump between two consecutive prices (the Anomalies tab). `held`: some account held the security on either
-# side of it. Biggest concern first: held, then unexplained, then the latest.
-PRICE_JUMPS_SQL = f"""
+def price_jumps_sql(security_filter: str = "") -> str:
+    """One row per jump between two consecutive prices, for the Anomalies tab (all securities) and a security's Price
+    Anomalies tab (`security_filter`, e.g. 'AND Securities_Id = %(sid)s'). Parameter: %(r)s, the ratio threshold.
+    `held`: some account held the security on either side of it. Held first, then unexplained, then the latest."""
+    return f"""
     WITH pn AS (
         SELECT Securities_Id, Date, Close, Source,
                LAG(Close) OVER w AS prev_close, LAG(Date) OVER w AS prev_date, LAG(Source) OVER w AS prev_source
-        FROM Historical_Prices WHERE Close > 0
+        FROM Historical_Prices WHERE Close > 0 {security_filter}
         WINDOW w AS (PARTITION BY Securities_Id ORDER BY Date)
     ),
     f AS (SELECT * FROM pn WHERE Close / prev_close >= %(r)s OR prev_close / Close >= %(r)s),
@@ -756,7 +721,7 @@ def get_price_anomalies(threshold_pct: float = Query(100.0)):
     """Jumps between two consecutive prices of more than threshold_pct% (100 = doubled or halved), one row each, with
     whether the security was held at the time and what may explain it (`note`, `explained_by_split`)."""
     with get_db() as conn:
-        df = pd.read_sql(PRICE_JUMPS_SQL, conn, params={"r": 1.0 + threshold_pct / 100.0})
+        df = pd.read_sql(price_jumps_sql(), conn, params={"r": 1.0 + threshold_pct / 100.0})
     return _df(df)
 
 

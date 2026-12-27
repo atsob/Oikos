@@ -3009,7 +3009,7 @@ def download_historical_prices_from_tradingview(tsperiod="1m", target_sec_id=Non
                 print(
                     f"  ⚠️  Skipped {skipped_ratio} suspicious price(s) "
                     f"(>{MAX_OVERWRITE_RATIO:.0f}× deviation). "
-                    "Check logs or the Price Quality tool for details."
+                    "Check the logs or Market Data → Anomalies for details."
                 )
             all_rows = safe_rows
 
