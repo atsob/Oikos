@@ -5,8 +5,8 @@ import { SETTINGS_DEFAULTS } from '@/lib/settings'
 import ChangeHistory from '@/components/ChangeHistory'
 import RecoverRows from '@/components/RecoverRows'
 import { errMsg } from '@/lib/errMsg'
-import { orderedAlertGroups } from '@/lib/alerts'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { orderedAlertGroups, refreshDataAlerts } from '@/lib/alerts'
+import { ChevronDown, ChevronUp, Pencil } from 'lucide-react'
 import type { AppSettings } from '@/lib/settings'
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -14,7 +14,7 @@ import {
   runSql, exportExcel, runBackup,
   getSchedulerJobs, updateSchedulerJob, triggerSchedulerJob, getSchedulerJobLog,
   getBackupDbInfo, getReplicationStatus, listBackups, downloadBackupUrl, deleteBackup, restoreBackup, restoreBackupUpload,
-  getInvestmentConsistency, updateInvestmentRow,
+  getInvestmentConsistency, ignoreInvestmentConsistency,
   getMissingTransferMirrors, fixTransferMirrors,
   getMissingSplitTransactions, fixSplitTransactions,
   getSplitAmountMismatches, fixSplitAmountMismatches,
@@ -33,7 +33,8 @@ import {
 } from '@/lib/api'
 import { PageHeader, Card, CardHeader, CardTitle, CardBody, Button, Spinner, ColHeader } from '@/components/ui'
 import { useSortTable } from '@/lib/uiHooks'
-import { cn, todayLocal, fmtDateTime } from '@/lib/utils'
+import { cn, todayLocal, fmtDate, fmtDateTime, fmtNum } from '@/lib/utils'
+import { useEditInvTx } from '@/lib/useEditInvTx'
 import { AlertText } from '@/components/alerts'
 import { useOnChange } from '@/lib/useOnChange'
 
@@ -636,14 +637,14 @@ function InvestmentDataQuality() {
   const [actionFilter, setActionFilter] = useState<string[]>([])
   const [anomaliesOnly, setAnomaliesOnly] = useState(true)
   const [excludeZeroPrice, setExcludeZeroPrice] = useState(true)
-  const [excludeZeroQty, setExcludeZeroQty] = useState(false)
-  const [runResult, setRunResult] = useState<Row[] | null>(null)
-  const [edits, setEdits] = useState<Record<number, Record<string, number | null>>>({})
+  const [excludeZeroQty, setExcludeZeroQty] = useState(true)
+  const [showIgnored, setShowIgnored] = useState(false)
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
-  const [loading, setLoading] = useState(false)
+  const qc = useQueryClient()
+  const { data: runResult, isFetching: loading, error, refetch } = useQuery<Row[]>({ queryKey: ['investment-consistency'], queryFn: () => getInvestmentConsistency(), staleTime: 0 })
 
   const ALL_ACTIONS = ['Buy', 'Sell', 'Dividend', 'IntInc', 'RtrnCap', 'CashIn', 'CashOut', 'MiscExp', 'Reinvest', 'ShrIn', 'ShrOut']
-  const EDITABLE = ['quantity', 'price', 'commission', 'total_acc', 'total_sec', 'fx_rate']
+  const NUMBERS = ['quantity', 'price', 'commission', 'total_acc', 'total_sec', 'fx_rate']
 
   // Accounts derived from results — only accounts that have issues appear as chips
   const invAccounts: { id: number; name: string }[] = useMemo(() => {
@@ -660,6 +661,7 @@ function InvestmentDataQuality() {
     let d = rows
     if (accountIds.length) d = d.filter(r => accountIds.includes(r.accounts_id as number))
     if (actionFilter.length) d = d.filter(r => actionFilter.includes(r.action as string))
+    if (!showIgnored) d = d.filter(r => !r.ignored)
     if (anomaliesOnly) d = d.filter(r => (r.anomalies as string) !== '')
     return d
   }
@@ -670,16 +672,15 @@ function InvestmentDataQuality() {
     return text
   }
 
-  async function runCheck() {
-    setLoading(true)
-    setRunResult(null); setEdits({}); setAccountIds([])
-    try {
-      const rows = await getInvestmentConsistency()
-      setRunResult(rows)
-    } finally {
-      setLoading(false)
-    }
-  }
+  const ignore = useMutation({
+    mutationFn: ({ row, on }: { row: Row; on: boolean }) => ignoreInvestmentConsistency([row.investments_id as number], on),
+    onMutate: () => setMsg(null),
+    onSuccess: (_d, { row, on }) => {
+      qc.setQueryData<Row[]>(['investment-consistency'], old => old?.map(r => (r.investments_id === row.investments_id ? { ...r, ignored: on } : r)))
+      setMsg({ type: 'success', text: `${row.action} of ${row.security}, ${fmtDate(row.date as string)}: ${on ? 'ignored. It will not be raised again; tick "Show ignored" to change your mind.' : 'checked again from now on.'}` })
+    },
+    onError: e => setMsg({ type: 'error', text: errMsg(e, 'That could not be saved.') }),
+  })
 
   const displayed = useMemo(() => {
     if (!runResult) return []
@@ -687,36 +688,24 @@ function InvestmentDataQuality() {
       ...r,
       anomalies: filterAnomalyText(r.anomalies as string || ''),
     })))
-  }, [runResult, accountIds, actionFilter, anomaliesOnly, excludeZeroPrice, excludeZeroQty])
+  }, [runResult, accountIds, actionFilter, anomaliesOnly, excludeZeroPrice, excludeZeroQty, showIgnored])
 
   const { sorted: idSorted, sortKey: idSK, sortDir: idSD, toggleSort: idSort } = useSortTable(displayed, 'date', 'desc')
 
-  const saveMut = useMutation({
-    mutationFn: async () => {
-      let saved = 0
-      for (const [idStr, changes] of Object.entries(edits)) {
-        if (Object.keys(changes).length > 0) {
-          await updateInvestmentRow(Number(idStr), changes)
-          saved++
-        }
-      }
-      return saved
-    },
-    onSuccess: (saved: number) => {
-      setMsg({ type: 'success', text: `Saved ${saved} row(s). Re-run the check to refresh anomaly flags.` })
-      setEdits({}); setRunResult(null)
-    },
-    onError: () => setMsg({ type: 'error', text: 'Save failed.' }),
-  })
+  // the list and its filters stay as they are after a change; only the check is run again
+  const { edit, modal, ready } = useEditInvTx(() => { void refetch() })
+  const open = (row: Row) => { if (ready) void edit(row.investments_id as number).catch(e => setMsg({ type: 'error', text: errMsg(e, 'The transaction could not be opened.') })) }
 
   const totalRecords = runResult?.length ?? 0
-  const anomalyCount = runResult?.filter(r => filterAnomalyText(r.anomalies as string || '') !== '').length ?? 0
+  const anomalous = runResult?.filter(r => filterAnomalyText(r.anomalies as string || '') !== '') ?? []
+  const ignoredCount = anomalous.filter(r => r.ignored).length
+  const anomalyCount = anomalous.length - ignoredCount
 
   return (
     <Card>
       <CardHeader><CardTitle>🩺 Investment Data Quality</CardTitle></CardHeader>
       <CardBody className="space-y-4">
-        <p className="text-xs text-slate-500">Investment transactions whose quantity × price, commission, totals and exchange rate do not fit together. A price given in the account's currency, as some CFD brokers do, is not flagged.</p>
+        <p className="text-xs text-slate-500">Investment transactions whose quantity × price, commission, totals and exchange rate do not fit together. A price given in the account's currency, as some CFD brokers do, is not flagged. It also runs in the background, with a Dashboard alert for what the three filters below leave. If a transaction is right as it is, choose Ignore: it is left as it is and not raised again.</p>
 
         <div className="flex flex-wrap gap-4 items-center">
           <label className="flex items-center gap-2 text-sm">
@@ -731,6 +720,12 @@ function InvestmentDataQuality() {
             <input type="checkbox" checked={excludeZeroQty} onChange={e => setExcludeZeroQty(e.target.checked)} />
             Exclude "Quantity is 0 / NULL"
           </label>
+          {ignoredCount > 0 && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={showIgnored} onChange={e => setShowIgnored(e.target.checked)} />
+              Show ignored ({ignoredCount})
+            </label>
+          )}
         </div>
 
         {invAccounts.length > 0 && (
@@ -760,7 +755,7 @@ function InvestmentDataQuality() {
           {actionFilter.length > 0 && <button className="text-xs text-slate-400 underline" onClick={() => setActionFilter([])}>clear</button>}
         </div>
 
-        <Button size="sm" onClick={runCheck} disabled={loading}>
+        <Button size="sm" onClick={() => { setMsg(null); void refetch() }} disabled={loading}>
           {loading ? <Spinner size={12} /> : null} 🔍 Run Check
         </Button>
 
@@ -769,7 +764,7 @@ function InvestmentDataQuality() {
             {[
               { label: 'Total records', value: totalRecords },
               { label: '⚠️ Anomalies', value: anomalyCount },
-              { label: '✅ Clean', value: totalRecords - anomalyCount },
+              { label: '✅ Clean', value: totalRecords - anomalous.length },
             ].map(m => (
               <div key={m.label} className="bg-slate-50 rounded-lg p-3">
                 <div className="text-2xl font-bold text-slate-800">{m.value}</div>
@@ -779,11 +774,12 @@ function InvestmentDataQuality() {
           </div>
         )}
 
+        {error && <Alert type="error">{errMsg(error, 'The check could not be run.')}</Alert>}
         {msg && <Alert type={msg.type}>{msg.text}</Alert>}
 
         {displayed.length > 0 && (
           <>
-            <p className="text-xs text-slate-500">Showing {displayed.length} record(s). Edit numeric fields inline.</p>
+            <p className="text-xs text-slate-500">Showing {displayed.length} record(s). Double-click one to edit it.</p>
             <div className="overflow-auto border border-slate-200 rounded-lg max-h-96">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 sticky top-0">
@@ -792,46 +788,47 @@ function InvestmentDataQuality() {
                       <ColHeader key={c} label={c[0].toUpperCase() + c.slice(1)} sortKey={c} currentKey={idSK} currentDir={idSD} onSort={idSort} className="px-3 py-2 text-left text-slate-600" />
                     ))}
                     {['Quantity', 'Price', 'Commission', 'Total (account)', 'Total (security)', 'FX rate', 'What does not fit', 'Suggestion'].map(c => (
-                      <th key={c} className="px-3 py-2 text-left font-medium text-slate-600 whitespace-nowrap">{c}</th>
+                      <th key={c} className={cn('px-3 py-2 font-medium text-slate-600 whitespace-nowrap', c === 'What does not fit' || c === 'Suggestion' ? 'text-left' : 'text-right')}>{c}</th>
                     ))}
+                    <th className="px-2 py-2" />
                   </tr>
                 </thead>
                 <tbody>
                   {idSorted.map((row, i) => {
-                    const id = row.investments_id as number
-                    const rowEdits = edits[id] ?? {}
                     return (
-                      <tr key={id ?? i} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
-                        {['date', 'account', 'security', 'action'].map(c => (
+                      <tr key={row.investments_id as number} title="Double-click to edit" onDoubleClick={() => open(row)}
+                        className={cn('cursor-pointer hover:bg-blue-50', i % 2 === 0 ? 'bg-white' : 'bg-slate-50', Boolean(row.ignored) && 'opacity-50')}>
+                        <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap">{fmtDate(row.date as string)}</td>
+                        {['account', 'security', 'action'].map(c => (
                           <td key={c} className="px-3 py-1.5 text-slate-700 whitespace-nowrap">{String(row[c] ?? '')}</td>
                         ))}
-                        {EDITABLE.map(c => (
-                          <td key={c} className="px-1 py-1">
-                            <input type="number" step="any"
-                              defaultValue={String(rowEdits[c] !== undefined ? rowEdits[c] : (row[c] ?? ''))}
-                              className="w-24 border border-transparent rounded px-1 py-0.5 text-xs focus:border-blue-400 focus:outline-none"
-                              onChange={e => {
-                                const val = e.target.value === '' ? null : Number(e.target.value)
-                                setEdits(prev => ({ ...prev, [id]: { ...(prev[id] ?? {}), [c]: val } }))
-                              }} />
+                        {NUMBERS.map(c => (
+                          <td key={c} className="px-3 py-1.5 text-right tabular-nums whitespace-nowrap">
+                            {row[c] == null ? '—' : c.startsWith('total') ? fmtNum(Number(row[c]), 2) : Number(row[c]).toLocaleString(undefined, { maximumFractionDigits: 8 })}
                           </td>
                         ))}
-                        <td className="px-3 py-1.5 text-amber-700 max-w-xs truncate">{String(row.anomalies ?? '')}</td>
-                        <td className="px-3 py-1.5 text-blue-700 max-w-xs truncate">{String(row.recommendations ?? '')}</td>
+                        <td className="px-3 py-1.5 text-amber-700 min-w-56">{String(row.anomalies ?? '')}</td>
+                        <td className="px-3 py-1.5 text-blue-700 min-w-56">{String(row.recommendations ?? '')}</td>
+                        <td className="px-2 py-1.5 whitespace-nowrap" onDoubleClick={e => e.stopPropagation()}>
+                          <button type="button" aria-label="Edit transaction" title="Edit" className="p-1 text-slate-400 hover:text-blue-600" onClick={() => open(row)}><Pencil size={14} /></button>
+                          {(Boolean(row.ignored) || row.anomalies !== '') && (
+                            <button type="button" className="ml-1 px-1.5 py-0.5 rounded border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-50" disabled={ignore.isPending}
+                              title={row.ignored ? 'Check this transaction again' : 'It is right as it is: do not raise it again'}
+                              onClick={() => ignore.mutate({ row, on: !row.ignored })}>{row.ignored ? 'Stop ignoring' : 'Ignore'}</button>
+                          )}
+                        </td>
                       </tr>
                     )
                   })}
                 </tbody>
               </table>
             </div>
-            <Button size="sm" onClick={() => saveMut.mutate()} disabled={Object.keys(edits).length === 0 || saveMut.isPending}>
-              {saveMut.isPending ? <Spinner size={12} /> : null} 💾 Save Changes
-            </Button>
           </>
         )}
         {runResult && displayed.length === 0 && (
-          <Alert type="success">No anomalies found — all investment records look consistent!</Alert>
+          <Alert type="success">{anomaliesOnly ? `Nothing to look at${ignoredCount ? ` (${ignoredCount} ignored)` : ''}: the other investment transactions fit together.` : 'No transactions match these filters.'}</Alert>
         )}
+        {modal}
       </CardBody>
     </Card>
   )
@@ -2897,19 +2894,36 @@ const TOOL_DEFAULTS: Record<string, string> = {
   '📋 Logs': '📋 Log Viewer',
 }
 
+// The names a link uses (/tools?tool=…), the same as in database/data_checks.py: each check's alert opens its tool.
+const TOOL_LINKS: Record<string, string> = {
+  'transfer-mirrors': '🔄 Fix Missing Transfer Mirrors',
+  'transfer-signs': '🔀 Fix Transfer Sign Mismatches',
+  'split-amounts': '🧮 Fix Split Amount Mismatches',
+  'cash-links': '🔗 Fix Missing Investment Cash Links',
+  'duplicate-cash-links': '🧩 Fix Duplicate Investment Cash Links',
+  'investment-account': '🏦 Fix Missing Investment Account on Cash Tx',
+  'stock-splits': '✂️ Splits/Reverse Splits Missing Transactions',
+  'investment-quality': '🩺 Investment Data Quality',
+  integrity: '🔧 DB Maintenance',
+}
+
 export default function Tools() {
+  const qc = useQueryClient()
+  // What was fixed or ignored here leaves the alerts at once, not with their next refresh.
+  useEffect(() => () => { refreshDataAlerts(qc).catch(() => { /* the next refresh of the alerts brings it */ }) }, [qc])
   const [category, setCategory] = usePersist('tools_category', '💾 Database')
   // The tool last opened in each category is remembered (server-side, like the category), so coming back opens it again.
   const [tool, setTool] = usePersist<Record<string, string>>('tools_tool', TOOL_DEFAULTS)
 
   // A category or tool saved before it was renamed or removed falls back to the default.
-  // A link to a task's log (/tools?log=…) opens the Log Viewer without changing what is remembered.
+  // A link to a task's log (/tools?log=…) or to a tool (/tools?tool=…, an alert's) opens it without changing what is remembered.
   const [params, setParams] = useSearchParams()
   const taskLog = params.has('log')
-  const activeCat = taskLog ? '📋 Logs' : CATEGORIES[category] ? category : '💾 Database'
-  const leave = () => { if (taskLog) setParams({}, { replace: true }) }
+  const linked = taskLog ? undefined : TOOL_LINKS[params.get('tool') ?? '']
+  const activeCat = taskLog ? '📋 Logs' : linked ? '💾 Database' : CATEGORIES[category] ? category : '💾 Database'
+  const leave = () => { if (taskLog || linked) setParams({}, { replace: true }) }
   const toolsInCategory = CATEGORIES[activeCat]
-  const currentTool = toolsInCategory.includes(tool[activeCat]) ? tool[activeCat] : TOOL_DEFAULTS[activeCat]
+  const currentTool = linked ?? (toolsInCategory.includes(tool[activeCat]) ? tool[activeCat] : TOOL_DEFAULTS[activeCat])
   const ToolComponent = TOOL_COMPONENTS[currentTool]
 
   return (
@@ -2940,7 +2954,7 @@ export default function Tools() {
           <div>
             <select
               value={currentTool}
-              onChange={e => setTool({ ...tool, [activeCat]: e.target.value })}
+              onChange={e => { setCategory(activeCat); setTool({ ...tool, [activeCat]: e.target.value }); leave() }}
               className="border border-slate-300 rounded-md px-3 py-2 text-sm w-full max-w-sm"
             >
               {toolsInCategory.map(t => <option key={t} value={t}>{t}</option>)}

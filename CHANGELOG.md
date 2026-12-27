@@ -10,6 +10,8 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Explain this.** A transaction shows how it compares with earlier ones, a category in Budget & Spending why it stands where it does, and Net Worth what is behind a change between two dates.
 - **Import & Reconcile: suggested payees and categories.** For a new bank row that no payee rule fills in, Oikos shows what the same or a similar bank text was given before, with the reason; one click takes it, and another makes it a rule. It learns from every Apply, also from rows matched to transactions you typed in. For shops it has never seen, **Ask the AI** picks from your own payees and categories.
 - **Static Data: Clean-up.** A new tab lists payees that are probably one under two names, and transactions whose category does not fit their payee. Merge two payees, choosing which name stays, or give a transaction the usual category with one click; what you say is right is not asked again. Nothing changes by itself.
+- **Your data is checked in the background.** The checks behind the "Fix …" tools in Tools → Database, Investment Data Quality and the referential integrity check now run every hour. When one finds something, a Dashboard alert in Corporate Actions & Data opens the right tool. Nothing is fixed by itself. The schedule is in Tools → Scheduled Tasks → Data Checks.
+- **Investment Data Quality: Ignore.** A transaction that is right as it is can be ignored: it is not changed, and it is not raised again. "Show ignored" brings it back. The check runs as soon as you open it.
 
 ### Changed
 - **Market Data → Anomalies: one row per jump.** Each jump shows both dates and prices, the change, the sources and a possible reason, such as missing prices in between. Jumps while you held the security are marked and come first.
@@ -17,6 +19,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Market Data → Anomalies: Compared with your trades.** A second view lists buys and sells whose price is far from the stored closing price of that day, taking splits into account. It replaces Tools → Price Quality.
 - **Market Data → Anomalies: Missing prices.** A third view lists the days you traded without a stored closing price, next to the closest one, and adds the ones you select. It replaces Tools → Fill Missing Prices.
 - **Tools: Investment Data Quality is now under Database.** It no longer flags trades whose price is in the account's currency, and its suggestions are right when no commission is recorded.
+- **Tools: double-click a transaction in Investment Data Quality to edit it.** It opens in the edit window of the Investments page, which also updates its cash transaction and your holdings. The fields in the table did not, so they are gone. What does not fit is written in plain words.
 - **Dividend Tracker: "Portfolio YOC" is now "YOC of dividend payers"**, since it only counts the securities that pay a dividend.
 
 ### Fixed

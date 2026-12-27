@@ -270,7 +270,7 @@ def _in_window(now: datetime, hour: int, minute: int, window: int = 5) -> bool:
 DEFAULT_JOB_TIMEOUT_MIN = 60
 JOB_TIMEOUT_MIN = {                   # job_id -> minutes a single run may take
     "market_data": 35, "signal_notifications": 15, "news_fetch": 15, "interest_rates": 10,
-    "recurring_drafts": 10, "plan_reminders": 5, "credit_card_payments": 10, "bank_balances": 10, "saxo_token_refresh": 5, "import_checks": 25, "market_watch": 10, "market_watch_backtest": 15, "local_watch": 10, "local_watch_backtest": 15, "shiller_cape": 15, "daily_backup": 45,
+    "recurring_drafts": 10, "plan_reminders": 5, "credit_card_payments": 10, "bank_balances": 10, "saxo_token_refresh": 5, "import_checks": 25, "data_checks": 5, "market_watch": 10, "market_watch_backtest": 15, "local_watch": 10, "local_watch_backtest": 15, "shiller_cape": 15, "daily_backup": 45,
     "securities_info": 90, "dividend_history": 120, "stock_splits": 90, "fund_composition": 120, "fund_countries": 60, "morningstar": 30,
     "fundamentals": 180, "morning_maintenance": 180, "weekly_summary": 90, "monthly_summary": 90, "annual_summary": 90, "asset_values": 45,
 }
@@ -757,6 +757,18 @@ def _import_checks_job():
         _record_job("import_checks", "error", str(e)[:300])
 
 
+def _data_checks_job():
+    """The checks behind the fixers in Tools → Database, for the Dashboard's alerts (database/data_checks.py). Changes nothing."""
+    try:
+        from database.data_checks import run
+        msg = run()
+        logging.info(f"Data checks: {msg}")
+        _record_job("data_checks", "success", msg)
+    except Exception as e:
+        logging.warning(f"Data checks failed: {e}")
+        _record_job("data_checks", "error", str(e)[:500])
+
+
 _last_saxo_prices = 0.0     # when Saxo's closing prices were last saved (epoch seconds)
 
 
@@ -990,6 +1002,7 @@ if __name__ == "__main__":
 
     # Import checks: first run deferred to tick loop
     _last_import_checks: datetime = datetime.min
+    _last_data_checks: datetime = datetime.min
 
     # Market Watch: first run deferred to tick loop
     _last_market_watch: datetime = datetime.min
@@ -1154,6 +1167,11 @@ if __name__ == "__main__":
         if (now - _last_import_checks).total_seconds() / 60 >= _parse_interval(sc.get('import_checks', ''), 5):
             _guard('import_checks', _import_checks_job)
             _last_import_checks = now
+
+        # ── Data checks (the fixers in Tools → Database): every N minutes ─────
+        if (now - _last_data_checks).total_seconds() / 60 >= _parse_interval(sc.get('data_checks', ''), 60):
+            _guard('data_checks', _data_checks_job)
+            _last_data_checks = now
 
         # ── Interest rates (€STR, ECB, Fed, SOFR): every N minutes ────────────
         minutes_since_rates = (now - _last_interest_rates).total_seconds() / 60

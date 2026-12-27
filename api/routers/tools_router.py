@@ -673,26 +673,26 @@ def _detect_inv_anomaly(row: dict) -> tuple:
     same     = row.get("acc_currency") == row.get("sec_currency")
     notional = qty * price
     if t_acc is None and action not in ("ShrIn", "ShrOut"):   # moving shares in or out has no amount of its own
-        issues.append("NULL total_acc")
+        issues.append("Total (account) is empty")
         if t_sec is not None:
-            recs.append(f"Set total_acc = {float(t_sec) * fx:.2f}")
+            recs.append(f"Set Total (account) to {float(t_sec) * fx:.2f}")
     if t_sec is None and qty and price and action in TRADEABLE:
-        issues.append("NULL total_sec")
-        recs.append(f"Set total_sec ≈ {notional:.2f}")
+        issues.append("Total (security) is empty")
+        recs.append(f"Set Total (security) to about {notional:.2f}")
     if same and abs(fx - 1.0) > 0.001:
-        issues.append(f"Same ccy but FX_Rate={fx:.4f}")
-        recs.append("Set FX_Rate = 1.0")
+        issues.append(f"Same currency, but the FX rate is {fx:.4f}")
+        recs.append("Set the FX rate to 1")
     if not same and fx and abs(fx - 1.0) < 0.001 and (t_acc or t_sec):
-        issues.append("Cross-ccy but FX_Rate=1.0")
-        recs.append("Look up correct FX rate for trade date")
+        issues.append("Different currencies, but the FX rate is 1")
+        recs.append("Look up the FX rate of that date")
     if t_acc is not None and t_sec is not None and fx:
         t_acc_f, t_sec_f = float(t_acc), float(t_sec)
         expected = t_sec_f * fx
         delta = abs(t_acc_f - expected)
         tol = max(ATOL, abs(expected) * PTOL)
         if delta > tol:
-            issues.append(f"total_acc ({t_acc_f:.2f}) != total_sec×fx ({expected:.2f})")
-            recs.append(f"Set total_acc = {expected:.2f} or fx = {t_acc_f/t_sec_f:.6f}")
+            issues.append(f"Total (account) is {t_acc_f:.2f}, but Total (security) × FX rate is {expected:.2f}")
+            recs.append(f"Set Total (account) to {expected:.2f}" + (f", or the FX rate to {t_acc_f / t_sec_f:.6f}" if t_sec_f else ""))
     if t_sec is not None and qty and price and action in TRADEABLE:
         t_sec_f = float(t_sec)
         diff = abs(t_sec_f - notional)
@@ -700,9 +700,9 @@ def _detect_inv_anomaly(row: dict) -> tuple:
         # some brokers (CFD accounts) give the price in the account's currency: then it is the account's total that fits
         in_acc_cur = not same and t_acc is not None and abs(float(t_acc) - notional) <= max(ATOL, comm + abs(notional) * PTOL)
         if diff > tol and not in_acc_cur:
-            issues.append(f"total_sec ({t_sec_f:.2f}) != qty×price ({notional:.2f})")
+            issues.append(f"Total (security) is {t_sec_f:.2f}, but quantity × price is {notional:.2f}")
             exp = notional + comm_raw if action in ("Buy", "ShrIn", "Reinvest") else max(0.0, notional + comm_raw)
-            recs.append(f"Expected total_sec ~= {exp:.2f}")
+            recs.append(f"Total (security) should be about {exp:.2f}")
     if action in TRADEABLE:
         if not qty:
             issues.append("Quantity is 0 / NULL")
@@ -721,18 +721,22 @@ def investment_consistency(account_ids: Optional[str] = None):
         anom, rec = zip(*[_detect_inv_anomaly(r) for r in df.to_dict("records")])
         df["anomalies"] = list(anom)
         df["recommendations"] = list(rec)
+        from database.data_checks import QUALITY, ignored
+        skip = ignored(QUALITY)
+        df["ignored"] = [str(i) in skip for i in df["investments_id"]]
     return _df_records(df)
 
 
-class UpdateInvRowRequest(BaseModel):
-    investments_id: int
-    fields: dict
+class IgnoreRequest(BaseModel):
+    ids: List[int]          # investments_ids
+    ignored: bool = True
 
-@router.put("/investment-row")
-def update_investment_row_endpoint(req: UpdateInvRowRequest):
-    from database.queries import update_investment_row
-    update_investment_row(req.investments_id, req.fields)
-    return {"updated": req.investments_id}
+@router.post("/investment-consistency/ignore")
+def ignore_investment_consistency(req: IgnoreRequest):
+    """Leave these transactions out of the check from now on, or (ignored=false) check them again. Changes nothing on the transactions."""
+    from database.data_checks import QUALITY, set_ignored
+    set_ignored(QUALITY, [str(i) for i in req.ids], req.ignored)
+    return {"ids": req.ids, "ignored": req.ignored}
 
 
 # ── Missing Transfer Mirrors ───────────────────────────────────────────────────
@@ -1609,7 +1613,7 @@ def get_logs(lines: int = 500, level: Optional[str] = None, search: Optional[str
 _BUILTIN_JOB_IDS = {
     "market_data", "daily_backup", "morning_maintenance",
     "weekly_summary", "monthly_summary", "annual_summary", "securities_info",
-    "dividend_history", "stock_splits", "recurring_drafts", "credit_card_payments", "bank_balances", "saxo_token_refresh", "import_checks", "market_watch", "market_watch_backtest", "local_watch", "local_watch_backtest", "fund_countries", "morningstar", "news_fetch", "fund_composition",
+    "dividend_history", "stock_splits", "recurring_drafts", "credit_card_payments", "bank_balances", "saxo_token_refresh", "import_checks", "data_checks", "market_watch", "market_watch_backtest", "local_watch", "local_watch_backtest", "fund_countries", "morningstar", "news_fetch", "fund_composition",
     "fundamentals", "shiller_cape", "interest_rates", "plan_reminders", "asset_values",
 }
 
@@ -1629,6 +1633,7 @@ _SEED_JOBS = [
     ("bank_balances",      "Bank Balances",          "Reads the balance of every bank account linked in Importers → Bank → Enable Banking and stores it, so Cash accounts and the Cash Register show the bank's balance next to Oikos's. Does nothing until a bank is connected; banks allow only a few reads a day.", "Daily at 07:00", True),
     ("saxo_token_refresh", "Saxo Login Keep-alive", "Refreshes the Saxo OpenAPI token every few minutes so the importer never needs re-authorising (Importers → Saxo Bank: connect once), and every 3 hours saves Saxo's closing price of each position for Market Data → Price Feeds. Does nothing until Saxo is connected.", "Every 10 min, 24×7", True),
     ("import_checks",      "Import Checks",          "Asks the connected banks and brokers for new transactions, compares them with Oikos and raises an Imports alert when there is something to import, update or reconcile. It imports nothing. This job only looks for the ones whose time has come: when each is checked is set in Importers → Background Checks.", "Every 5 min, 24×7", True),
+    ("data_checks",        "Data Checks",            "Runs the checks behind the fixers in Tools → Database (transfers without their other side, investment transactions without their cash transaction, stock splits never applied, amounts that do not fit together and so on) and raises a Dashboard alert that opens the fixer when one finds something. It fixes nothing by itself.", "Every 60 min, 24×7", True),
     ("market_watch",       "Market Watch",           "Refreshes the Market Watch snapshot — hyperscaler free cash flow, credit spreads, the 10-year Treasury yield and market breadth (Yahoo Finance, TradingView; FRED if a key is set).", "Every 360 min, 24×7", True),
     ("local_watch",        "Local Market Watch",     "Refreshes the Local Market Watch snapshot for the country of usage (Tools → App Settings) — benchmark index trend, breadth of its large caps, the systemic banks and the 10-year spread to Germany (Yahoo Finance; FRED if a key is set).", "Every 360 min, 24×7", True),
     ("local_watch_backtest", "Local Market Watch Back-test", "Re-runs the back-test of the Local Market Watch red rules for the country of usage (index trend, banks, sovereign spread, and the banner rule on those) when a rule changes, on the first Sunday of the month, and once the daily log reaches six months. Every run is stored with its rule version; a Dashboard alert only for a material change. Never edits a threshold.", "On a rule change · 1st Sunday monthly · log at 6 months", True),
@@ -1767,6 +1772,9 @@ def _do_job(job_id: str):
     elif job_id == "import_checks":
         from data.import_checks import run as run_import_checks
         run_import_checks()
+    elif job_id == "data_checks":
+        from database.data_checks import run as run_data_checks
+        run_data_checks()
     elif job_id == "asset_values":
         from database.asset_values import monthly_update
         monthly_update()

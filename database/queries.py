@@ -5116,38 +5116,6 @@ def get_investment_consistency_data(account_ids=None):
     return df
 
 
-def update_investment_row(investments_id: int, fields: dict):
-    """Update editable numeric fields on an Investments row.
-
-    ``fields`` may contain any subset of:
-        quantity, price, commission, total_acc, total_sec, fx_rate
-    """
-    _col_map = {
-        "quantity":   "Quantity",
-        "price":      "Price_Per_Share",
-        "commission": "Commission",
-        "total_acc":  "Total_Amount_AccCur",
-        "total_sec":  "Total_Amount_SecCur",
-        "fx_rate":    "FX_Rate",
-    }
-    sets, vals = [], []
-    for k, v in fields.items():
-        if k in _col_map:
-            sets.append(f"{_col_map[k]} = %s")
-            vals.append(v)
-    if not sets:
-        return
-    vals.append(investments_id)
-    conn = get_connection()
-    with conn.cursor() as cur:
-        cur.execute(
-            f"UPDATE Investments SET {', '.join(sets)} WHERE Investments_Id = %s",
-            vals,
-        )
-    conn.commit()
-    conn.close()
-
-
 def get_corporate_actions(securities_id: int):
     """Return all corporate actions recorded for a security, newest first."""
     conn = get_connection()
@@ -7099,6 +7067,7 @@ def _get_split_mismatch_alerts() -> list:
                         f"(€{row['total_amount']:,.2f}). Fix via Tools → Database → Fix Split Amount Mismatches."),
             'transactions_id': tx_id,
             'type': 'split_mismatch',
+            'link': '/tools?tool=split-amounts',
         })
     return results
 
@@ -7691,6 +7660,10 @@ def check_triggered_alerts() -> list:
         # ── background import checks: something to import, update or reconcile (none when nothing is connected) ────
         from data.import_checks import get_alerts as get_import_alerts
         _source('imports', get_import_alerts)
+
+        # ── what the checks behind the fixers in Tools → Database find ────
+        from database.data_checks import get_alerts as get_data_check_alerts
+        _source('data_checks', get_data_check_alerts)
 
         # ── support / resistance: holdings, Watchlist, exposed currencies ─────
         from database.sr_alerts import get_sr_alerts

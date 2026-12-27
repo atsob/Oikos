@@ -169,6 +169,8 @@ export const getAlerts = () =>
   api.get('/dashboard/alerts').then(r => r.data)
 export const getImportAlerts = () =>
   api.get('/dashboard/alerts/imports').then(r => r.data)
+export const getDataCheckAlerts = () =>
+  api.get('/dashboard/alerts/data-checks').then(r => r.data)
 export const acknowledgeSignal = (securitiesId: number) =>
   api.post(`/dashboard/alerts/acknowledge-signal/${securitiesId}`).then(r => r.data)
 export const acknowledgeSplit = (corporateActionsId: number) =>
@@ -1292,8 +1294,8 @@ export const insertMissingPrices = (rows: {securities_id: number, date: string, 
 export const refreshHoldings = () => api.post('/tools/refresh-holdings').then(r => r.data)
 export const getInvestmentConsistency = (accountIds?: number[]) =>
   api.get('/tools/investment-consistency', { params: accountIds?.length ? { account_ids: accountIds.join(',') } : {} }).then(r => r.data)
-export const updateInvestmentRow = (investments_id: number, fields: Record<string, number | null>) =>
-  api.put('/tools/investment-row', { investments_id, fields }).then(r => r.data)
+export const ignoreInvestmentConsistency = (ids: number[], ignored: boolean) =>
+  api.post('/tools/investment-consistency/ignore', { ids, ignored }).then(r => r.data)
 export const getMissingTransferMirrors = () => api.get('/tools/missing-transfer-mirrors').then(r => r.data)
 export const fixTransferMirrors = (ids: number[]) =>
   api.post('/tools/fix-transfer-mirrors', { ids }).then(r => r.data)

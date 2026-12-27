@@ -10,7 +10,8 @@ Every alert from check_triggered_alerts() gets a `group` and a stable `key`:
   action     Action               — a held security's Action verdict moving between Reduce / Sell, Hold and Add
   events     Upcoming Events      — bond maturities/coupons, dividend payments, loan payments, warranties, the value of an asset
                                     to check, new shop prices for the home inventory
-  corporate  Corporate Actions & Data — stock splits, split-amount mismatches
+  corporate  Corporate Actions & Data — stock splits, split-amount mismatches, credit ratings, and what the checks behind the
+                                    fixers in Tools → Database find (database/data_checks.py)
   portfolio  Portfolio            — allocation drift
   system     System               — Postgres replication to a standby stopped or falling behind (database/replication.py);
                                     a scheduled task whose last run failed (database/jobs.py);
@@ -57,7 +58,7 @@ TYPE_GROUP = {
     "allocation_drift": "portfolio",
     "signal_change": "signals", "action_change": "action", "ma_cross": "signals", "trailing_stop": "signals", "zone_change": "signals",
     "bond_maturity": "events", "bond_coupon": "events", "dividend_payment": "events", "loan_payment": "events", "fund_call": "events", "warranty": "events", "card_due": "events", "asset_check": "events", "shop_prices": "events",
-    "stock_split": "corporate", "split_mismatch": "corporate", "rating_news": "corporate", "rating_check": "corporate",
+    "stock_split": "corporate", "split_mismatch": "corporate", "rating_news": "corporate", "rating_check": "corporate", "data_check": "corporate",
     "db_replication": "system", "year_review": "system", "job_failed": "system",
     "import_pending": "imports", "import_problem": "imports",
 }
@@ -68,7 +69,7 @@ TYPE_GROUP = {
 KEYED_SOURCE = {
     "price_alert": "main", "fx_alert": "main", "allocation_drift": "main",
     "bond_maturity": "bond", "bond_coupon": "bond", "dividend_payment": "dividend",
-    "loan_payment": "loan", "split_mismatch": "split_mismatch", "fund_call": "fund", "warranty": "warranty", "card_due": "card", "asset_check": "asset_check", "shop_prices": "shop_prices", "rating_news": "rating_news", "rating_check": "rating_check",
+    "loan_payment": "loan", "split_mismatch": "split_mismatch", "fund_call": "fund", "warranty": "warranty", "card_due": "card", "asset_check": "asset_check", "shop_prices": "shop_prices", "rating_news": "rating_news", "rating_check": "rating_check", "data_check": "data_checks",
     "db_replication": "replication", "year_review": "year_review", "job_failed": "jobs",
     "import_pending": "imports", "import_problem": "imports",
 }

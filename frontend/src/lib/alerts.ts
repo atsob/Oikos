@@ -1,6 +1,6 @@
 import type { AlertRow } from '@/components/alerts'
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { getAlerts, getImportAlerts, dismissAlert, dismissAlertGroup } from '@/lib/api'
+import { getAlerts, getDataCheckAlerts, getImportAlerts, dismissAlert, dismissAlertGroup } from '@/lib/api'
 
 // Alert groups, in the default order — the same as database/alert_groups.py: what you asked to be told and what has a date first, then what may call for a
 // decision on a holding, then housekeeping. Each has its own header, count, collapse state and "Dismiss group".
@@ -12,7 +12,7 @@ export const ALERT_GROUPS: { id: string; label: string; hint: string }[] = [
   { id: 'signals', label: 'Signals', hint: 'Signal changes, golden/death cross, trailing stop and Altman Z-Score zone changes.' },
   { id: 'sr', label: 'Support / Resistance', hint: 'Holdings, Watchlist and the currencies you are exposed to approaching or breaking a support or resistance level (1-year daily closes).' },
   { id: 'portfolio', label: 'Portfolio', hint: 'Allocation drift beyond your thresholds.' },
-  { id: 'corporate', label: 'Corporate Actions & Data', hint: 'Stock splits, split-amount mismatches, headlines about a credit rating that changed, and ratings to check again.' },
+  { id: 'corporate', label: 'Corporate Actions & Data', hint: 'Stock splits, split-amount mismatches, headlines about a credit rating that changed, ratings to check again, and what the checks in Tools → Database find in your data: click one to open its fixer.' },
   { id: 'system', label: 'System', hint: 'Database replication to a standby that stopped or fell behind (Tools → Database → Replication), and in January the notice that the Year in Review of last year is ready, and a scheduled task that failed (click it to see the log of that task). Dismissing one silences it until it happens again.' },
 ]
 
@@ -52,6 +52,14 @@ export async function refreshImportAlerts(qc: QueryClient, all: boolean) {
     const fresh: AlertRow[] = await getImportAlerts()
     qc.setQueryData<AlertRow[]>(key, old => old && [...old.filter(a => alertGroupOf(a) !== 'imports'), ...fresh])
   } finally { if (all) void qc.invalidateQueries({ queryKey: key }) }
+}
+
+// After a visit to Tools: the alerts of its checks alone, a moment on the server. Nothing to do when no alerts were read yet.
+export async function refreshDataAlerts(qc: QueryClient) {
+  const key = ['triggered-alerts']
+  if (!qc.getQueryData(key)) return
+  const fresh: AlertRow[] = await getDataCheckAlerts()
+  qc.setQueryData<AlertRow[]>(key, old => old && [...old.filter(a => a.type !== 'data_check' && a.type !== 'split_mismatch'), ...fresh])
 }
 
 export function useTriggeredAlerts() {

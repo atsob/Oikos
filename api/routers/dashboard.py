@@ -420,6 +420,19 @@ def get_import_alerts():
         raise HTTPException(500, str(e))
 
 
+@router.get("/alerts/data-checks")
+def get_data_check_alerts():
+    """Only the alerts of the checks behind the fixers in Tools → Database, looked at again: a moment, where all the alerts take several seconds."""
+    try:
+        from database.alert_groups import finalize
+        from database.data_checks import get_alerts as data_check_alerts
+        from database.queries import _get_split_mismatch_alerts
+        from api.access import restrict_alerts
+        return finalize(restrict_alerts(data_check_alerts() + _get_split_mismatch_alerts()), {"data_checks", "split_mismatch"})
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+
 @router.post("/alerts/dismiss")
 def dismiss_alert(alert: dict):
     """Dismiss one alert (as returned by GET /alerts), by its own type's mechanism —

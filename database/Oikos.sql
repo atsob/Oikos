@@ -1647,6 +1647,22 @@ CREATE TABLE IF NOT EXISTS Import_Checks (
     Alert_State   JSONB                          -- {account: {batch, seen}}: a dismissed alert returns only with a new item
 );
 
+-- The checks behind the fixers in Tools → Database, run in the background: how many rows each found, for the Dashboard's alerts, and
+-- the investment transactions the user chose to ignore in Investment Data Quality — see database/data_checks.py.
+CREATE TABLE IF NOT EXISTS Data_Checks (
+    Check_Id    TEXT PRIMARY KEY,
+    Checked_At  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    Found       INTEGER NOT NULL DEFAULT 0,
+    Alert_State JSONB                            -- {batch, seen}: a dismissed alert returns only with a new row
+);
+
+CREATE TABLE IF NOT EXISTS Data_Check_Ignored (
+    Check_Id   TEXT NOT NULL,
+    Row_Id     TEXT NOT NULL,                    -- an Investments_Id
+    Ignored_At TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (Check_Id, Row_Id)
+);
+
 -- A security's Action verdict (Portfolio Action Signals): the smoothed score, its level (0 Sell/Avoid … 4 Add/Buy),
 -- the reasons, and the last move between the three outer groups (Reduce / Sell, Hold, Add) for the Action Change alert —
 -- see database/action_signal.py.
