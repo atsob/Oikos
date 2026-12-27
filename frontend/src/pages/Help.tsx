@@ -1410,7 +1410,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>Next 12 Months</b> — that bounds the projected total, monthly chart, and per-security table to real
           expected payment dates within that window (not a pro-rata slice of the annual rate), so a security due
           to pay outside the window simply doesn't show up. Each row also shows its full annualized rate
-          alongside the period amount for reference. Portfolio YOC always stays annualized regardless of period,
+          alongside the period amount for reference. <b>YOC of dividend payers</b> is a full year's income over what those securities cost, regardless of period; holdings without a dividend are not counted,
           and "Upcoming payments (next 3 months)" is a separate, fixed near-term view unaffected by the selector.
           A dividend already declared in the security's dividend history (Security → Dividends) but not yet paid
           is forecast at its own amount and pay date, and later payments are projected from it. Where the provider
@@ -2544,7 +2544,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
               sum (e.g. "−3.00 + −7.50 = −10.50; in Oikos: … = −10.50") and they are listed next to each other.</li>
           </ul>
           Delete is refused for a transfer, an investment's cash side and a margin entry (delete those in the Cash
-          Register). After Apply, <b>Undo the deletes</b> puts the deleted transactions back. At the bottom, the{' '}
+          Register). After Apply, <b>Undo the deletes</b> puts the deleted transactions back. The list is then locked, so that nothing
+          is applied twice: use <b>Start New Import</b> for the next statement. At the bottom, the{' '}
           <b>balance check</b> compares the statement's closing balance (the bank's, when fetched from the bank, or one
           you type) with the account's balance on that date after what Apply would do, and says when it reconciles to the
           cent.

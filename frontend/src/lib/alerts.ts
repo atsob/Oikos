@@ -1,6 +1,6 @@
 import type { AlertRow } from '@/components/alerts'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getAlerts, dismissAlert, dismissAlertGroup } from '@/lib/api'
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { getAlerts, getImportAlerts, dismissAlert, dismissAlertGroup } from '@/lib/api'
 
 // Alert groups, in the default order — the same as database/alert_groups.py: what you asked to be told and what has a date first, then what may call for a
 // decision on a holding, then housekeeping. Each has its own header, count, collapse state and "Dismiss group".
@@ -42,6 +42,16 @@ export function groupAlerts(rows: AlertRow[]) {
   }
   for (const list of m.values()) list.sort((x, y) => (LEVEL_RANK[String(x.level)] ?? 3) - (LEVEL_RANK[String(y.level)] ?? 3))
   return m
+}
+
+// After an import: the Imports alerts at once (a moment on the server); with `all`, every alert after that, which takes several seconds.
+export async function refreshImportAlerts(qc: QueryClient, all: boolean) {
+  const key = ['triggered-alerts']
+  await qc.cancelQueries({ queryKey: key })          // an answer computed before the import must not come in after it
+  try {
+    const fresh: AlertRow[] = await getImportAlerts()
+    qc.setQueryData<AlertRow[]>(key, old => old && [...old.filter(a => alertGroupOf(a) !== 'imports'), ...fresh])
+  } finally { if (all) void qc.invalidateQueries({ queryKey: key }) }
 }
 
 export function useTriggeredAlerts() {

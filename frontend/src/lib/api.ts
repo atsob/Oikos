@@ -167,6 +167,8 @@ export const getInsights = () =>
 
 export const getAlerts = () =>
   api.get('/dashboard/alerts').then(r => r.data)
+export const getImportAlerts = () =>
+  api.get('/dashboard/alerts/imports').then(r => r.data)
 export const acknowledgeSignal = (securitiesId: number) =>
   api.post(`/dashboard/alerts/acknowledge-signal/${securitiesId}`).then(r => r.data)
 export const acknowledgeSplit = (corporateActionsId: number) =>

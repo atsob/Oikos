@@ -409,6 +409,17 @@ def get_alerts():
         raise HTTPException(500, str(e))
 
 
+@router.get("/alerts/imports")
+def get_import_alerts():
+    """Only the Imports group of GET /alerts: compared again in a moment, where all the alerts take several seconds."""
+    try:
+        from data.import_checks import get_alerts as import_alerts
+        from database.alert_groups import finalize
+        return finalize(import_alerts(), {"imports"})
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+
 @router.post("/alerts/dismiss")
 def dismiss_alert(alert: dict):
     """Dismiss one alert (as returned by GET /alerts), by its own type's mechanism —

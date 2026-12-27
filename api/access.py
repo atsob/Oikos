@@ -83,7 +83,7 @@ RULES: list[Rule] = [
     _r("GET", r"^/api/dashboard/accounts$"),
     _r("GET", r"^/api/dashboard/net-worth$", query_accounts=("account_ids",)),
     _r("GET", r"^/api/dashboard/account-breakdown$", query_accounts=("account_ids",)),
-    _r("GET", r"^/api/dashboard/(alerts|upcoming-bills|anomalies|draft-transactions|uncategorized-transactions|insights)$"),
+    _r("GET", r"^/api/dashboard/(alerts|alerts/imports|upcoming-bills|anomalies|draft-transactions|uncategorized-transactions|insights)$"),
     _r("POST", r"^/api/dashboard/confirm-draft/(?P<id>\d+)$", write=True, rows="tx_path"),
     _r("DELETE", r"^/api/dashboard/delete-draft/(?P<id>\d+)$", write=True, rows="tx_path"),
     _r("POST", r"^/api/dashboard/confirm-all-drafts$", write=True),

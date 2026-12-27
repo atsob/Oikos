@@ -3818,7 +3818,7 @@ function DividendTrackerTab({ accountIds }: { accountIds?: number[] }) {
                 <p className="text-xl font-bold">{fcResult.summary.securities_count}</p>
               </div>
               <div className="bg-slate-50 rounded-lg p-4 text-center">
-                <p className="text-xs text-slate-500 mb-1"><Tooltip text="Full-year projected income (regardless of the period selected above) divided by the total cost basis of forecasted holdings — the standard annualized Yield-on-Cost metric.">Portfolio YOC</Tooltip></p>
+                <p className="text-xs text-slate-500 mb-1"><Tooltip text="Yield on cost of the securities that pay a dividend: a full year's projected income (regardless of the period selected above) divided by what those securities cost. Holdings without a dividend are not counted.">YOC of dividend payers</Tooltip></p>
                 <p className="text-xl font-bold">{fcResult.summary.portfolio_yoc_pct.toFixed(2)}%</p>
               </div>
             </div>

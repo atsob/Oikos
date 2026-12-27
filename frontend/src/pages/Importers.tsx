@@ -1,3 +1,4 @@
+import { refreshImportAlerts } from '@/lib/alerts'
 import { useState, useRef, useEffect } from 'react'
 import logoIb from '../assets/brokers/ib.png'
 import logoRevolut from '../assets/brokers/revolut.png'
@@ -86,6 +87,17 @@ function useLastRun(key: string, setFrom: (v: string) => void, setTo: (v: string
   const remember = (from: string, to: string, kind: 'preview' | 'import') =>
     setLast({ ...(last ?? {}), ...(start ? {} : { from, to }), [`${kind}_at`]: new Date().toISOString() })
   return { last, remember }
+}
+
+// Runs an import once: the second click of a double click comes before the button is drawn as disabled, and would import
+// everything twice.
+function useOnce(mut: { mutate: (v: void, o?: { onSettled?: () => void }) => void }) {
+  const busy = useRef(false)
+  return () => {
+    if (busy.current) return
+    busy.current = true
+    mut.mutate(undefined, { onSettled: () => { setTimeout(() => { busy.current = false }, 500) } })
+  }
 }
 
 function LastRunNote({ last, to }: { last: LastRun | null; to: string }) {
@@ -384,7 +396,14 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
     return pays.length <= 1 ? `In Oikos: ${items}` : `Payments of this day ${pays.map(fmt2).join(' + ')} = ${total}; in Oikos: ${items} = ${total}`
   }
 
+  const undoMut = useMutation({ mutationFn: (sid: number) => undoImportDeletes(sid),
+    onSuccess: () => {
+      qcReconcile.invalidateQueries({ queryKey: ['bank-accounts'] })
+      qcReconcile.invalidateQueries({ queryKey: ['balance-at'] })
+    } })
+
   const applyMut = useMutation({
+    onMutate: () => undoMut.reset(),   // the undo of an earlier import says nothing about this one
     mutationFn: () => {
       const acc = (accounts as Record<string, unknown>[]).find(a => a.id === accountId)
       return applyBankImport({
@@ -408,6 +427,10 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
     },
     onSuccess: (data) => { setResult(data); setStep(3) },
   })
+  const runApply = useOnce(applyMut)
+  // Once applied, the list is only a record of what was done: applying it again would import the new rows twice.
+  const applied = step === 3
+  const locked = applied || applyMut.isPending
 
   const updateRow = (idx: number, field: string, value: unknown) => {
     setReviewRows(prev => prev.map(r => r._idx === idx ? { ...r, [field]: value } : r))
@@ -440,8 +463,8 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
   const stmtLast = parsedRows.length ? parsedRows.map(r => String(r.date)).sort().slice(-1)[0] : null
   const balDate = stmtDate ?? stmtLast
   const balAt = useQuery({ queryKey: ['balance-at', accountId, balDate, result], queryFn: () => getBalanceAt(accountId!, balDate!),
-    enabled: !!accountId && !!balDate && step === 2 })
-  const effect = reviewRows.reduce((t, r) => {
+    enabled: !!accountId && !!balDate && step >= 2 })
+  const effect = applied ? 0 : reviewRows.reduce((t, r) => {
     if (r.action === 'Import') return t + Number(r.amount)
     if (r.action === 'Delete') return t - Number(r.amount)
     if (r.action === 'Update' && r.match_amount != null) {
@@ -454,8 +477,6 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
   const bankBal = stmtBalance ?? typedBal
   const afterBal = balAt.data ? Math.round((balAt.data.balance + effect) * 100) / 100 : null
   const balDiff = bankBal != null && afterBal != null ? Math.round((bankBal - afterBal) * 100) / 100 : null
-  const undoMut = useMutation({ mutationFn: (sid: number) => undoImportDeletes(sid),
-    onSuccess: () => qcReconcile.invalidateQueries({ queryKey: ['bank-accounts'] }) })
 
   return (
     <div className="space-y-6">
@@ -575,7 +596,8 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
             <p className="text-xs text-slate-500 mt-1">🏦 a row of the statement · 📒 a transaction in Oikos that is not in the statement. Hover a row to highlight the one it relates to.</p>
           </CardHeader>
           <CardBody>
-            {suggest.bar}
+            <fieldset disabled={locked} className={`min-w-0 ${applied ? 'opacity-60' : ''}`}>
+            {!applied && suggest.bar}
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
@@ -696,33 +718,34 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
                 </tbody>
               </table>
             </div>
+            </fieldset>
 
             <div className="mt-4 pt-4 border-t border-slate-100 space-y-3">
-              <div className="text-sm text-slate-600">
+              {!applied && <div className="text-sm text-slate-600">
                 Ready to <strong>reconcile {nMatched}</strong>,{' '}
                 {nUpdate > 0 && <><strong>update and reconcile {nUpdate}</strong>, </>}
                 {nDelete > 0 && <><strong className="text-red-600">delete {nDelete}</strong>, </>}and <strong>import {nImport}</strong> transaction(s).
-              </div>
+              </div>}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm bg-slate-50 rounded-lg px-3 py-2">
                 <span className="text-slate-500">Balance check{balDate ? <> on {balDate}</> : null}:</span>
                 {stmtBalance != null ? <span>Bank <span className="font-mono">{fmt2(stmtBalance)}</span></span> : (
                   <label className="flex items-center gap-1">Statement balance
-                    <input value={manualBal} onChange={e => setManualBal(e.target.value)} placeholder="optional"
+                    <input value={manualBal} disabled={locked} onChange={e => setManualBal(e.target.value)} placeholder="optional"
                       className="w-28 border border-slate-300 rounded px-2 py-0.5 text-sm font-mono" />
                   </label>
                 )}
-                <span>Oikos after Apply <span className="font-mono">{afterBal != null ? fmt2(afterBal) : '…'}</span></span>
+                <span>{applied ? 'Oikos now' : 'Oikos after Apply'} <span className="font-mono">{afterBal != null ? fmt2(afterBal) : '…'}</span></span>
                 {balDiff != null && (balDiff === 0
                   ? <span className="text-green-700 font-semibold">✅ reconciles to the cent</span>
                   : <span className="text-amber-700 font-semibold">difference <span className="font-mono">{fmt2(balDiff)}</span></span>)}
               </div>
               <input
-                type="text" value={notes} onChange={e => setNotes(e.target.value)}
+                type="text" value={notes} disabled={locked} onChange={e => setNotes(e.target.value)}
                 placeholder="Session notes (optional, e.g. 'Alpha Bank Feb 2026')"
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
               />
-              <Button onClick={() => applyMut.mutate()} disabled={applyMut.isPending}>
-                {applyMut.isPending ? <><Spinner size={14} /> Applying…</> : <>✅ Apply & Reconcile</>}
+              <Button onClick={runApply} disabled={locked}>
+                {applyMut.isPending ? <><Spinner size={14} /> Applying…</> : applied ? <>✅ Applied</> : <>✅ Apply & Reconcile</>}
               </Button>
               {applyMut.isError && <ErrorBox msg={apiErrorMsg(applyMut.error)} />}
             </div>
@@ -1388,6 +1411,7 @@ function RevolutPersonalTab() {
     },
     onSuccess: (d) => { setResult(d); saveSettings({ account_id: accountId }) },
   })
+  const runImport = useOnce(importMut)
 
   return (
     <div className="space-y-4">
@@ -1400,7 +1424,7 @@ function RevolutPersonalTab() {
         <CardBody className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Target Account</label>
-            <Select value={accountId ?? ''} onChange={e => setAccountId(Number(e.target.value))}>
+            <Select value={accountId ?? ''} onChange={e => { setAccountId(Number(e.target.value)); setResult(null) }}>
               <option value="">— select account —</option>
               <AccountOptions accounts={accounts as Record<string, unknown>[]} />
             </Select>
@@ -1409,12 +1433,12 @@ function RevolutPersonalTab() {
             <div className="flex items-center gap-3 p-3 bg-slate-50 rounded border border-slate-200">
               <CheckCircle size={16} className="text-green-500" />
               <span className="text-sm font-medium">{file.name}</span>
-              <button className="ml-auto text-xs text-red-500" onClick={() => setFile(null)}>Remove</button>
+              <button className="ml-auto text-xs text-red-500" onClick={() => { setFile(null); setResult(null) }}>Remove</button>
             </div>
           ) : (
-            <FileDropZone accept=".csv" onChange={setFile} label="Upload Revolut CSV export" />
+            <FileDropZone accept=".csv" onChange={f => { setFile(f); setResult(null) }} label="Upload Revolut CSV export" />
           )}
-          <Button onClick={() => importMut.mutate()} disabled={!file || importMut.isPending}>
+          <Button onClick={runImport} disabled={!file || importMut.isPending || !!result}>
             {importMut.isPending ? <><Spinner size={14} /> Importing…</> : <>Import</>}
           </Button>
           {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
@@ -1457,13 +1481,14 @@ function RevolutSavingsTab() {
 
   const parseMut = useMutation({
     mutationFn: () => revsParse(file!, accountId!, mode),
-    onSuccess: (d) => { setParseResult(d); saveSettings({ account_id: accountId, mode }) },
+    onSuccess: (d) => { setParseResult(d); setImportResult(null); saveSettings({ account_id: accountId, mode }) },
   })
 
   const importMut = useMutation({
     mutationFn: () => revsImport(file!, accountId!, mode, replaceMode),
-    onSuccess: (d) => { setImportResult(d); saveSettings({ account_id: accountId, mode }) },
+    onSuccess: (d) => { setImportResult(d); setParseResult(null); saveSettings({ account_id: accountId, mode }) },
   })
+  const runImport = useOnce(importMut)
 
   const inv = (parseResult?.inv_records as Record<string, unknown>[]) ?? []
   const tx  = (parseResult?.tx_records  as Record<string, unknown>[]) ?? []
@@ -1631,16 +1656,16 @@ function RevolutSavingsTab() {
           )}
 
           {newInv + newTx > 0 ? (
-            <Button onClick={() => importMut.mutate()} disabled={importMut.isPending}>
+            <Button onClick={runImport} disabled={importMut.isPending}>
               {importMut.isPending ? <><Spinner size={14} /> Importing…</> : <>✅ Confirm Import ({newInv + newTx} records)</>}
             </Button>
           ) : (
             <InfoBox>Nothing new to import. All records already exist in the database.</InfoBox>
           )}
           {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
-          {importResult && <SuccessBox msg={`Import complete! Investments: ${(importResult as Record<string, unknown>).investments ?? 0} imported, ${(importResult as Record<string, unknown>).investments_skip ?? 0} skipped. Transactions: ${(importResult as Record<string, unknown>).transactions ?? 0} imported.`} />}
         </div>
       )}
+      {importResult && <SuccessBox msg={`Import complete! Investments: ${(importResult as Record<string, unknown>).investments ?? 0} imported, ${(importResult as Record<string, unknown>).investments_skip ?? 0} skipped. Transactions: ${(importResult as Record<string, unknown>).transactions ?? 0} imported.`} />}
     </div>
   )
 }
@@ -1986,15 +2011,18 @@ function ApplyBar({ review, importCount, importing, onImport, onDone }: {
   review: BrokerReview; importCount: number; importing: boolean; onImport: () => void; onDone: () => void
 }) {
   const [busy, setBusy] = useState(false)
+  const running = useRef(false)   // stops the second click of a double click, before the button is drawn as disabled
   const n = review.nChanges
   const parts = [importCount ? `${importCount} to import` : '', n ? `${n} change${n === 1 ? '' : 's'}` : ''].filter(Boolean)
   const run = async () => {
+    if (running.current) return
+    running.current = true
     setBusy(true)
     try {
       if (n) await review.applyMut.mutateAsync()
       if (importCount) onImport()
       else onDone()
-    } catch { /* shown below */ } finally { setBusy(false) }
+    } catch { /* shown below */ } finally { setBusy(false); running.current = false }
   }
   const res = review.applyMut.data as Rec | undefined
   return (
@@ -2111,6 +2139,7 @@ function IBFlexTab({ startDate }: { startDate?: string | null }) {
       reparseRef.current?.()
     },
   })
+  const runImport = useOnce(importMut)
 
   const inv = (parseResult?.inv_records as Record<string, unknown>[]) ?? []
   const tx = (parseResult?.tx_records as Record<string, unknown>[]) ?? []
@@ -2119,9 +2148,14 @@ function IBFlexTab({ startDate }: { startDate?: string | null }) {
     brokerCash: (meta.cash_balances ?? null) as Record<string, number> | null,
     invAccountIds: accountId ? [accountId] : [], cashAccountId, dateFrom: filterFrom || null, dateTo: filterTo || null,
     statementTo: (meta.to_date as string | null | undefined) ?? null })
+  const [reparsing, setReparsing] = useState(false)
   const reparse = async () => {
     const src = xml || rawXml
     if (!src || !accountId) return
+    setReparsing(true)
+    try { await readAgain(src, accountId) } finally { setReparsing(false) }
+  }
+  const readAgain = async (src: string, accountId: number) => {
     const d = await ibFlexParse(src, accountId, cashAccountId ?? undefined)
     setParseResult(d)
     setSelectedInv(defaultSelection(d.inv_records ?? []))
@@ -2443,8 +2477,8 @@ function IBFlexTab({ startDate }: { startDate?: string | null }) {
             <BrokerReconcilePanel review={review} shownDescs={new Set(visibleInv.concat(visibleTx).map(r => String(r.desc)))} />
           )}
 
-          <ApplyBar review={review} importCount={selInvCount + selTxCount} importing={importMut.isPending}
-            onImport={() => importMut.mutate()} onDone={() => { void reparse() }} />
+          <ApplyBar review={review} importCount={selInvCount + selTxCount} importing={importMut.isPending || reparsing}
+            onImport={runImport} onDone={() => { void reparse() }} />
           {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
           {importResult && <SuccessBox msg={`Import complete! Investments: ${(importResult as Record<string, unknown>).investments ?? 0} imported, ${(importResult as Record<string, unknown>).investments_skip ?? 0} skipped. Transactions: ${(importResult as Record<string, unknown>).transactions ?? 0} imported.`} />}
         </div>
@@ -2506,6 +2540,7 @@ function RevolutTradingTab() {
     },
     onSuccess: (d) => { setImportResult(d); saveSettings({ account_id: accountId }); parseMut.mutate() },
   })
+  const runImport = useOnce(importMut)
 
   const inv = (parseResult?.inv_records as Record<string, unknown>[]) ?? []
   const tx = (parseResult?.tx_records as Record<string, unknown>[]) ?? []
@@ -2742,8 +2777,8 @@ function RevolutTradingTab() {
             <BrokerReconcilePanel review={review} shownDescs={new Set(inv.concat(tx).map(r => String(r.desc)))} />
           )}
 
-          <ApplyBar review={review} importCount={invToImport + txToImport} importing={importMut.isPending}
-            onImport={() => importMut.mutate()} onDone={() => parseMut.mutate()} />
+          <ApplyBar review={review} importCount={invToImport + txToImport} importing={importMut.isPending || parseMut.isPending}
+            onImport={runImport} onDone={() => parseMut.mutate()} />
           {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
           {importResult && <SuccessBox msg={`Import complete! Investments: ${(importResult as Record<string, unknown>).investments ?? 0} imported, ${(importResult as Record<string, unknown>).investments_skip ?? 0} skipped. Transactions: ${(importResult as Record<string, unknown>).transactions ?? 0} imported.`} />}
         </div>
@@ -2795,6 +2830,7 @@ function AlphaFinanceTab() {
       Object.fromEntries(toImport.map(r => [String(r.name), secOf(r)!]))),
     onSuccess: d => { setDone(d); parseMut.mutate() },
   })
+  const runImport = useOnce(importMut)
 
   return (
     <div className="space-y-6">
@@ -2895,7 +2931,7 @@ function AlphaFinanceTab() {
           <BrokerReconcilePanel review={review} shownDescs={new Set(records.map(r => String(r.desc)))} />
           {missing.length > 0
             ? <WarnBox msg={`Choose the security for ${[...new Set(missing.map(r => String(r.name)))].join(', ')}, or untick it. A security Oikos does not have yet is added in Static Data → Securities.`} />
-            : <ApplyBar review={review} importCount={toImport.length} importing={importMut.isPending} onImport={() => importMut.mutate()} onDone={() => parseMut.mutate()} />}
+            : <ApplyBar review={review} importCount={toImport.length} importing={importMut.isPending || parseMut.isPending} onImport={runImport} onDone={() => parseMut.mutate()} />}
           {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
           {done && <SuccessBox msg={`Import complete: ${String(done.investments ?? 0)} investment transaction(s) added.`} />}
         </div>
@@ -3082,6 +3118,7 @@ function SaxoTab({ startDate }: { startDate?: string | null }) {
     },
     onSuccess: (d) => { setImportResult(d); setPreview(null); lastRun.remember(dateFrom, dateTo, 'import') },
   })
+  const runImport = useOnce(importMut)
 
   const previewRecs = preview ? (preview.inv_records as Record<string, unknown>[]).concat((preview.charge_records as Record<string, unknown>[]) ?? []) : []
   const review = useBrokerReview({ broker: 'saxo', records: previewRecs,
@@ -3358,8 +3395,8 @@ function SaxoTab({ startDate }: { startDate?: string | null }) {
             {(() => {
               const importCount = previewRecs.filter(r => selectedInv.has(r.desc as string) && !inOikos(r.desc as string)).length
               return (
-                <ApplyBar review={review} importCount={importCount} importing={importMut.isPending}
-                  onImport={() => importMut.mutate()} onDone={() => fetchTradesMut.mutate()} />
+                <ApplyBar review={review} importCount={importCount} importing={importMut.isPending || fetchTradesMut.isPending}
+                  onImport={runImport} onDone={() => fetchTradesMut.mutate()} />
               )
             })()}
             {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
@@ -3409,6 +3446,7 @@ function SaxoPdfSection({ allAccounts, saxoAccounts }: { allAccounts: Array<{ id
     mutationFn: () => saxoPdfImport(pdfFile!, effectiveAccountId as number, '', replaceMode),
     onSuccess: (d) => { setPdfResult(d); setPdfPreview(null) },
   })
+  const runImport = useOnce(importMut)
 
   const statusColor = (s: string) => s === 'exists' ? 'text-slate-400 bg-slate-50' : 'text-green-600 bg-green-50'
   const newCount = pdfPreview ? pdfPreview.records.filter(r => r.status === 'new').length : 0
@@ -3498,7 +3536,7 @@ function SaxoPdfSection({ allAccounts, saxoAccounts }: { allAccounts: Array<{ id
                 </tbody>
               </table>
             </div>
-            <Button onClick={() => importMut.mutate()} disabled={importMut.isPending || !effectiveAccountId || newCount === 0}>
+            <Button onClick={runImport} disabled={importMut.isPending || !effectiveAccountId || newCount === 0}>
               {importMut.isPending ? <><Spinner size={14} /> Importing…</> : <>✅ Import {newCount} new charges</>}
             </Button>
             {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
@@ -3593,6 +3631,7 @@ function CoinbaseTab({ startDate }: { startDate?: string | null }) {
     },
     onSuccess: (d) => { setImportResult(d); setPreview(null); lastRun.remember(dateFrom, dateTo, 'import') },
   })
+  const runImport = useOnce(importMut)
 
   const sc = (s: string) => ({ new: 'text-green-600 bg-green-50', exists: 'text-slate-400 bg-slate-50', likely_dup: 'text-orange-500 bg-orange-50' }[s] ?? 'text-slate-600 bg-slate-100')
   const sl = (s: string) => ({ new: 'New', exists: 'Exists', likely_dup: 'Fuzzy Dup' }[s] ?? s)
@@ -3779,7 +3818,7 @@ function CoinbaseTab({ startDate }: { startDate?: string | null }) {
                   onChange={(key, val) => setSecMappingOverrides(prev => ({ ...prev, [key]: val }))}
                 />
               )}
-              <Button onClick={() => importMut.mutate()} disabled={importMut.isPending || (invImportCount + txImportCount === 0)}>
+              <Button onClick={runImport} disabled={importMut.isPending || (invImportCount + txImportCount === 0)}>
                 {importMut.isPending ? <><Spinner size={14} /> Importing…</> : <>✅ Confirm Import ({invImportCount + txImportCount} records)</>}
               </Button>
               {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
@@ -3858,6 +3897,7 @@ function CryptoComTab({ startDate }: { startDate?: string | null }) {
     },
     onSuccess: (d) => { setImportResult(d); setPreview(null); lastRun.remember(dateFrom, dateTo, 'import') },
   })
+  const runImport = useOnce(importMut)
 
   const sc = (s: string) => ({ new: 'text-green-600 bg-green-50', exists: 'text-slate-400 bg-slate-50', likely_dup: 'text-orange-500 bg-orange-50' }[s] ?? 'text-slate-600 bg-slate-100')
   const sl = (s: string) => ({ new: 'New', exists: 'Exists', likely_dup: 'Fuzzy Dup' }[s] ?? s)
@@ -4019,7 +4059,7 @@ function CryptoComTab({ startDate }: { startDate?: string | null }) {
                   onChange={(key, val) => setSecMappingOverrides(prev => ({ ...prev, [key]: val }))}
                 />
               )}
-              <Button onClick={() => importMut.mutate()} disabled={importMut.isPending || (invImportCount + txImportCount === 0)}>
+              <Button onClick={runImport} disabled={importMut.isPending || (invImportCount + txImportCount === 0)}>
                 {importMut.isPending ? <><Spinner size={14} /> Importing…</> : <>✅ Confirm Import ({invImportCount + txImportCount} records)</>}
               </Button>
               {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
@@ -4056,7 +4096,7 @@ function CapitalComTab() {
   const parseMut = useMutation({
     mutationFn: () => capitalcomParse(tradesFile!, fundsFile!, accountId!, includeSwaps, includeDividends),
     onSuccess: (d) => {
-      setParseResult(d); setSecMappingOverrides({}); saveSettings({ account_id: accountId })
+      setParseResult(d); setImportResult(null); setSecMappingOverrides({}); saveSettings({ account_id: accountId })
       setSelectedInv(defaultSelection((d.inv_records as Record<string, unknown>[]) ?? []))
       setSelectedTx(defaultSelection((d.tx_records as Record<string, unknown>[]) ?? [], 'description'))
     },
@@ -4071,6 +4111,7 @@ function CapitalComTab() {
     },
     onSuccess: (d) => { setImportResult(d); setParseResult(null) },
   })
+  const runImport = useOnce(importMut)
 
   const inv = (parseResult?.inv_records as Record<string, unknown>[]) ?? []
   const tx = (parseResult?.tx_records as Record<string, unknown>[]) ?? []
@@ -4241,16 +4282,16 @@ function CapitalComTab() {
           )}
 
           {importableInv + importableTx > 0 ? (
-            <Button onClick={() => importMut.mutate()} disabled={importMut.isPending || selInvCount + selTxCount === 0}>
+            <Button onClick={runImport} disabled={importMut.isPending || selInvCount + selTxCount === 0}>
               {importMut.isPending ? <><Spinner size={14} /> Importing…</> : <>✅ Confirm Import ({selInvCount + selTxCount} records)</>}
             </Button>
           ) : (
             <InfoBox>Nothing new to import. All records already exist in the database.</InfoBox>
           )}
           {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
-          {importResult && <SuccessBox msg={`Import complete! Investments: ${(importResult as Record<string, unknown>).investments ?? 0} imported, ${(importResult as Record<string, unknown>).investments_skip ?? 0} skipped. Transactions: ${(importResult as Record<string, unknown>).transactions ?? 0} imported.`} />}
         </div>
       )}
+      {importResult && <SuccessBox msg={`Import complete! Investments: ${(importResult as Record<string, unknown>).investments ?? 0} imported, ${(importResult as Record<string, unknown>).investments_skip ?? 0} skipped. Transactions: ${(importResult as Record<string, unknown>).transactions ?? 0} imported.`} />}
     </div>
   )
 }
@@ -4273,7 +4314,7 @@ function FxProTab() {
   const parseMut = useMutation({
     mutationFn: () => fxproParse(file!, accountId!),
     onSuccess: (d) => {
-      setParseResult(d); setSecMappingOverrides({}); saveSettings({ account_id: accountId })
+      setParseResult(d); setImportResult(null); setSecMappingOverrides({}); saveSettings({ account_id: accountId })
       setSelectedInv(defaultSelection((d.inv_records as Record<string, unknown>[]) ?? []))
       setSelectedTx(defaultSelection((d.tx_records as Record<string, unknown>[]) ?? [], 'description'))
     },
@@ -4288,6 +4329,7 @@ function FxProTab() {
     },
     onSuccess: (d) => { setImportResult(d); setParseResult(null) },
   })
+  const runImport = useOnce(importMut)
 
   const inv = (parseResult?.inv_records as Record<string, unknown>[]) ?? []
   const tx = (parseResult?.tx_records as Record<string, unknown>[]) ?? []
@@ -4431,16 +4473,16 @@ function FxProTab() {
           )}
 
           {importableInv + importableTx > 0 ? (
-            <Button onClick={() => importMut.mutate()} disabled={importMut.isPending || selInvCount + selTxCount === 0}>
+            <Button onClick={runImport} disabled={importMut.isPending || selInvCount + selTxCount === 0}>
               {importMut.isPending ? <><Spinner size={14} /> Importing…</> : <>✅ Confirm Import ({selInvCount + selTxCount} records)</>}
             </Button>
           ) : (
             <InfoBox>Nothing new to import. All records already exist in the database.</InfoBox>
           )}
           {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
-          {importResult && <SuccessBox msg={`Import complete! Investments: ${(importResult as Record<string, unknown>).investments ?? 0} imported, ${(importResult as Record<string, unknown>).investments_skip ?? 0} skipped. Transactions: ${(importResult as Record<string, unknown>).transactions ?? 0} imported.`} />}
         </div>
       )}
+      {importResult && <SuccessBox msg={`Import complete! Investments: ${(importResult as Record<string, unknown>).investments ?? 0} imported, ${(importResult as Record<string, unknown>).investments_skip ?? 0} skipped. Transactions: ${(importResult as Record<string, unknown>).transactions ?? 0} imported.`} />}
     </div>
   )
 }
@@ -4713,6 +4755,7 @@ function QIFTab() {
     ),
     onSuccess: setResult,
   })
+  const runImport = useOnce(importMut)
 
   const clearCheckbox = (label: string, checked: boolean, direct: boolean, onChange: (v: boolean) => void) => (
     <label className={`flex items-center gap-2 ${!direct && checked ? 'text-slate-400' : ''}`}>
@@ -4964,8 +5007,8 @@ function QIFTab() {
           </Card>
 
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setStep(2)}>← Back</Button>
-            <Button onClick={() => importMut.mutate()} disabled={importMut.isPending}>
+            <Button variant="secondary" onClick={() => setStep(2)} disabled={importMut.isPending || !!result}>← Back</Button>
+            <Button onClick={runImport} disabled={importMut.isPending || !!result}>
               {importMut.isPending ? <><Spinner size={14} /> Importing…</> : <>Start QIF Import</>}
             </Button>
           </div>
@@ -5042,6 +5085,14 @@ export default function Importers() {
   const [savedBankTab, setBankTab] = usePersist('importers_bank_tab', BANK_TABS[0])
   const bankTab = BANK_TABS.includes(savedBankTab) ? savedBankTab : BANK_TABS[0]   // a renamed tab (Salt Edge) falls back
   const qc = useQueryClient()
+  // The Imports alerts follow what is done here: after every change, and once more on leaving (Back to alerts, or any other page)
+  useEffect(() => {
+    let changed = false
+    const refresh = (all: boolean) => { refreshImportAlerts(qc, all).catch(() => { /* the full refresh on leaving, or the next one, brings them */ }) }
+    const onChange = () => { changed = true; refresh(false) }
+    window.addEventListener('oikos-change', onChange)
+    return () => { window.removeEventListener('oikos-change', onChange); refresh(changed) }
+  }, [qc])
   const [searchParams, setSearchParams] = useSearchParams()
   // From an Imports alert (?importer=ib&account=…&from=…, or ?importer=ib-setup when it cannot be read)
   // The account Import & Reconcile opens on: set by an alert or Enable Banking's Import button (fromBank), or a register's Import button

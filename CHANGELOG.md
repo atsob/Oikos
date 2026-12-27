@@ -11,7 +11,12 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Import & Reconcile: suggested payees and categories.** For a new bank row that no payee rule fills in, Oikos shows what the same or a similar bank text was given before, with the reason; one click takes it, and another makes it a rule. It learns from every Apply, also from rows matched to transactions you typed in. For shops it has never seen, **Ask the AI** picks from your own payees and categories.
 - **Static Data: Clean-up.** A new tab lists payees that are probably one under two names, and transactions whose category does not fit their payee. Merge two payees, choosing which name stays, or give a transaction the usual category with one click; what you say is right is not asked again. Nothing changes by itself.
 
+### Changed
+- **Dividend Tracker: "Portfolio YOC" is now "YOC of dividend payers"**, since it only counts the securities that pay a dividend.
+
 ### Fixed
+- **Importers: nothing can be applied twice.** After Apply & Reconcile the button and the list are locked until Start New Import, so a second click, or a double click, no longer imports the new rows again. The balance check then shows the balance Oikos has now. The Revolut, broker and QIF importers are locked after an import too, and Revolut Savings, Capital.com and FxPro show their result.
+- **Imports alerts are up to date after an import.** Going Back to alerts from Importers shows at once what is left to import, update or reconcile; before, an alert already dealt with could stay for up to five minutes.
 - **Year in Review: what was withheld from a pension payout** has a figure of its own, so the pension shows what it really gained. Click it to see interest, contributions and the amount withheld.
 - **Net Worth: "Why did it change?"** opens with the Start and End Date of the report. Tax or fees withheld from a pension payout are shown on their own, no longer as a loss of the pension.
 - **Read a document: totals of tax statements.** The total of a tax statement such as ENFIA is found by adding up its instalments, which are shown too. A statement with nothing to pay, such as one of your properties, no longer gets a total from its square metres.
