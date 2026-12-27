@@ -466,7 +466,8 @@ def project(params: dict | None, sims: int = 1000, detail: bool = True) -> dict:
 
 
 def _eur(v: float) -> str:
-    return f"€{v:,.0f}"
+    """Always "€1,234.56": the screen finds amounts written this way and shows them in the user's own format (localAmounts in lib/utils.ts)."""
+    return f"€{v:,.2f}"
 
 
 def _insights(o: dict) -> list[str]:
@@ -489,7 +490,7 @@ def _insights(o: dict) -> list[str]:
     m = o["mc"]
     if m:
         verdict = "on track" if m["success_pct"] >= p["target_success_pct"] else "below your target"
-        say.append(f"Across {m['sims']:,} simulated market paths the money lasts to {end} in {m['success_pct']:.0f}% of them — {verdict} "
+        say.append(f"Across {m['sims']} simulated market paths the money lasts to {end} in {m['success_pct']:.0f}% of them — {verdict} "
                    f"(target {p['target_success_pct']:.0f}%). A poor run of returns early in retirement does the most damage.")
     return say
 

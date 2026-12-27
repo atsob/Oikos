@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Link2, Paperclip, Plus, X } from 'lucide-react'
 import type { ColDef, GridApi, RowClassRules } from 'ag-grid-community'
 import AppGrid from '@/components/AppGrid'
+import Notice from '@/components/Notice'
 import { Badge, Button, Card, CardBody, ColumnsMenu, CopyToExcelButton, Input, Select, Spinner } from '@/components/ui'
 import { Attachments } from '@/components/Attachments'
 import { ReadDocument } from '@/components/ReadDocument'
@@ -174,7 +175,7 @@ function ItemWindow({ item, items, statuses, onClose }: { item: InventoryItem | 
             {live?.shop && f.shop_link === live.shop_link && <Button type="button" size="sm" variant="secondary" disabled={reading} onClick={() => void readPrice()}>{reading ? 'Reading…' : 'Read the price'}</Button>}
           </div>
           <p className="text-xs text-slate-400">{live?.shop ? `Oikos reads the price at ${live.shop} once a month and asks before it changes the cost to replace.` : 'For the cost to replace. Oikos reads the price itself at Plaisio; for other shops it reminds you to open the link and look.'}</p>
-          {live?.price_problem && <p className="text-xs text-amber-700">{live.price_problem}</p>}
+          {live?.price_problem && <Notice>{live.price_problem}</Notice>}
           {!!live?.prices.length && <ul className="text-xs text-slate-600 space-y-0.5">{live.prices.slice(0, 6).map(p => (
             <li key={p.id}>{fmtDate(p.date)}: {fmtCur(p.price, p.currency)}{p.status === 'new' ? ', to review above the list' : p.status === 'kept' ? ', not used' : p.old != null && p.old !== p.price ? `, was ${fmtCur(p.old, p.currency)}` : ''}</li>))}</ul>}
         </div>

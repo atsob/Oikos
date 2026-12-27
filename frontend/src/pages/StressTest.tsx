@@ -3,6 +3,7 @@ import { useExporting } from '@/lib/exportTable'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
+import Notice from '@/components/Notice'
 import { Button, Spinner, Tooltip, DateInput } from '@/components/ui'
 import { fmtEur, plotLayout } from '@/lib/utils'
 import { useTheme } from '@/lib/themeContext'
@@ -193,10 +194,9 @@ function SecurityTable({ rows, mode }: { rows: Row[]; mode: 'rate' | 'replay' })
 
 function Notes({ items, title = 'Assumptions & limits' }: { items: string[]; title?: string }) {
   return (
-    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-      <p className="text-xs font-semibold text-amber-800 mb-1">{title}</p>
-      <ul className="list-disc pl-4 space-y-1 text-xs text-slate-600">{items.map((n, i) => <li key={i}>{n}</li>)}</ul>
-    </div>
+    <Notice level="info" title={title}>
+      <ul className="list-disc pl-4 space-y-1">{items.map((n, i) => <li key={i}>{n}</li>)}</ul>
+    </Notice>
   )
 }
 
@@ -256,7 +256,7 @@ function RateShockSection({ accountIds, defaults }: { accountIds?: number[]; def
         <Button onClick={run} disabled={isFetching}>{isFetching ? 'Running…' : 'Run'}</Button>
       </div>
 
-      {error && <p className="text-xs text-red-600 bg-red-50 rounded px-3 py-2">{String((error as Error).message)}</p>}
+      {error && <Notice level="critical">{String((error as Error).message)}</Notice>}
       {isFetching && !res && <div className="flex justify-center py-8"><Spinner /></div>}
       {res && !S && <p className="text-sm text-slate-500">No holdings in the selected accounts.</p>}
 
@@ -402,7 +402,7 @@ function ReplaySection({ accountIds, defaults }: { accountIds?: number[]; defaul
         <Button onClick={run} disabled={isFetching || (picked.length === 0 && !useCustom)}>{isFetching ? 'Running…' : 'Run'}</Button>
       </div>
 
-      {error && <p className="text-xs text-red-600 bg-red-50 rounded px-3 py-2">{String((error as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail ?? (error as Error).message)}</p>}
+      {error && <Notice level="critical">{String((error as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail ?? (error as Error).message)}</Notice>}
       {isFetching && !res && <div className="flex justify-center py-8"><Spinner /></div>}
 
       {res && res.scenarios.length === 0 && <p className="text-sm text-slate-500">No holdings in the selected accounts.</p>}

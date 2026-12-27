@@ -53,6 +53,32 @@ export function fmtCur(value: number | null | undefined, currencyCode: string | 
   return fmt(value, 2, getCurrencySymbol(currencyCode || 'EUR'))
 }
 
+// An amount as plain text to type over: no thousands separators, the user's decimal separator, no needless zeros.
+export function amountForEdit(value: number | null | undefined): string {
+  if (value == null || isNaN(value)) return ''
+  return String(Math.round(value * 1e4) / 1e4).replace('.', getSettings().decimalSep)
+}
+
+// Typed text to a number, whichever separator was used: '' is null, text that is no number undefined. "1.250" is 1250 only when the dot is the user's
+// thousands separator.
+export function parseAmount(text: string): number | null | undefined {
+  const { decimalSep, thousandSep } = getSettings()
+  let t = text.replace(/[\s€$£]/g, '')
+  if (!t) return null
+  const sep = thousandSep.trim()
+  if (sep) {
+    const grouped = t.replace(/^-/, '').split(decimalSep)[0].split(sep)
+    if (grouped.length > 1 && (t.includes(decimalSep) || grouped.slice(1).every(g => g.length === 3))) t = t.split(sep).join('')
+  }
+  t = t.replace(decimalSep, '.').replace(',', '.')
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : undefined
+}
+
+// Amounts inside a sentence written by the server ("€344,831.41") in the user's separators and reporting currency.
+export function localAmounts(text: string): string {
+  return text.replace(/€(-?\d{1,3}(?:,\d{3})*\.\d{2})/g, (_, n: string) => fmtEur(Number(n.replace(/,/g, ''))))
+}
+
 export function fmtPct(value: number | null | undefined, decimals = 1): string {
   if (value == null) return '—'
   const n = Number(value)

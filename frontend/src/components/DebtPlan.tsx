@@ -1,8 +1,10 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
+import MoneyInput from '@/components/MoneyInput'
+import Notice from '@/components/Notice'
 import Plot from '@/components/Plot'
-import { Button, Card, CardBody, Input, Spinner, Tooltip } from '@/components/ui'
+import { Button, Card, CardBody, Spinner, Tooltip } from '@/components/ui'
 import { getDebts } from '@/lib/api'
 import { payOff, type Debt, type Plan, type Strategy } from '@/lib/debtPlan'
 import { usePersist } from '@/lib/hooks'
@@ -50,8 +52,8 @@ export default function DebtPlan() {
   const nameOf = (id: string) => debts.find(d => d.id === id)?.name ?? ''
   const cell = (r: typeof rows[number], k: 'balance' | 'rate' | 'payment', label: string) => (
     <td className="px-2 py-1.5 text-right">
-      {exporting ? (r[k] === '' ? '' : num(r[k])) : <input aria-label={`${label} of ${r.name}`} inputMode="decimal" value={r[k]} onChange={e => edit(r.id, { [k]: e.target.value })} disabled={r.off}
-        className="w-24 text-right text-sm tabular-nums rounded border border-slate-300 bg-transparent px-2 py-1 disabled:opacity-40" />}
+      {exporting ? (r[k] === '' ? '' : num(r[k])) : <MoneyInput aria-label={`${label} of ${r.name}`} value={r[k] === '' ? null : num(r[k])} trim={k === 'rate'} onChange={v => edit(r.id, { [k]: v == null ? '' : String(v) })} disabled={r.off}
+        className="w-28 ml-auto text-right tabular-nums px-2 py-1 disabled:opacity-40" />}
     </td>
   )
   return (
@@ -82,9 +84,9 @@ export default function DebtPlan() {
         </div>
         <div className="flex flex-wrap items-center gap-4 mt-3">
           <Button size="sm" variant="secondary" onClick={() => setOwn([...own, { id: `m${crypto.getRandomValues(new Uint32Array(1))[0]}`, name: 'Another debt' }])}><Plus size={13} /> Add a debt</Button>
-          <label className="flex items-center gap-2 text-sm text-slate-600">Extra every month (€)<Input className="w-28 text-right" inputMode="decimal" value={extra} onChange={e => setExtra(e.target.value)} /></label>
+          <label className="flex items-center gap-2 text-sm text-slate-600">Extra every month (€)<MoneyInput className="w-28 text-right" value={extra === '' ? null : num(extra)} onChange={v => setExtra(v == null ? '' : String(v))} /></label>
         </div>
-        {incomplete.length > 0 && <p className="text-xs text-amber-700 mt-2">Fill in the rate and the monthly payment of {incomplete.map(r => r.name).join(', ')}: a missing one counts as 0. A card you pay in full every month costs no interest and can be unticked.</p>}
+        {incomplete.length > 0 && <Notice className="mt-3">Fill in the rate and the monthly payment of {incomplete.map(r => r.name).join(', ')}: a missing one counts as 0. A card you pay in full every month costs no interest and can be unticked.</Notice>}
       </CardBody></Card>
 
       {debts.length > 0 && <>
@@ -104,7 +106,7 @@ export default function DebtPlan() {
           {plans.minimum.months != null && plans.minimum.interest - best.interest >= 1 && <>Against your own payments only, it saves {fmtEur(plans.minimum.interest - best.interest)} and {span(plans.minimum.months - best.months)}.</>}
         </p>}
         <Card><CardBody>
-          <Plot data={STRATEGIES.map(s => ({ type: 'scatter', mode: 'lines', name: s.label, x: plans[s.key].series.slice(0, shownMonths).map((_, i) => monthIn(i)), y: plans[s.key].series.slice(0, shownMonths), line: { color: s.color, dash: s.key === 'minimum' ? 'dash' : 'solid' }, hovertemplate: '%{x|%b %Y}: €%{y:,.0f}<extra></extra>' }))}
+          <Plot data={STRATEGIES.map(s => ({ type: 'scatter', mode: 'lines', name: s.label, x: plans[s.key].series.slice(0, shownMonths).map((_, i) => monthIn(i)), y: plans[s.key].series.slice(0, shownMonths), line: { color: s.color, dash: s.key === 'minimum' ? 'dash' : 'solid' }, hovertemplate: '%{x|%b %Y}: €%{y:,.2f}<extra></extra>' }))}
             layout={{ height: 300, margin: { t: 10, r: 10, b: 50, l: 70 }, xaxis: { type: 'date' }, yaxis: { tickprefix: '€', tickformat: ',.0f', rangemode: 'tozero' }, legend: { orientation: 'h', y: -0.2 }, ...plotLayout(isDark) }}
             config={{ displayModeBar: false, responsive: true }} style={{ width: '100%' }} />
           <div className="overflow-x-auto mt-3" data-sheet="Debt-free dates">

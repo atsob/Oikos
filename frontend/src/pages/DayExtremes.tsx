@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import Notice from '@/components/Notice'
 import { Spinner, Tooltip, CopyToExcelButton } from '@/components/ui'
 import { usePersist } from '@/lib/hooks'
 import { fmt, fmtDateOrMonth, fmtEur } from '@/lib/utils'
@@ -160,7 +161,7 @@ export default function DayExtremesTab({ accountIds }: { accountIds?: number[] }
         </label>
       </div>
 
-      {error && <p className="text-xs text-red-600 bg-red-50 rounded px-3 py-2">{String((error as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail ?? (error as Error).message)}</p>}
+      {error && <Notice level="critical">{String((error as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail ?? (error as Error).message)}</Notice>}
       {isLoading && <div className="flex justify-center py-10"><Spinner /></div>}
 
       {res && res.periods === 0 && <p className="text-sm text-slate-500">No {u.many} with enough value to measure in {year} for this selection.</p>}
@@ -191,10 +192,10 @@ export default function DayExtremesTab({ accountIds }: { accountIds?: number[] }
           </div>
 
           {res.excluded.length > 0 && (
-            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+            <Notice>
               {res.excluded.length} {res.excluded.length === 1 ? u.one : u.many} left out because {period === 'day' ? 'a trade was' : 'a day in it had a trade'} at a price far from the stored close (the price history likely carries an adjustment the ledger doesn't):{' '}
               {res.excluded.slice(0, 8).map(e => `${period === 'day' ? fmtDateOrMonth(e.date) : e.label} (${e.securities.join(', ')})`).join('; ')}{res.excluded.length > 8 ? '…' : ''}
-            </p>
+            </Notice>
           )}
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
             <p className="text-xs font-semibold text-slate-600 mb-1">How it's measured</p>

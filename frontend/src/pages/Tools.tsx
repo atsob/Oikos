@@ -797,7 +797,7 @@ function InvestmentDataQuality() {
                   {idSorted.map((row, i) => {
                     return (
                       <tr key={row.investments_id as number} title="Double-click to edit" onDoubleClick={() => open(row)}
-                        className={cn('cursor-pointer hover:bg-blue-50', i % 2 === 0 ? 'bg-white' : 'bg-slate-50', Boolean(row.ignored) && 'opacity-50')}>
+                        className={cn('cursor-pointer hover:bg-blue-50', i % 2 === 0 ? 'bg-white' : 'bg-slate-50', Boolean(row.ignored) && '[&>td:not(:last-child)]:opacity-50')}>
                         <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap">{fmtDate(row.date as string)}</td>
                         {['account', 'security', 'action'].map(c => (
                           <td key={c} className="px-3 py-1.5 text-slate-700 whitespace-nowrap">{String(row[c] ?? '')}</td>
@@ -812,7 +812,7 @@ function InvestmentDataQuality() {
                         <td className="px-2 py-1.5 whitespace-nowrap" onDoubleClick={e => e.stopPropagation()}>
                           <button type="button" aria-label="Edit transaction" title="Edit" className="p-1 text-slate-400 hover:text-blue-600" onClick={() => open(row)}><Pencil size={14} /></button>
                           {(Boolean(row.ignored) || row.anomalies !== '') && (
-                            <button type="button" className="ml-1 px-1.5 py-0.5 rounded border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-50" disabled={ignore.isPending}
+                            <button type="button" className={cn('ml-1 px-1.5 py-0.5 rounded border disabled:opacity-50', row.ignored ? 'border-blue-300 text-blue-700 hover:bg-blue-50' : 'border-slate-300 text-slate-600 hover:bg-slate-100')} disabled={ignore.isPending}
                               title={row.ignored ? 'Check this transaction again' : 'It is right as it is: do not raise it again'}
                               onClick={() => ignore.mutate({ row, on: !row.ignored })}>{row.ignored ? 'Stop ignoring' : 'Ignore'}</button>
                           )}

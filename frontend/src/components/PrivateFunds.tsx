@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
+import Notice from '@/components/Notice'
 import { Button, Card, CardBody, CardHeader, CardTitle, Input, Select, Spinner, Tooltip } from '@/components/ui'
 import { useTheme } from '@/lib/themeContext'
 import { fmtDate, fmtEur, fmtNum, plotLayout } from '@/lib/utils'
@@ -103,10 +104,9 @@ export default function PrivateFunds() {
       {(list.data.quarters?.length ?? 0) > 0 && <FundCharts quarters={list.data.quarters!} isDark={isDark} />}
 
       {upcoming.length > 0 && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2 text-xs space-y-0.5">
-          <p className="font-semibold">Expected capital calls</p>
+        <Notice title="Expected capital calls">
           {upcoming.map(u => <p key={u.id}>{fmtDate(u.date)} — <b>{u.fund}</b>: {money(u.amount, u.currency)} <span className="opacity-70">({u.days === 0 ? 'today' : `in ${u.days} day${u.days === 1 ? '' : 's'}`})</span>{u.note ? ` · ${u.note}` : ''}</p>)}
-        </div>
+        </Notice>
       )}
 
       <div className="flex items-center gap-3">

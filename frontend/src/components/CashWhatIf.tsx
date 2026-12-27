@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import Plot from '@/components/Plot'
+import Notice from '@/components/Notice'
 import { Button, Input, Select, Tooltip } from '@/components/ui'
 import { useTheme } from '@/lib/themeContext'
 import { fmtDate, fmtEur, plotLayout, todayLocal } from '@/lib/utils'
@@ -78,9 +79,9 @@ export function CashWhatIf({ from, accounts, items, onItems }: { from: string; a
       </div>}
       {!calc && <p className="text-xs text-slate-400">No checking or savings account in this selection to project.</p>}
       {calc && active && <>
-        <p className={`text-sm ${under.length ? 'text-red-600' : 'text-green-700'}`}>
-          {under.length ? <>⚠️ {under.map(r => `${r.label} would fall to ${fmtEur(r.lowAfter)} on ${fmtDate(r.dateAfter)}`).join('; ')}.</> : <>✓ It fits: together, your checking and savings accounts would not go below {fmtEur(calc.total.lowAfter)} (on {fmtDate(calc.total.dateAfter)}).</>}
-        </p>
+        <Notice level={under.length ? 'critical' : 'ok'}>
+          {under.length ? <>{under.map(r => `${r.label} would fall to ${fmtEur(r.lowAfter)} on ${fmtDate(r.dateAfter)}`).join('; ')}.</> : <>It fits: together, your checking and savings accounts would not go below {fmtEur(calc.total.lowAfter)} (on {fmtDate(calc.total.dateAfter)}).</>}
+        </Notice>
         <div className="overflow-x-auto border border-slate-200 rounded-lg" data-sheet="What if">
           <table data-cards className="w-full text-sm">
             <thead className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide"><tr><th className="px-3 py-2 text-left">Account</th><th className="px-3 py-2 text-right">Lowest now (€)</th><th className="px-3 py-2 text-left">On</th><th className="px-3 py-2 text-right">Lowest with it (€)</th><th className="px-3 py-2 text-left">On</th><th className="px-3 py-2 text-right">At the end (€)</th></tr></thead>

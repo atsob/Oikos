@@ -12,6 +12,8 @@ import CreditRating from '@/components/CreditRating'
 import LabelsReport from '@/components/LabelsReport'
 import HomeInventory from '@/components/HomeInventory'
 import AssetValues from '@/components/AssetValues'
+import MoneyInput from '@/components/MoneyInput'
+import Notice from '@/components/Notice'
 import DebtPlan from '@/components/DebtPlan'
 import { CashWhatIf } from '@/components/CashWhatIf'
 import { whatIfFlows, type WhatIfItem } from '@/lib/whatIf'
@@ -899,18 +901,17 @@ function NetWorthSection() {
 
       {/* Zero-balance warning */}
       {!showZeroBalance && hiddenZeroCount > 0 && (
-        <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-200 rounded-lg text-base text-amber-800">
-          <span>⚠️ {hiddenZeroCount} selected account(s) have zero balance and might be hidden (enable 'Show zero-balance accounts' or click </span>
-          <button onClick={() => setShowZeroBalance(true)} className="text-blue-600 hover:underline whitespace-nowrap">🔄 Refresh Data</button>
-          <span>)</span>
-        </div>
+        <Notice>
+          {hiddenZeroCount} selected account(s) have zero balance and might be hidden (enable 'Show zero-balance accounts' or click{' '}
+          <button onClick={() => setShowZeroBalance(true)} className="text-blue-600 hover:underline whitespace-nowrap">🔄 Refresh Data</button>)
+        </Notice>
       )}
 
       {/* Inactive-accounts warning */}
       {!showInactive && hiddenInactiveCount > 0 && (
-        <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-200 rounded-lg text-base text-amber-800">
-          <span>⚠️ {hiddenInactiveCount} selected account(s) are inactive and excluded — this may not match Dashboard, which has its own separate "Show Disabled" toggle (enable 'Show inactive accounts' here to include them).</span>
-        </div>
+        <Notice>
+          {hiddenInactiveCount} selected account(s) are inactive and excluded — this may not match Dashboard, which has its own separate "Show Disabled" toggle (enable 'Show inactive accounts' here to include them).
+        </Notice>
       )}
 
       {/* Sub-tabs */}
@@ -2183,14 +2184,14 @@ function XrayCountryExposureTab({ accountIds, mode = 'country' }: { accountIds?:
         </div>
       )}
       {data.uncovered_funds.length > 0 && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+        <Notice>
           <strong>{data.uncovered_funds.length} fund{data.uncovered_funds.length === 1 ? '' : 's'} ({fmtEur(uncoveredValue)}, {(uncoveredValue / (data.total_eur || 1) * 100).toFixed(1)}% of the portfolio)</strong> {isCcy
             ? <>have nothing to look through and count in the currency they are quoted in (“Funds (no look-through)”). Add a country or currency breakdown under Security Detail → Composition:{' '}</>
             : <>have no country breakdown yet and are shown whole under “No country data”. Enter one in Security Detail → Composition → <em>Country exposure</em>:{' '}</>}
           {data.uncovered_funds.slice(0, 8).map((u, i) => (
             <span key={u.securities_id}>{i > 0 && ', '}<SecLink id={u.securities_id}>{u.ticker || u.name}</SecLink></span>
           ))}{data.uncovered_funds.length > 8 ? '…' : ''}
-        </div>
+        </Notice>
       )}
 
       <Plot
@@ -3400,9 +3401,7 @@ function TwrTab({ accountIds }: { accountIds?: number[] }) {
           )}
 
           {d.insufficient && (
-            <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded px-3 py-2">
-              ⚠️ Less than 10 days of price data available for the selected window. Extend the lookback or download more historical prices.
-            </div>
+            <Notice>Less than 10 days of price data available for the selected window. Extend the lookback or download more historical prices.</Notice>
           )}
 
           {/* Cumulative TWR chart */}
@@ -3580,9 +3579,9 @@ function RiskMetricsTab({ accountIds }: { accountIds?: number[] }) {
         <>
           {/* Data range info / warning */}
           {d.insufficient
-            ? <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded px-3 py-2">
-                ⚠️ Only <strong>{d.trading_days} trading days</strong> of data available ({fmtDateOrMonth(d.date_from)} → {fmtDateOrMonth(d.date_to)}), covering less than half the requested {lookback === LB_ALL ? 'history' : `${lb} calendar-day window`}. Download more historical prices to extend the analysis.
-              </div>
+            ? <Notice>
+                Only <strong>{d.trading_days} trading days</strong> of data available ({fmtDateOrMonth(d.date_from)} → {fmtDateOrMonth(d.date_to)}), covering less than half the requested {lookback === LB_ALL ? 'history' : `${lb} calendar-day window`}. Download more historical prices to extend the analysis.
+              </Notice>
             : d.trading_days > 0
               ? <p className="text-xs text-slate-500">Using <strong>{d.trading_days} trading days</strong> of return data ({fmtDateOrMonth(d.date_from)} → {fmtDateOrMonth(d.date_to)}){lookback === LB_ALL ? ' over all available history.' : ` within a ${lb}-calendar-day window.`}</p>
               : <p className="text-xs text-slate-400">Insufficient price history — need at least 30 days of data for current holdings.</p>
@@ -5261,10 +5260,10 @@ export function BenchmarkTab({ accountIds, keyPrefix = 'bench', defaultYtd = fal
         </div>
       </div>
       {result?.limited_by && result.from_date && (
-        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+        <Notice>
           All lines start on <strong>{fmtDateOrMonth(result.from_date)}</strong>, not {fmtDateOrMonth(result.requested_from)}: <strong>{result.limited_by}</strong> has no prices before then, so every line is
           indexed to 100 on that day and the returns below cover the same period. Choose a shorter lookback, or remove that line, to see the earlier history of the others.
-        </p>
+        </Notice>
       )}
       {portReturn != null && (
         <div className="flex flex-wrap gap-3">
@@ -5648,7 +5647,7 @@ function MonteCarloTab({ accountIds }: { accountIds?: number[] }) {
         </button>
         {(overrideOpen || unrealistic) && (
           <div className="p-3 border-t border-slate-200 space-y-2">
-            {unrealistic && <p className="text-xs text-amber-600 bg-amber-50 rounded px-2 py-1.5">⚠️ Calibrated return looks unrealistic — consider overriding below.</p>}
+            {unrealistic && <Notice>Calibrated return looks unrealistic — consider overriding below.</Notice>}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div>
                 <label className="text-xs text-slate-500 block mb-1">Override Return %</label>
@@ -6741,13 +6740,12 @@ function ActionBacktestTab() {
             {result.samples.toLocaleString()} observations · {result.securities} securit{result.securities === 1 ? 'y' : 'ies'}{result.from ? ` · ${fmtDateOrMonth(result.from)} → ${fmtDateOrMonth(result.to)}` : ''} · benchmark: <b>{result.benchmark?.name ?? '—'}</b>
           </p>
           {result.notes.length > 0 && (
-            <ul className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 space-y-0.5 list-disc pl-5 max-w-4xl">{result.notes.map(n => <li key={n}>{n}</li>)}</ul>
+            <Notice className="max-w-4xl"><ul className="space-y-0.5 list-disc pl-4">{result.notes.map(n => <li key={n}>{n}</li>)}</ul></Notice>
           )}
           {result.verdict && (
-            <div className={`rounded-lg border p-3 max-w-4xl space-y-1.5 ${result.verdict.level === 'works' ? 'bg-green-50 border-green-200' : result.verdict.level === 'inverted' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
-              <p className="text-sm font-semibold text-slate-800">What this says — {result.verdict.headline}</p>
-              {result.verdict.lines.map(l => <p key={l} className="text-xs text-slate-600">{l}</p>)}
-            </div>
+            <Notice className="max-w-4xl" level={result.verdict.level === 'works' ? 'ok' : result.verdict.level === 'inverted' ? 'critical' : 'info'} title={`What this says — ${result.verdict.headline}`}>
+              {result.verdict.lines.map(l => <p key={l}>{l}</p>)}
+            </Notice>
           )}
           {result.groups.length > 0 && (
             <div className="overflow-x-auto">
@@ -7943,38 +7941,34 @@ function CashFlowAlerts({ data, isDark }: { data: CfAlerts; isDark: boolean }) {
         const floorLabel = a.type === 'Credit Card' ? `credit limit (${fmtEur(a.floor_eur)})` : `threshold (${fmtEur(a.floor_eur)})`
         const opened = chartFor === a.account_id
         return (
-          <div key={a.account_id} className={`rounded-lg border px-4 py-3 ${a.severity === 'critical' ? 'border-red-300 bg-red-50/60' : 'border-amber-300 bg-amber-50/60'}`}>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`text-xs px-2 py-0.5 rounded-full font-semibold uppercase ${badge(a.severity)}`}>{a.severity}</span>
-              <span className="font-semibold text-sm text-slate-800"><AccountLink id={a.account_id} name={a.name} type={a.type} /></span>
-              <span className="text-xs text-slate-500">{a.type} · now {fmtEur(a.balance_eur)}</span>
-            </div>
-            <p className="text-sm text-slate-700 mt-1.5">
+          <Notice key={a.account_id} level={a.severity === 'critical' ? 'critical' : 'warning'}
+            title={<><AccountLink id={a.account_id} name={a.name} type={a.type} /> <span className="font-normal">· {a.type} · now {fmtEur(a.balance_eur)}</span></>}>
+            <p>
               {a.already_below
                 ? <>Already below the {floorLabel}.</>
                 : <>Projected to fall below the {floorLabel} on <strong>{fmtDateOrMonth(a.breach_date)}</strong> (in {a.days_until} day{a.days_until === 1 ? '' : 's'}).</>}
-              {' '}Lowest point <strong className="text-red-700">{fmtEur(a.min_balance_eur)}</strong> on {fmtDateOrMonth(a.min_date)} — <strong>{fmtEur(a.shortfall_eur)}</strong> short.
+              {' '}Lowest point <strong>{fmtEur(a.min_balance_eur)}</strong> on {fmtDateOrMonth(a.min_date)} — <strong>{fmtEur(a.shortfall_eur)}</strong> short.
               {' '}{a.recovery_date ? <>Back above on {fmtDateOrMonth(a.recovery_date)} ({a.days_below} day{a.days_below === 1 ? '' : 's'} below).</> : <>Does not recover within the horizon.</>}
             </p>
             {a.drivers.length > 0 && (
-              <p className="text-xs text-slate-500 mt-1">
+              <p>
                 Main outflows until then: {a.drivers.map(d => `${d.label || '—'} ${fmtEur(d.amount_eur)} (${fmtDateOrMonth(d.date)})`).join(' · ')}
               </p>
             )}
-            <div className="mt-2 space-y-0.5">
+            <div className="space-y-0.5">
               {a.suggested_transfers.map((t, i) => (
-                <p key={i} className="text-sm text-slate-800">
-                  💡 Move <strong>{fmtEur(t.amount_eur)}</strong> from <AccountLink id={t.from_account_id} name={t.from_name} type={t.from_type} /> by <strong>{fmtDateOrMonth(t.by_date)}</strong>
-                  <span className="text-xs text-slate-400"> · earns {t.rate_pct.toFixed(2)}% a year</span>
+                <p key={i}>
+                  Move <strong>{fmtEur(t.amount_eur)}</strong> from <AccountLink id={t.from_account_id} name={t.from_name} type={t.from_type} /> by <strong>{fmtDateOrMonth(t.by_date)}</strong>
+                  {` · earns ${fmtPct(t.rate_pct, 2)} a year`}
                 </p>
               ))}
               {a.unfunded_eur > 0.5 && (
-                <p className="text-xs text-red-700">
+                <p>
                   {a.suggested_transfers.length ? `${fmtEur(a.unfunded_eur)} of the shortfall` : 'The shortfall'} can't be covered from your other checking or savings accounts.
                 </p>
               )}
             </div>
-            <button type="button" className="mt-2 text-xs text-blue-600 hover:underline" onClick={() => setChartFor(opened ? null : a.account_id)}>
+            <button type="button" className="text-blue-600 hover:underline" onClick={() => setChartFor(opened ? null : a.account_id)}>
               {opened ? 'Hide balance chart' : 'Show projected balance'}
             </button>
             {opened && (
@@ -7989,7 +7983,7 @@ function CashFlowAlerts({ data, isDark }: { data: CfAlerts; isDark: boolean }) {
                 style={{ width: '100%' }}
               />
             )}
-          </div>
+          </Notice>
         )
       })}
 
@@ -9219,9 +9213,9 @@ function CapitalGainsReport({ year, method, setMethod, forceExpandAll = false, a
         <strong>effective tax category</strong> (instrument-type override → security tax category → Tax Rules settings).
         Exempt categories (e.g. Local Listed, UCITS) are shown separately. All amounts in EUR.
       </p>
-      <p className="text-xs rounded-md border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2 max-w-4xl">
+      <Notice level="info" className="max-w-4xl">
         <b>Cryptocurrency is on the Crypto tab</b>, not here — all your wallets pooled, losses carried forward, rewards and the Form E1 figures.
-      </p>
+      </Notice>
 
       {/* Controls */}
       <div className="flex flex-wrap items-end gap-4">
@@ -10462,6 +10456,8 @@ function TaxSection() {
 // ════════════════════════════════════════════════════════════════════════════
 interface GoalRow { goal_id: number; goal_name: string; target_amount: number; current_amount: number; target_date: string | null; progress_pct: number; notes: string | null }
 
+const numOrNull = (s: string) => s === '' ? null : Number(s)
+
 function GoalsTab() {
   const qc = useQueryClient()
   const { data = [], isLoading } = useQuery({ queryKey: ['goals'], queryFn: getGoals })
@@ -10493,8 +10489,8 @@ function GoalsTab() {
           <p className="text-sm font-semibold text-blue-800">New Goal</p>
           <div className="grid grid-cols-2 gap-3">
             <div><label className="text-xs text-slate-500">Name</label><Input value={form.goal_name} onChange={e => setForm(f => ({ ...f, goal_name: e.target.value }))} placeholder="e.g. Emergency Fund" /></div>
-            <div><label className="text-xs text-slate-500">Target (€)</label><Input type="number" value={form.target_amount} onChange={e => setForm(f => ({ ...f, target_amount: e.target.value }))} /></div>
-            <div><label className="text-xs text-slate-500">Current (€)</label><Input type="number" value={form.current_amount} onChange={e => setForm(f => ({ ...f, current_amount: e.target.value }))} /></div>
+            <div><label className="text-xs text-slate-500">Target (€)</label><MoneyInput value={numOrNull(form.target_amount)} onChange={v => setForm(f => ({ ...f, target_amount: v == null ? '' : String(v) }))} /></div>
+            <div><label className="text-xs text-slate-500">Current (€)</label><MoneyInput value={numOrNull(form.current_amount)} onChange={v => setForm(f => ({ ...f, current_amount: v == null ? '' : String(v) }))} /></div>
             <div><label className="text-xs text-slate-500">Target Date</label><Input type="date" value={form.target_date} onChange={e => setForm(f => ({ ...f, target_date: e.target.value }))} /></div>
             <div className="col-span-2"><label className="text-xs text-slate-500">Notes</label><Input value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} /></div>
           </div>
@@ -10515,8 +10511,8 @@ function GoalsTab() {
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className="text-xs text-slate-500">Name</label><Input value={form.goal_name} onChange={e => setForm(f => ({ ...f, goal_name: e.target.value }))} /></div>
-                    <div><label className="text-xs text-slate-500">Target (€)</label><Input type="number" value={form.target_amount} onChange={e => setForm(f => ({ ...f, target_amount: e.target.value }))} /></div>
-                    <div><label className="text-xs text-slate-500">Current (€)</label><Input type="number" value={form.current_amount} onChange={e => setForm(f => ({ ...f, current_amount: e.target.value }))} /></div>
+                    <div><label className="text-xs text-slate-500">Target (€)</label><MoneyInput value={numOrNull(form.target_amount)} onChange={v => setForm(f => ({ ...f, target_amount: v == null ? '' : String(v) }))} /></div>
+                    <div><label className="text-xs text-slate-500">Current (€)</label><MoneyInput value={numOrNull(form.current_amount)} onChange={v => setForm(f => ({ ...f, current_amount: v == null ? '' : String(v) }))} /></div>
                     <div><label className="text-xs text-slate-500">Target Date</label><Input type="date" value={form.target_date} onChange={e => setForm(f => ({ ...f, target_date: e.target.value }))} /></div>
                     <div className="col-span-2"><label className="text-xs text-slate-500">Notes</label><Input value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} /></div>
                   </div>
@@ -10586,17 +10582,17 @@ function FireCalculatorTab() {
   const chartX: string[] = []; const chartY: number[] = []
   let val = portfolio
   for (let m = 0; m <= projYears * 12; m++) {
-    if (m % 6 === 0) { chartX.push(`Y${(m/12).toFixed(1)}`); chartY.push(Math.round(val)) }
+    if (m % 6 === 0) { chartX.push(`Y${(m/12).toFixed(1)}`); chartY.push(val) }
     val = val * (1 + r) + monthlySavings
   }
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-        <div><label className="text-xs text-slate-500 block mb-1">Current Portfolio (€)</label><Input type="number" value={portfolio} onChange={e => setPortfolio(Number(e.target.value))} /></div>
-        <div><label className="text-xs text-slate-500 block mb-1">Monthly Savings (€)</label><Input type="number" value={monthlySavings} onChange={e => setMonthlySavings(Number(e.target.value))} /></div>
+        <div><label className="text-xs text-slate-500 block mb-1">Current Portfolio (€)</label><MoneyInput value={portfolio} onChange={v => setPortfolio(v ?? 0)} step={1000} /></div>
+        <div><label className="text-xs text-slate-500 block mb-1">Monthly Savings (€)</label><MoneyInput value={monthlySavings} onChange={v => setMonthlySavings(v ?? 0)} step={100} /></div>
         <div><label className="text-xs text-slate-500 block mb-1">Annual Return (%)</label><Input type="number" value={annualReturn} onChange={e => setAnnualReturn(Number(e.target.value))} step="0.5" /></div>
-        <div><label className="text-xs text-slate-500 block mb-1">Annual Expenses (€)</label><Input type="number" value={annualExpenses} onChange={e => setAnnualExpenses(Number(e.target.value))} /></div>
+        <div><label className="text-xs text-slate-500 block mb-1">Annual Expenses (€)</label><MoneyInput value={annualExpenses} onChange={v => setAnnualExpenses(v ?? 0)} step={500} /></div>
         <div><label className="text-xs text-slate-500 block mb-1">Withdrawal Rate (%)</label><Input type="number" value={swr} onChange={e => setSwr(Number(e.target.value))} step="0.25" /></div>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -10610,7 +10606,7 @@ function FireCalculatorTab() {
           { x: chartX, y: chartY, name: 'Portfolio', type: 'scatter', mode: 'lines', fill: 'tozeroy', fillcolor: 'rgba(59,130,246,0.1)', line: { color: '#3b82f6', width: 2 } },
           { x: chartX, y: chartX.map(() => fireNumber), name: 'FIRE Number', type: 'scatter', mode: 'lines', line: { color: '#8b5cf6', width: 2, dash: 'dot' } },
         ]}
-        layout={{ height: 320, margin: { t: 10, r: 10, b: 40, l: 80 }, yaxis: { tickformat: ',.0f', tickprefix: '€' }, legend: { orientation: 'h', y: -0.2 }, ...plotLayout(isDark) }}
+        layout={{ height: 320, margin: { t: 10, r: 10, b: 40, l: 80 }, yaxis: { tickformat: ',.0f', hoverformat: ',.2f', tickprefix: '€' }, legend: { orientation: 'h', y: -0.2 }, ...plotLayout(isDark) }}
         config={{ displayModeBar: false, responsive: true }} style={{ width: '100%' }} />
       <div>
         <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">SWR Sensitivity</p>
@@ -10882,7 +10878,7 @@ function LoanAmortizationTab() {
         )}
       </div>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-        <div><label className="text-xs text-slate-500 block mb-1">Loan Amount ({selectedAccount ? String(selectedAccount.currency ?? '€') : '€'})</label><Input type="number" value={principal} onChange={e => setPrincipal(Number(e.target.value))} /></div>
+        <div><label className="text-xs text-slate-500 block mb-1">Loan Amount ({selectedAccount ? String(selectedAccount.currency ?? '€') : '€'})</label><MoneyInput value={principal} onChange={v => setPrincipal(v ?? 0)} step={1000} /></div>
         <div><label className="text-xs text-slate-500 block mb-1">Annual Rate (%)</label><Input type="number" value={rate} onChange={e => setRate(Number(e.target.value))} step="0.1" /></div>
         <div><label className="text-xs text-slate-500 block mb-1">Term (# payments)</label><Input type="number" value={termMonths} onChange={e => setTermMonths(Number(e.target.value))} /></div>
         <div>
@@ -10943,7 +10939,7 @@ function LoanAmortizationTab() {
         layout={{
           height: 260,
           margin: { t: 10, r: 20, b: 40, l: 60 },
-          yaxis: { title: `Balance (${selectedAccount ? String(selectedAccount.currency ?? '€') : '€'})` },
+          yaxis: { title: `Balance (${selectedAccount ? String(selectedAccount.currency ?? '€') : '€'})`, tickformat: ',.0f', hoverformat: ',.2f' },
           legend: { orientation: 'h', y: -0.2 },
         }}
         config={{ displayModeBar: false, responsive: true }}
@@ -10956,13 +10952,13 @@ function LoanAmortizationTab() {
           <label className="flex items-center gap-2 text-xs cursor-pointer">
             <input type="radio" name="whatIfMode" checked={whatIfMode === 'extra'} onChange={() => setWhatIfMode('extra')} />
             I paid an extra
-            <Input type="number" step="0.01" className="w-28 h-7" value={whatIfExtra} onChange={e => setWhatIfExtra(e.target.value)} />
+            <MoneyInput className="w-28 h-7" value={numOrNull(whatIfExtra)} onChange={v => setWhatIfExtra(v == null ? '' : String(v))} />
             in principal per payment
           </label>
           <label className="flex items-center gap-2 text-xs cursor-pointer">
             <input type="radio" name="whatIfMode" checked={whatIfMode === 'onetime'} onChange={() => setWhatIfMode('onetime')} />
             I made a one-time payment of
-            <Input type="number" step="0.01" className="w-28 h-7" value={whatIfLumpSum} onChange={e => setWhatIfLumpSum(e.target.value)} />
+            <MoneyInput className="w-28 h-7" value={numOrNull(whatIfLumpSum)} onChange={v => setWhatIfLumpSum(v == null ? '' : String(v))} />
             on
             <Input type="date" className="w-40 h-7" value={whatIfDate} onChange={e => setWhatIfDate(e.target.value)} />
           </label>
@@ -10977,7 +10973,7 @@ function LoanAmortizationTab() {
       </div>
 
       {payMsg && (
-        <p className={`text-xs px-3 py-2 rounded ${payMsg.ok ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600'}`}>{payMsg.text}</p>
+        <Notice level={payMsg.ok ? 'ok' : 'critical'}>{payMsg.text}</Notice>
       )}
 
       {payRow && selectedAccount && (
@@ -11003,11 +10999,11 @@ function LoanAmortizationTab() {
             </div>
             <div>
               <label className="text-xs text-slate-500 block mb-1">Principal ({String(selectedAccount.currency ?? '€')})</label>
-              <Input type="number" step="0.01" value={payPrincipal} onChange={e => setPayPrincipal(e.target.value)} />
+              <MoneyInput value={numOrNull(payPrincipal)} onChange={v => setPayPrincipal(v == null ? '' : String(v))} />
             </div>
             <div>
               <label className="text-xs text-slate-500 block mb-1">Interest ({String(selectedAccount.currency ?? '€')})</label>
-              <Input type="number" step="0.01" value={payInterest} onChange={e => setPayInterest(e.target.value)} />
+              <MoneyInput value={numOrNull(payInterest)} onChange={v => setPayInterest(v == null ? '' : String(v))} />
             </div>
             <div className="col-span-2">
               <label className="text-xs text-slate-500 block mb-1">Interest Category</label>

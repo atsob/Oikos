@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import Notice, { type NoticeLevel } from '@/components/Notice'
 import { Spinner, Tooltip } from '@/components/ui'
 import { useEscapeKey } from '@/lib/uiHooks'
 import { fmtEur, fmtDate } from '@/lib/utils'
@@ -15,11 +16,6 @@ import CardRatesModal from '@/components/CardRates'
 const PLAN_LABEL: Record<CardScenario['plan'], string> = {
   'In full': 'Pay in full', Minimum: 'Pay the minimum', Half: 'Pay half', Nothing: 'Pay nothing (late)',
 }
-const LEVEL: Record<string, string> = {
-  ok: 'border-green-200 bg-green-50 text-green-800', info: 'border-sky-200 bg-sky-50 text-sky-900',
-  warning: 'border-amber-200 bg-amber-50 text-amber-900', critical: 'border-red-200 bg-red-50 text-red-800',
-}
-const ICON: Record<string, string> = { ok: '✅', info: '💡', warning: '⚠️', critical: '🚨' }
 const pct = (v: number | null | undefined) => v == null ? '—' : `${v.toFixed(2)}%`
 const money = (v: number) => (v === 0 ? '—' : fmtEur(v))
 
@@ -77,8 +73,8 @@ function Statement({ c, onRates }: { c: CreditCardRow; onRates: () => void }) {
         </table></div>
       )}
       {!!st.withdrawn && c.rate && (
-        <p className="text-xs text-amber-800">Cash withdrawn on this statement: {fmtEur(st.withdrawn)}. It bears {pct(c.rate.cash != null ? c.rate.cash + c.rate.levy : null)} from the day it was taken,
-          about {fmtEur(c.scenarios[0]?.cash_interest ?? 0)} to the due date, even when the statement is paid in full.</p>
+        <Notice>Cash withdrawn on this statement: {fmtEur(st.withdrawn)}. It bears {pct(c.rate.cash != null ? c.rate.cash + c.rate.levy : null)} from the day it was taken,
+          about {fmtEur(c.scenarios[0]?.cash_interest ?? 0)} to the due date, even when the statement is paid in full.</Notice>
       )}
     </div>
   )
@@ -216,17 +212,15 @@ function Recommendations({ recs, dismissed }: { recs: CardRecommendation[]; dism
     onSuccess: () => qc.invalidateQueries({ queryKey: ['credit-cards'] }),
   })
   const box = (r: CardRecommendation, i: number, gone: boolean) => (
-    <div key={r.key ?? i} className={`border rounded-lg px-3 py-2 text-sm ${gone ? 'border-slate-200 bg-slate-50 text-slate-500' : LEVEL[r.level]}`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="font-medium">{ICON[r.level]} {r.title}{r.saving ? <span className="ml-2 text-xs font-normal">saves about {fmtEur(r.saving)} a year</span> : null}</div>
-        {r.dismissible && r.key && (
-          <button className="no-print shrink-0 text-xs text-slate-500 hover:text-slate-800 hover:underline"
-            title={gone ? 'Show it among the recommendations again' : 'Hide it until its figure changes'}
-            onClick={() => dismiss.mutate({ key: r.key!, on: !gone })}>{gone ? 'Restore' : 'Dismiss'}</button>
-        )}
-      </div>
-      <div className="text-xs mt-0.5">{r.detail}</div>
-    </div>
+    <Notice key={r.key ?? i} level={r.level as NoticeLevel} muted={gone}
+      title={<>{r.title}{r.saving ? <span className="ml-2 font-normal">saves about {fmtEur(r.saving)} a year</span> : null}</>}
+      action={r.dismissible && r.key && (
+        <button className="no-print text-xs text-slate-500 hover:text-slate-800 hover:underline"
+          title={gone ? 'Show it among the recommendations again' : 'Hide it until its figure changes'}
+          onClick={() => dismiss.mutate({ key: r.key!, on: !gone })}>{gone ? 'Restore' : 'Dismiss'}</button>
+      )}>
+      {r.detail}
+    </Notice>
   )
   return (
     <div className="space-y-2">

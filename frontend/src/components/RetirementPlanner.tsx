@@ -1,10 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import MoneyInput from '@/components/MoneyInput'
+import Notice from '@/components/Notice'
 import Plot from '@/components/Plot'
 import { Button, Card, CardBody, CardHeader, CardTitle, Input, Select, Spinner, Tooltip } from '@/components/ui'
 import { useTheme } from '@/lib/themeContext'
 import { useDebounced, usePersist } from '@/lib/hooks'
-import { fmtEur, plotLayout } from '@/lib/utils'
+import { fmtEur, fmtNum, fmtPct, localAmounts, plotLayout } from '@/lib/utils'
 import {
   compareRetirement, deleteRetirementPlan, getRetirementAssets, getRetirementPlans, getRetirementStart, projectRetirement, retirementLevers, saveRetirementPlan,
   type RetirementCompareRow, type RetirementLevers, type RetirementParams, type RetirementPlan, type RetirementResult, type RetirementStream,
@@ -38,6 +40,7 @@ function fill<T extends Record<string, unknown>>(base: T, over: Record<string, u
 }
 
 
+const cents = (v: number) => Math.round(v * 100) / 100
 const eur = (v: number | null | undefined) => v == null ? '—' : fmtEur(v)
 
 // ── small form pieces ────────────────────────────────────────────────────────────────────────────
@@ -62,6 +65,10 @@ function Num({ label, tip, value, onChange, step = 1, suffix, min, className }: 
       </div>
     </Field>
   )
+}
+
+function Money({ label, tip, value, onChange, step = 500 }: { label: string; tip?: string; value: number | null; onChange: (v: number | null) => void; step?: number }) {
+  return <Field label={label} tip={tip}><MoneyInput value={value} onChange={onChange} step={step} /></Field>
 }
 
 function Section({ title, hint, children, open = true }: { title: string; hint?: string; children: React.ReactNode; open?: boolean }) {
@@ -157,7 +164,7 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
     const a = assetsQ.data.assets
     setParams(p => p && {
       ...p, assets_source: presetIds ? presetName : undefined,
-      assets: { cash: Math.round(a.cash), investments: Math.round(a.investments), pot: Math.round(a.pot), investments_cost: a.investments_cost != null ? Math.round(a.investments_cost) : null },
+      assets: { cash: cents(a.cash), investments: cents(a.investments), pot: cents(a.pot), investments_cost: a.investments_cost != null ? cents(a.investments_cost) : null },
     })
     setLevers(null); setApplyFor(null)
   }
@@ -198,12 +205,12 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
       if (!p) return p
       let q = clone(p)
       if (what === 'assets') {
-        q.assets.cash = Math.round(sel.cash ?? q.assets.cash); q.assets.investments = Math.round(sel.investments ?? q.assets.investments)
-        q.assets.pot = Math.round(sel.pot ?? q.assets.pot); q.assets.investments_cost = sel.investments_cost != null ? Math.round(sel.investments_cost) : null
+        q.assets.cash = cents(sel.cash ?? q.assets.cash); q.assets.investments = cents(sel.investments ?? q.assets.investments)
+        q.assets.pot = cents(sel.pot ?? q.assets.pot); q.assets.investments_cost = sel.investments_cost != null ? cents(sel.investments_cost) : null
         q.assets_source = presetIds ? presetName : undefined
       }
-      if (what === 'saving' && sug.flows.saved != null) q = setIn(q, ['contrib', 'investments'], Math.round(sug.flows.saved))
-      if (what === 'spend' && sug.flows.expense != null) q = setIn(q, ['spend', 'annual'], Math.round(sug.flows.expense))
+      if (what === 'saving' && sug.flows.saved != null) q = setIn(q, ['contrib', 'investments'], cents(sug.flows.saved))
+      if (what === 'spend' && sug.flows.expense != null) q = setIn(q, ['spend', 'annual'], cents(sug.flows.expense))
       return q
     })
     setLevers(null)
@@ -224,7 +231,6 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
   const success = mc?.success_pct
   const verdict = !result ? null : success == null ? (result.survives ? 'ok' : 'bad')
     : success >= params.target_success_pct ? 'ok' : success >= params.target_success_pct - 25 ? 'warn' : 'bad'
-  const tone = { ok: 'bg-green-50 border-green-200 text-green-800', warn: 'bg-amber-50 border-amber-200 text-amber-800', bad: 'bg-red-50 border-red-200 text-red-700' }
 
   return (
     <div className="space-y-4">
@@ -275,21 +281,21 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
           <Section title="What you have today" hint="today's euros">
             {renderPresetBar?.(onPreset)}
             <div className="grid grid-cols-2 gap-2">
-              <Num label="Cash and savings (€)" value={params.assets.cash} onChange={v => set(['assets', 'cash'], v)} step={1000} />
-              <Num label="Investments (€)" value={params.assets.investments} onChange={v => set(['assets', 'investments'], v)} step={1000} />
-              <Num label="Pension pots (€)" tip="Occupational or private pension funds, tax-wrapped plans — money you reach through the pot's own rules." value={params.assets.pot} onChange={v => set(['assets', 'pot'], v)} step={1000} />
-              <Num label="Cost of the investments (€)" tip="What you paid for them: only the gain on a sale can be taxed. Leave empty if unknown — then no gain is assumed." value={params.assets.investments_cost} onChange={v => set(['assets', 'investments_cost'], v)} step={1000} />
+              <Money label="Cash and savings (€)" value={params.assets.cash} onChange={v => set(['assets', 'cash'], v ?? 0)} step={1000} />
+              <Money label="Investments (€)" value={params.assets.investments} onChange={v => set(['assets', 'investments'], v ?? 0)} step={1000} />
+              <Money label="Pension pots (€)" tip="Occupational or private pension funds, tax-wrapped plans — money you reach through the pot's own rules." value={params.assets.pot} onChange={v => set(['assets', 'pot'], v ?? 0)} step={1000} />
+              <Money label="Cost of the investments (€)" tip="What you paid for them: only the gain on a sale can be taxed. Leave empty if unknown — then no gain is assumed." value={params.assets.investments_cost} onChange={v => set(['assets', 'investments_cost'], v)} step={1000} />
             </div>
             <button className="text-xs text-blue-600 hover:underline" onClick={() => applySuggested('assets')}>Use {presetIds ? `the accounts of “${presetName}”` : 'all my accounts'}: cash {eur(sel.cash)}, investments {eur(sel.investments)}, pension {eur(sel.pot)}</button>
             {params.assets_source && <p className="text-xs text-slate-400">Amounts taken from the account preset “{params.assets_source}”. Cash, investment and pension accounts count; real estate, vehicles, cards and loans do not.</p>}
-            {(assetsQ.data?.notes ?? sug.notes).map(n => <p key={n} className="text-xs text-amber-600">{n}</p>)}
+            {(assetsQ.data?.notes ?? sug.notes).map(n => <Notice key={n}>{n}</Notice>)}
           </Section>
 
           <Section title="Until you retire" hint="per year, today's euros">
             <div className="grid grid-cols-2 gap-2">
-              <Num label="Saved into investments (€)" value={params.contrib.investments} onChange={v => set(['contrib', 'investments'], v)} step={500} />
-              <Num label="Saved as cash (€)" value={params.contrib.cash} onChange={v => set(['contrib', 'cash'], v)} step={500} />
-              <Num label="Paid into pension pots (€)" value={params.contrib.pot} onChange={v => set(['contrib', 'pot'], v)} step={500} />
+              <Money label="Saved into investments (€)" value={params.contrib.investments} onChange={v => set(['contrib', 'investments'], v ?? 0)} step={500} />
+              <Money label="Saved as cash (€)" value={params.contrib.cash} onChange={v => set(['contrib', 'cash'], v ?? 0)} step={500} />
+              <Money label="Paid into pension pots (€)" value={params.contrib.pot} onChange={v => set(['contrib', 'pot'], v ?? 0)} step={500} />
               <Num label="Yearly increase (%)" tip="How much your saving grows each year. Set it to the inflation rate to keep it constant in today's euros." value={params.contrib.growth_pct} onChange={v => set(['contrib', 'growth_pct'], v)} step={0.5} />
             </div>
             {sug.flows.saved != null && <button className="text-xs text-blue-600 hover:underline" onClick={() => applySuggested('saving')}>Use what I saved in the last 12 months: {eur(sug.flows.saved)} (income {eur(sug.flows.income)} − spending {eur(sug.flows.expense)} − tax {eur(sug.flows.tax)})</button>}
@@ -297,7 +303,7 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
 
           <Section title="In retirement" hint="today's euros">
             <div className="grid grid-cols-2 gap-2">
-              <Num label="Spending a year (€)" tip="What you want to spend each year once retired, before income tax, in today's money — it is raised with inflation." value={params.spend.annual} onChange={v => set(['spend', 'annual'], v)} step={500} />
+              <Money label="Spending a year (€)" tip="What you want to spend each year once retired, before income tax, in today's money — it is raised with inflation." value={params.spend.annual} onChange={v => set(['spend', 'annual'], v ?? 0)} step={500} />
               <Num label="Change vs inflation (% a year)" tip="Spending often falls a little in real terms as people age (for example −1). 0 keeps it level with inflation." value={params.spend.real_change_pct} onChange={v => set(['spend', 'real_change_pct'], v)} step={0.5} />
             </div>
             {sug.flows.expense != null && <button className="text-xs text-blue-600 hover:underline" onClick={() => applySuggested('spend')}>Use my spending over the last 12 months: {eur(sug.flows.expense)} (check it has no one-off purchases)</button>}
@@ -311,7 +317,7 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
                   <button className="text-xs text-red-500 hover:underline pb-2" onClick={() => set(['streams'], params.streams.filter((_, j) => j !== i))}>Remove</button>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
-                  <Num label="€ a year" value={s.annual} onChange={v => set(['streams', i, 'annual'], v)} step={500} />
+                  <Money label="€ a year" value={s.annual} onChange={v => set(['streams', i, 'annual'], v ?? 0)} step={500} />
                   <Num label="From age" value={s.start_age} onChange={v => set(['streams', i, 'start_age'], v)} />
                   <Num label="To age" tip="Leave empty for life." value={s.end_age} onChange={v => set(['streams', i, 'end_age'], v || (null as unknown as number))} />
                 </div>
@@ -344,7 +350,7 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
               <div key={i} className="grid grid-cols-2 sm:grid-cols-[1fr_5rem_6rem_4rem_auto] gap-2 items-end">
                 <Field label="Name"><Input value={l.name} onChange={e => set(['lumps', i, 'name'], e.target.value)} /></Field>
                 <Num label="At age" value={l.age} onChange={v => set(['lumps', i, 'age'], v)} />
-                <Num label="€ (today's)" value={l.amount} onChange={v => set(['lumps', i, 'amount'], v)} step={1000} />
+                <Money label="€ (today's)" value={l.amount} onChange={v => set(['lumps', i, 'amount'], v ?? 0)} step={1000} />
                 <Num label="Tax %" value={l.tax_pct} onChange={v => set(['lumps', i, 'tax_pct'], v)} />
                 <button className="text-xs text-red-500 hover:underline pb-2" onClick={() => set(['lumps'], params.lumps.filter((_, j) => j !== i))}>×</button>
               </div>
@@ -368,13 +374,13 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
 
           <Section title={`Tax rules (${t.country === country.code ? (country.name || 'country not set') : t.country === 'GR' ? 'Greece' : t.country || 'custom'})`} hint={taxMismatch ? 'not your country' : country.has_tax_profile ? 'defaults — check them' : 'enter the rates'} open={taxMismatch || !country.has_tax_profile}>
             {taxMismatch && (
-              <div className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 space-y-1">
+              <Notice>
                 <p>This plan uses {t.country || 'custom'} tax rules; your Country of Usage is {country.name || 'not set'}.</p>
                 <button className="text-blue-600 hover:underline" onClick={() => { set(['tax'], clone(defaults.tax)) }}>Use the rules for {country.name || 'my country'}{country.has_tax_profile ? '' : ' (no rates yet: taxes start at zero)'}</button>
-              </div>
+              </Notice>
             )}
             {!country.has_tax_profile && !taxMismatch && (
-              <p className="text-xs text-amber-700">{country.name ? `There is no tax profile for ${country.name} yet` : 'No Country of Usage is set (Tools → App Settings)'}: taxes start at zero until you enter the income-tax scale and the other rates below, so results are better than they should be.</p>
+              <Notice>{country.name ? `There is no tax profile for ${country.name} yet` : 'No Country of Usage is set (Tools → App Settings)'}: taxes start at zero until you enter the income-tax scale and the other rates below, so results are better than they should be.</Notice>
             )}
             <p className="text-xs text-slate-500">{country.has_tax_profile ? `${country.name} rules are filled in from the Country of Usage setting.` : 'Enter your own rates.'} Income tax is national, not EU-wide. The defaults are a starting point, not tax advice.</p>
             <div className="space-y-1">
@@ -382,7 +388,7 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
               {t.brackets.map(([ub, rate], i) => (
                 <div key={i} className="grid grid-cols-[1fr_5rem_auto] gap-2 items-end">
                   <Field label={i === 0 ? 'Up to (€ a year)' : ''}>
-                    <Input type="number" placeholder="no limit" value={ub ?? ''} onChange={e => set(['tax', 'brackets', i, 0], e.target.value === '' ? null : Number(e.target.value))} />
+                    <MoneyInput placeholder="no limit" value={ub} onChange={v => set(['tax', 'brackets', i, 0], v)} />
                   </Field>
                   <Field label={i === 0 ? 'Rate %' : ''}><Input type="number" value={rate} onChange={e => set(['tax', 'brackets', i, 1], Number(e.target.value))} /></Field>
                   <button className="text-xs text-red-500 hover:underline pb-2" onClick={() => set(['tax', 'brackets'], t.brackets.filter((_, j) => j !== i))}>×</button>
@@ -391,9 +397,9 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
               <button className="text-xs text-blue-600 hover:underline" onClick={() => set(['tax', 'brackets'], [...t.brackets.slice(0, -1), [(t.brackets[t.brackets.length - 2]?.[0] ?? 0) + 10000, t.brackets[t.brackets.length - 1][1]], t.brackets[t.brackets.length - 1]])}>+ Add a band</button>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <Num label="Tax credit (€)" tip={hint.credit} value={t.credit} onChange={v => set(['tax', 'credit'], v)} />
-              <Num label="Reduced above (€)" value={t.credit_taper_from} onChange={v => set(['tax', 'credit_taper_from'], v)} />
-              <Num label="… by € per 1,000" value={t.credit_taper_per_1000} onChange={v => set(['tax', 'credit_taper_per_1000'], v)} />
+              <Money label="Tax credit (€)" tip={hint.credit} value={t.credit} onChange={v => set(['tax', 'credit'], v ?? 0)} />
+              <Money label="Reduced above (€)" value={t.credit_taper_from} onChange={v => set(['tax', 'credit_taper_from'], v ?? 0)} />
+              <Money label="… by € per 1,000" value={t.credit_taper_per_1000} onChange={v => set(['tax', 'credit_taper_per_1000'], v ?? 0)} />
             </div>
             <label className="flex items-center gap-2 text-xs text-slate-600">
               <input type="checkbox" checked={t.index_brackets} onChange={e => set(['tax', 'index_brackets'], e.target.checked)} />
@@ -426,16 +432,15 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
 
         {/* ── results ── */}
         <div className="space-y-4 min-w-0">
-          {errorMsg && <p className="text-sm text-red-600">{errorMsg}</p>}
+          {errorMsg && <Notice level="critical">{errorMsg}</Notice>}
           {!result ? <div className="flex justify-center py-12"><Spinner /></div> : (
             <>
-              <div className={`rounded-xl border p-4 ${tone[verdict ?? 'ok']}`}>
-                <p className="text-lg font-semibold">
-                  {verdict === 'ok' ? '✅ On track' : verdict === 'warn' ? '⚠️ Close, but short of your target' : '🔻 Not on track'}
-                  {success != null ? ` — the money lasts to ${params.end_age} in ${success.toFixed(0)}% of ${mc!.sims.toLocaleString()} simulated markets` : result.survives ? ` — the money lasts to ${params.end_age}` : ` — the money runs out at ${result.depletion_age}`}
-                </p>
-                <p className="text-xs mt-1 opacity-80">Target {params.target_success_pct.toFixed(0)}%. {proj.isFetching && <span>Updating…</span>}</p>
-              </div>
+              <Notice level={verdict === 'bad' ? 'critical' : verdict === 'warn' ? 'warning' : 'ok'} title={<>
+                {verdict === 'ok' ? 'On track' : verdict === 'warn' ? 'Close, but short of your target' : 'Not on track'}
+                {success != null ? ` — the money lasts to ${params.end_age} in ${success.toFixed(0)}% of ${fmtNum(mc!.sims, 0)} simulated markets` : result.survives ? ` — the money lasts to ${params.end_age}` : ` — the money runs out at ${result.depletion_age}`}
+              </>}>
+                <p>Target {params.target_success_pct.toFixed(0)}%. {proj.isFetching && <span>Updating…</span>}</p>
+              </Notice>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <Kpi label={`At ${params.retire_age > age ? params.retire_age : 'today'}`} value={eur(result.balance_at_retirement)} sub="you will have (today's €)" />
@@ -443,12 +448,12 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
                 <Kpi label={result.gap_at_retirement != null && result.gap_at_retirement < 0 ? 'Shortfall' : 'Surplus'} value={eur(result.gap_at_retirement == null ? null : Math.abs(result.gap_at_retirement))}
                   color={result.gap_at_retirement != null && result.gap_at_retirement < 0 ? 'text-red-600' : 'text-green-700'} sub="on average returns — see the chance above" />
                 <Kpi label="Money lasts to" value={result.survives ? `${params.end_age}+` : `${result.depletion_age}`} color={result.survives ? 'text-green-700' : 'text-red-600'}
-                  sub={result.first_year ? `first-year draw ${result.first_year.withdrawal_rate_pct.toFixed(1)}%` : undefined} />
+                  sub={result.first_year ? `first-year draw ${fmtPct(result.first_year.withdrawal_rate_pct)}` : undefined} />
               </div>
 
               <Card>
                 <CardHeader><CardTitle>What the plan says</CardTitle></CardHeader>
-                <CardBody><ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-700">{result.insights.map(s => <li key={s}>{s}</li>)}</ul></CardBody>
+                <CardBody><ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-700">{result.insights.map(s => <li key={s}>{localAmounts(s)}</li>)}</ul></CardBody>
               </Card>
 
               <Card>
@@ -459,9 +464,9 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
                       ...(mc ? [
                         { x: ages, y: mc.p90, type: 'scatter' as const, mode: 'lines' as const, line: { width: 0 }, showlegend: false, hoverinfo: 'skip' as const },
                         { x: ages, y: mc.p10, type: 'scatter' as const, mode: 'lines' as const, line: { width: 0 }, fill: 'tonexty' as const, fillcolor: 'rgba(59,130,246,0.15)', name: '10th–90th percentile of markets', hoverinfo: 'skip' as const },
-                        { x: ages, y: mc.p50, type: 'scatter' as const, mode: 'lines' as const, line: { color: '#3b82f6', width: 2 }, name: 'Median market', hovertemplate: 'age %{x}: €%{y:,.0f}<extra>median</extra>' },
+                        { x: ages, y: mc.p50, type: 'scatter' as const, mode: 'lines' as const, line: { color: '#3b82f6', width: 2 }, name: 'Median market', hovertemplate: 'age %{x}: €%{y:,.2f}<extra>median</extra>' },
                       ] : []),
-                      { x: ages, y: result.real_total, type: 'scatter' as const, mode: 'lines' as const, line: { color: '#0f172a', width: 2, dash: 'dot' as const }, name: 'Straight-line projection', hovertemplate: 'age %{x}: €%{y:,.0f}<extra>straight line</extra>' },
+                      { x: ages, y: result.real_total, type: 'scatter' as const, mode: 'lines' as const, line: { color: '#0f172a', width: 2, dash: 'dot' as const }, name: 'Straight-line projection', hovertemplate: 'age %{x}: €%{y:,.2f}<extra>straight line</extra>' },
                     ]}
                     layout={{
                       height: 340, margin: { t: 10, r: 10, b: 40, l: 70 }, hovermode: 'x unified' as const, yaxis: { tickformat: ',.0f', tickprefix: '€', rangemode: 'tozero' as const },
@@ -510,7 +515,7 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
                     <div className="space-y-3">
                     {levers.capital_needed != null && <p className="text-sm text-slate-700">To reach {levers.target_pct.toFixed(0)}% you would want about <b>{eur(levers.capital_needed)}</b> at retirement (today's euros); the plan projects {eur(levers.capital_projected)}. The extra is the safety margin against a poor run of markets.</p>}
                     <div className="grid md:grid-cols-3 gap-3">
-                      <Lever title="Save more" ok={!!levers.save_more} text={levers.save_more ? `${eur(levers.save_more.extra_per_month)} a month more (${eur(levers.save_more.extra_per_year)} a year, today's €) into investments` : retireNow(params) ? 'Not possible: you have already retired.' : 'Even 200,000 € a year more is not enough.'} sub={levers.save_more ? `→ ${levers.save_more.success_pct.toFixed(0)}% chance` : undefined} />
+                      <Lever title="Save more" ok={!!levers.save_more} text={levers.save_more ? `${eur(levers.save_more.extra_per_month)} a month more (${eur(levers.save_more.extra_per_year)} a year, today's €) into investments` : retireNow(params) ? 'Not possible: you have already retired.' : `Even ${eur(200000)} a year more is not enough.`} sub={levers.save_more ? `→ ${levers.save_more.success_pct.toFixed(0)}% chance` : undefined} />
                       <Lever title="Retire later" ok={!!levers.retire_later} text={levers.retire_later ? `${levers.retire_later.years} year${levers.retire_later.years > 1 ? 's' : ''} later, at ${levers.retire_later.age}` : 'No retirement age up to 15 years later is enough.'} sub={levers.retire_later ? `→ ${levers.retire_later.success_pct.toFixed(0)}% chance` : undefined} />
                       <Lever title="Spend less" ok={!!levers.spend_less} text={levers.spend_less ? `Cut spending by ${levers.spend_less.cut_pct.toFixed(0)}% to ${eur(levers.spend_less.annual)} a year` : 'Even a 60% cut is not enough.'} sub={levers.spend_less ? `→ ${levers.spend_less.success_pct.toFixed(0)}% chance` : undefined} />
                     </div>
@@ -597,7 +602,7 @@ function IncomeChart({ rows, isDark }: { rows: RetirementResult['rows']; isDark:
   if (!ret.length) return <p className="text-sm text-slate-400">The plan has no retired years yet.</p>
   const x = ret.map(r => r.age)
   const d = (r: RetirementResult['rows'][number], v: number | undefined) => ((v ?? 0) / r.infl)
-  const bar = (name: string, color: string, y: number[]) => ({ x, y, name, type: 'bar' as const, marker: { color }, hovertemplate: `${name}: €%{y:,.0f}<extra></extra>` })
+  const bar = (name: string, color: string, y: number[]) => ({ x, y, name, type: 'bar' as const, marker: { color }, hovertemplate: `${name}: €%{y:,.2f}<extra></extra>` })
   return (
     <Plot
       data={[
@@ -605,7 +610,7 @@ function IncomeChart({ rows, isDark }: { rows: RetirementResult['rows']; isDark:
         bar('From cash', '#0ea5e9', ret.map(r => d(r, r.wd_cash))),
         bar('From investments (net of tax)', '#3b82f6', ret.map(r => d(r, (r.wd_investments ?? 0) - (r.tax_gains ?? 0)))),
         bar('From pension pots (net of tax)', '#8b5cf6', ret.map(r => d(r, (r.wd_pot ?? 0) - (r.tax_pot ?? 0)))),
-        { x, y: ret.map(r => d(r, r.spend)), name: 'Spending', type: 'scatter' as const, mode: 'lines' as const, line: { color: '#0f172a', width: 2 }, hovertemplate: 'Spending: €%{y:,.0f}<extra></extra>' },
+        { x, y: ret.map(r => d(r, r.spend)), name: 'Spending', type: 'scatter' as const, mode: 'lines' as const, line: { color: '#0f172a', width: 2 }, hovertemplate: 'Spending: €%{y:,.2f}<extra></extra>' },
       ]}
       layout={{ barmode: 'stack' as const, height: 300, margin: { t: 10, r: 10, b: 40, l: 70 }, hovermode: 'x unified' as const, yaxis: { tickformat: ',.0f', tickprefix: '€' },
         xaxis: { title: { text: 'age' } }, legend: { orientation: 'h' as const, y: -0.25 }, ...plotLayout(isDark) }}

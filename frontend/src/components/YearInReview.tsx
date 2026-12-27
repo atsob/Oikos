@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
+import Notice from '@/components/Notice'
 import { Button, Select, Spinner, Tooltip } from '@/components/ui'
 import { useTheme } from '@/lib/themeContext'
 import { usePersist } from '@/lib/hooks'
@@ -107,14 +108,14 @@ function AiSummary({ data, onRun, starting, scopeLabel }: { data: YearReview; on
       )}
 
       {last_error && !running && (
-        <p className="text-sm text-red-700 bg-red-50 rounded p-2">The last run did not finish: {last_error}</p>
+        <Notice level="critical">The last run did not finish: {last_error}</Notice>
       )}
 
       {summary && !running && summary.changed.length > 0 && (
-        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
+        <Notice>
           Since this was written, the {summary.changed.join(', ')} figure{summary.changed.length > 1 ? 's have' : ' has'} changed
           — late statements, transactions, dividends or prices. Re-run AI to bring the text up to date.
-        </p>
+        </Notice>
       )}
       {summary && !running && yearDone && summary.written_partial && summary.changed.length === 0 && (
         <p className="text-xs text-slate-500">Written while {year} was still running. Re-run AI for a text about the whole year.</p>

@@ -20,9 +20,13 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Market Data → Anomalies: Missing prices.** A third view lists the days you traded without a stored closing price, next to the closest one, and adds the ones you select. It replaces Tools → Fill Missing Prices.
 - **Tools: Investment Data Quality is now under Database.** It no longer flags trades whose price is in the account's currency, and its suggestions are right when no commission is recorded.
 - **Tools: double-click a transaction in Investment Data Quality to edit it.** It opens in the edit window of the Investments page, which also updates its cash transaction and your holdings. The fields in the table did not, so they are gone. What does not fit is written in plain words.
+- **Reports: warnings all look the same.** Every warning in the reports uses one box, with the same text size, colours and icon: red for critical, amber for a warning, blue for a note, green when all is well.
+- **Financial Planning: amounts with two decimals.** The amount fields, the text under "What the plan says" and the chart tooltips use two decimals and the separators from App Settings. You can type an amount with a comma or a dot. "Use my accounts" no longer rounds to whole euros, and an empty "Cost of the investments" now stays empty instead of counting as 0.
+- **Charts use the decimal and thousands separators from App Settings.**
 - **Dividend Tracker: "Portfolio YOC" is now "YOC of dividend payers"**, since it only counts the securities that pay a dividend.
 
 ### Fixed
+- **Investment Data Quality: "Stop ignoring" no longer looks switched off.** Only the data of an ignored transaction is greyed out, not its buttons.
 - **Investment Tax: gains in the right currency.** Sales paid into a cash account in another currency were shown in that currency but labelled as euros, and amounts already in euros were converted a second time for shares quoted in another currency. Gains, losses and the losses carried forward can change for accounts with foreign shares.
 - **Custom Report: investments in euros.** Amounts of shares quoted in another currency than their account were converted a second time, in the totals and in the list behind them.
 - **Yahoo prices are the actual closing prices.** Old prices from Yahoo had every later dividend taken off, so they did not fit the prices from TradingView. Prices already stored change when a security's history is downloaded again.
