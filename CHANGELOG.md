@@ -12,11 +12,15 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Static Data: Clean-up.** A new tab lists payees that are probably one under two names, and transactions whose category does not fit their payee. Merge two payees, choosing which name stays, or give a transaction the usual category with one click; what you say is right is not asked again. Nothing changes by itself.
 
 ### Changed
+- **Market Data → Anomalies: one row per jump.** Each jump shows both dates and prices, the change, the sources and a possible reason, such as missing prices in between. Jumps while you held the security are marked and come first.
 - **Dividend Tracker: "Portfolio YOC" is now "YOC of dividend payers"**, since it only counts the securities that pay a dividend.
 
 ### Fixed
 - **Investment Tax: gains in the right currency.** Sales paid into a cash account in another currency were shown in that currency but labelled as euros, and amounts already in euros were converted a second time for shares quoted in another currency. Gains, losses and the losses carried forward can change for accounts with foreign shares.
 - **Custom Report: investments in euros.** Amounts of shares quoted in another currency than their account were converted a second time, in the totals and in the list behind them.
+- **Yahoo prices are the actual closing prices.** Old prices from Yahoo had every later dividend taken off, so they did not fit the prices from TradingView. Prices already stored change when a security's history is downloaded again.
+- **TradingView prices are kept.** Downloading a longer history from Yahoo no longer replaces closing prices already stored from TradingView.
+- **Prices of shares quoted in pence:** a day that Yahoo sends in pounds is no longer stored 100 times too low.
 - **Importers: nothing can be applied twice.** After Apply & Reconcile the button and the list are locked until Start New Import, so a second click, or a double click, no longer imports the new rows again. The balance check then shows the balance Oikos has now. The Revolut, broker and QIF importers are locked after an import too, and Revolut Savings, Capital.com and FxPro show their result.
 - **Imports alerts are up to date after an import.** Going Back to alerts from Importers shows at once what is left to import, update or reconcile; before, an alert already dealt with could stay for up to five minutes.
 - **Year in Review: what was withheld from a pension payout** has a figure of its own, so the pension shows what it really gained. Click it to see interest, contributions and the amount withheld.

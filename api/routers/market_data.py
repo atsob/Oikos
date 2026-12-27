@@ -671,7 +671,7 @@ SPLIT_TOLERANCE = 0.15
 
 
 def price_anomaly_sql(security_filter: str = "") -> str:
-    """The anomaly query for the Anomalies tab (all securities) and a security's Price Anomalies tab (`security_filter`, e.g. 'AND hp.Securities_Id = %(sid)s'). Parameter: %(r)s,
+    """The anomaly query for a security's Price Anomalies tab, one row per price (`security_filter`, e.g. 'AND hp.Securities_Id = %(sid)s'). Parameter: %(r)s,
     the ratio threshold. Each row carries `explained_by_split`."""
     lo, hi = 1 - SPLIT_TOLERANCE, 1 + SPLIT_TOLERANCE
     split_match = lambda change, lo_date, hi_date: f"""EXISTS (
@@ -707,12 +707,56 @@ def price_anomaly_sql(security_filter: str = "") -> str:
     """
 
 
+# Prices further apart than this many days are called a gap: the move happened over the days without prices, not in one day.
+JUMP_GAP_DAYS = 10
+
+# One row per jump between two consecutive prices (the Anomalies tab). `held`: some account held the security on either
+# side of it. Biggest concern first: held, then unexplained, then the latest.
+PRICE_JUMPS_SQL = f"""
+    WITH pn AS (
+        SELECT Securities_Id, Date, Close, Source,
+               LAG(Close) OVER w AS prev_close, LAG(Date) OVER w AS prev_date, LAG(Source) OVER w AS prev_source
+        FROM Historical_Prices WHERE Close > 0
+        WINDOW w AS (PARTITION BY Securities_Id ORDER BY Date)
+    ),
+    f AS (SELECT * FROM pn WHERE Close / prev_close >= %(r)s OR prev_close / Close >= %(r)s),
+    x AS (
+        SELECT f.*,
+               EXISTS (SELECT 1 FROM Corporate_Actions ca
+                       WHERE ca.Securities_Id = f.Securities_Id AND ca.Action_Type IN ('Split', 'Reverse Split')
+                         AND ca.Ratio_New > 0 AND ca.Ratio_Old > 0
+                         AND ca.Effective_Date BETWEEN f.prev_date - {SPLIT_WINDOW_DAYS} AND f.Date + {SPLIT_WINDOW_DAYS}
+                         AND (f.Close / f.prev_close) / (ca.Ratio_Old::numeric / ca.Ratio_New)
+                             BETWEEN {1 - SPLIT_TOLERANCE} AND {1 + SPLIT_TOLERANCE}) AS explained_by_split,
+               EXISTS (SELECT 1 FROM Investments i
+                       WHERE i.Securities_Id = f.Securities_Id AND i.Date <= f.Date AND i.Quantity IS NOT NULL
+                       GROUP BY i.Accounts_Id
+                       HAVING ABS(SUM(CASE WHEN i.Action IN ('Buy','Reinvest','ShrIn') THEN i.Quantity
+                                           WHEN i.Action IN ('Sell','ShrOut') THEN -i.Quantity ELSE 0 END)) > 0.00000001
+                           OR ABS(SUM(CASE WHEN i.Date > f.prev_date THEN 0
+                                           WHEN i.Action IN ('Buy','Reinvest','ShrIn') THEN i.Quantity
+                                           WHEN i.Action IN ('Sell','ShrOut') THEN -i.Quantity ELSE 0 END)) > 0.00000001) AS held
+        FROM f
+    )
+    SELECT x.Securities_Id AS security_id, s.Securities_Name AS security_name,
+           x.prev_date::text AS prev_date, x.prev_close, x.Date::text AS date, x.Close AS close,
+           ROUND(((x.Close / x.prev_close - 1) * 100)::numeric, 1) AS change_pct, x.Date - x.prev_date AS days_between,
+           x.prev_source, x.Source AS source, x.held, x.explained_by_split,
+           CASE WHEN x.explained_by_split THEN 'Recorded split'
+                WHEN x.Date - x.prev_date > {JUMP_GAP_DAYS} THEN 'Prices missing in between'
+                WHEN x.Source IS DISTINCT FROM x.prev_source THEN 'Two price sources'
+                ELSE '' END AS note
+    FROM x JOIN Securities s ON s.Securities_Id = x.Securities_Id
+    ORDER BY x.held DESC, x.explained_by_split, x.Date DESC, s.Securities_Name
+"""
+
+
 @router.get("/price-anomalies")
 def get_price_anomalies(threshold_pct: float = Query(100.0)):
-    """Prices that deviate more than threshold_pct% from their neighbours. Each row says whether a recorded split or reverse split explains it (`explained_by_split`)."""
-    ratio = 1.0 + threshold_pct / 100.0
+    """Jumps between two consecutive prices of more than threshold_pct% (100 = doubled or halved), one row each, with
+    whether the security was held at the time and what may explain it (`note`, `explained_by_split`)."""
     with get_db() as conn:
-        df = pd.read_sql(price_anomaly_sql(), conn, params={"r": ratio})
+        df = pd.read_sql(PRICE_JUMPS_SQL, conn, params={"r": 1.0 + threshold_pct / 100.0})
     return _df(df)
 
 

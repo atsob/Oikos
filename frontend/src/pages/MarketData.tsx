@@ -56,14 +56,16 @@ function Modal({ title, onClose, children, footer, wide }: { title: string; onCl
 const TABS = ['Currencies', 'Securities', 'Rates', 'Downloads', 'Anomalies', 'Price Feeds', 'Watchlist', 'CAPE Ratios', 'Market Watch', 'Local Market Watch', 'Alerts']
 
 const ANOMALY_COLS: ColDef[] = [
-  { field: 'security_name', headerName: 'Security', flex: 2 },
-  { field: 'date', headerName: 'Date', width: 110 },
-  { field: 'close', headerName: 'Close', width: 110, type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: p => fmtNum(Number(p.value), 4) },
-  { field: 'prev_close', headerName: 'Prev', width: 110, type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: p => p.value != null ? fmtNum(Number(p.value), 4) : '—' },
-  { field: 'next_close', headerName: 'Next', width: 110, type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: p => p.value != null ? fmtNum(Number(p.value), 4) : '—' },
-  { field: 'ratio_prev', headerName: 'Ratio Prev', width: 110, type: 'numericColumn' },
-  { field: 'ratio_next', headerName: 'Ratio Next', width: 110, type: 'numericColumn' },
-  { field: 'explained_by_split', headerName: 'Split', width: 90, cellDataType: false, headerTooltip: 'A recorded split or reverse split explains this move', valueFormatter: p => p.value ? 'Explained' : '' },
+  { field: 'security_name', headerName: 'Security', flex: 2, minWidth: 200 },
+  { field: 'held', headerName: 'Held', width: 90, cellDataType: false, headerTooltip: 'An account held this security at the time of the jump', valueFormatter: p => p.value ? 'Yes' : '', filterValueGetter: p => p.data?.held ? 'Yes' : 'No' },
+  { field: 'prev_date', headerName: 'From', width: 115 },
+  { field: 'prev_close', headerName: 'Price before', width: 125, type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: p => fmtNum(Number(p.value), 4) },
+  { field: 'date', headerName: 'To', width: 115 },
+  { field: 'close', headerName: 'Price after', width: 120, type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: p => fmtNum(Number(p.value), 4) },
+  { field: 'change_pct', headerName: 'Change', width: 115, type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: p => `${Number(p.value) > 0 ? '+' : ''}${fmtNum(Number(p.value), 1)}%` },
+  { field: 'days_between', headerName: 'Days', width: 90, type: 'numericColumn', filter: 'agNumberColumnFilter', headerTooltip: 'Days between the two prices' },
+  { field: 'source', headerName: 'Source', width: 190, headerTooltip: 'Where the two prices come from', valueGetter: p => p.data?.prev_source === p.data?.source ? (p.data?.source ?? '') : `${p.data?.prev_source ?? 'Unknown'} → ${p.data?.source ?? 'Unknown'}` },
+  { field: 'note', headerName: 'Possible reason', width: 190 },
 ]
 
 type TickerSearchResult = { symbol: string; name: string; type: string; exchange: string }
@@ -1992,9 +1994,9 @@ export default function MarketData() {
       <button onClick={() => navigate(`/securities/${p.data!.security_id}`)} className="text-blue-600 hover:underline text-left truncate w-full">{p.value}</button>
     ),
   } : c), [navigate])
-  const anomalyGridCols = useGridColumnState('market-data-anomalies', anomalyCols)
-  const anomalyGridScroll = useGridScrollState('market-data-anomalies')
-  const anomalyGridFilter = useGridFilterState('market-data-anomalies')
+  const anomalyGridCols = useGridColumnState('market-data-price-jumps', anomalyCols)
+  const anomalyGridScroll = useGridScrollState('market-data-price-jumps')
+  const anomalyGridFilter = useGridFilterState('market-data-price-jumps')
   const { gridApi: anomalyGridApi, onGridReady: onAnomalyGridReady } = useGridApi(api => {
     if (anomalyGridFilter.filterModel) api.setFilterModel(anomalyGridFilter.filterModel)
   })
@@ -2036,7 +2038,7 @@ export default function MarketData() {
                     {explainedCount > 0 && (
                       <label className="mr-auto flex items-center gap-2 text-xs text-slate-500 cursor-pointer select-none">
                         <input type="checkbox" className="rounded" checked={showExplained} onChange={e => setShowExplained(e.target.checked)} />
-                        Show {explainedCount} move{explainedCount === 1 ? '' : 's'} explained by a recorded split or reverse split {showExplained ? '' : '(hidden)'}
+                        Show {explainedCount} jump{explainedCount === 1 ? '' : 's'} explained by a recorded split or reverse split {showExplained ? '' : '(hidden)'}
                       </label>
                     )}
                     {anomalyGridFilter.hasFilters && (

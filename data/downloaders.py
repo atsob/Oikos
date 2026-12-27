@@ -1612,6 +1612,23 @@ def _skip_paused(securities: list, source: str, label: str) -> list:
     return kept
 
 
+def _row_scales(closes: list, scale: float) -> list:
+    """The divisor for each close of one series, oldest first. For a security quoted in pence (scale 100) Yahoo sends
+    some days, or a whole stretch, in pounds: the series then drops or rises about `scale` times from one day to the
+    next. The higher level is the minor unit and is divided, the lower one already is the major unit."""
+    if scale <= 1.0 or not closes:
+        return [scale] * len(closes)
+    level, levels, last = 0, [], None
+    for c in closes:
+        if last and c > 0:
+            step = c / last
+            level += 1 if 0.7 <= step / scale <= 1.4 else -1 if 0.7 <= step * scale <= 1.4 else 0
+        levels.append(level)
+        last = c if c > 0 else last
+    top = max(levels)
+    return [scale if v == top else 1.0 for v in levels]
+
+
 def download_historical_prices_from_yahoo(tsperiod=None, target_sec_id=None, replace=False):
     """Download historical security prices from Yahoo Finance.
 
@@ -1645,18 +1662,19 @@ def download_historical_prices_from_yahoo(tsperiod=None, target_sec_id=None, rep
         """
         try:
             tk = yf.Ticker(symbol, session=custom_session)
-            hist = tk.history(period=tsperiod)
+            # auto_adjust=False: the close as it was traded (adjusted for splits only), like TradingView's. The default
+            # also takes every later dividend off the old prices, so the two sources disagree more the further back.
+            hist = tk.history(period=tsperiod, auto_adjust=False)
             # "1d" is empty for a market that has not traded yet today (Korea at night, a fund before its NAV is out):
             # that is not a failure, so look back a few days before calling it one.
             if (hist is None or hist.empty) and tsperiod == "1d":
-                hist = tk.history(period="5d")
+                hist = tk.history(period="5d", auto_adjust=False)
             if hist is None or hist.empty:
                 return sec_id, sec_name, symbol, [], None
-            scale = float(price_scale) if price_scale else 1.0
             rows = []
-            for date, row in hist.iterrows():
-                if 'Close' not in row or pd.isna(row['Close']):
-                    continue
+            hist = hist[hist['Close'].notna()] if 'Close' in hist else hist.iloc[0:0]
+            scales = _row_scales(hist['Close'].tolist(), float(price_scale) if price_scale else 1.0) if len(hist) else []
+            for (date, row), scale in zip(hist.iterrows(), scales):
                 rows.append((
                     int(sec_id),
                     date.strftime('%Y-%m-%d'),
@@ -1745,7 +1763,12 @@ def download_historical_prices_from_yahoo(tsperiod=None, target_sec_id=None, rep
                     Source        = EXCLUDED.Source,
                     Downloaded_At = EXCLUDED.Downloaded_At
                 -- a broker's close stored from Market Data → Price Feeds stays
-                WHERE Historical_Prices.Source IS NULL OR Historical_Prices.Source NOT LIKE 'Broker:%%'
+                -- and so does TradingView's close of a past day, while the security has a TradingView symbol
+                WHERE Historical_Prices.Source IS NULL
+                   OR (Historical_Prices.Source NOT LIKE 'Broker:%%'
+                       AND NOT (Historical_Prices.Source = 'TradingView' AND Historical_Prices.Date < CURRENT_DATE
+                                AND EXISTS (SELECT 1 FROM Securities s WHERE s.Securities_Id = Historical_Prices.Securities_Id
+                                            AND COALESCE(s.TV_Symbol, '') <> '' AND COALESCE(s.TV_Exchange, '') <> '')))
             """, all_rows, page_size=500)
             conn.commit()
 
@@ -1908,8 +1931,7 @@ def _detect_price_splits(cur, rows: list, today_str: str) -> dict:
 
 def _record_price_splits(cur, conn, found: dict, names: dict, source: str, record: bool = True) -> None:
     """Log each detected split and record it as a corporate action (with its dashboard notice) unless one is on record.
-    Yahoo's prices are adjusted for dividends too, so a large special dividend can look like a 5-for-4 split: for Yahoo
-    the history is only downloaded again (harmless either way), and the split records come from Yahoo's own split data."""
+    For Yahoo (record=False) the history is only downloaded again: the split records come from Yahoo's own split data."""
     from datetime import date as _date, timedelta as _td
     new_ids = []
     for sid, (ratio, eff) in found.items():
