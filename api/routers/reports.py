@@ -2446,8 +2446,9 @@ def _get_all_inv_txns_for_gains(conn) -> pd.DataFrame:
                 ABS(COALESCE(i.Quantity, 0)) AS quantity,
                 i.Price_Per_Share,
                 CASE
+                    -- The linked cash row is in its own account's currency (a GBP cash account, say), so it needs that currency's rate of the day.
                     WHEN i.Transactions_Id IS NOT NULL AND t_cash.Total_Amount IS NOT NULL
-                        THEN ABS(t_cash.Total_Amount)
+                        THEN ABS(t_cash.Total_Amount) * COALESCE(fx_cash.FX_Rate, 1.0)
                     WHEN i.Total_Amount_AccCur IS NOT NULL AND i.Total_Amount_AccCur != 0
                         THEN CASE WHEN c.Currencies_ShortName != 'EUR'
                             THEN ABS(i.Total_Amount_AccCur) * COALESCE(
@@ -2462,11 +2463,21 @@ def _get_all_inv_txns_for_gains(conn) -> pd.DataFrame:
                     -- rather than dropping the row, which would silently distort later lot
                     -- matching (a skipped buy/sell shifts which lots later sells consume).
                     ELSE ABS(i.Price_Per_Share) * ABS(COALESCE(i.Quantity, 0)) * COALESCE(i.FX_Rate, 1.0)
+                         * CASE WHEN c.Currencies_ShortName != 'EUR' THEN COALESCE(
+                                (SELECT fx.FX_Rate FROM Historical_FX fx
+                                 WHERE fx.Currencies_Id_1 = c.Currencies_Id
+                                   AND fx.Date <= i.Date
+                                 ORDER BY fx.Date DESC LIMIT 1), 1.0) ELSE 1.0 END
                 END AS amount_eur
             FROM Investments i
-            JOIN Securities s   ON s.Securities_Id = i.Securities_Id
-            JOIN Currencies c   ON c.Currencies_Id = s.Currencies_Id
+            JOIN Accounts   ai  ON ai.Accounts_Id = i.Accounts_Id
+            -- Total_Amount_AccCur is in the investment account's currency, not the security's: a USD share in a EUR account is already in EUR.
+            JOIN Currencies c   ON c.Currencies_Id = ai.Currencies_Id
             LEFT JOIN Transactions t_cash ON t_cash.Transactions_Id = i.Transactions_Id
+            LEFT JOIN Accounts a_cash ON a_cash.Accounts_Id = t_cash.Accounts_Id
+            LEFT JOIN LATERAL (SELECT fx.FX_Rate FROM Historical_FX fx
+                               WHERE fx.Currencies_Id_1 = a_cash.Currencies_Id AND fx.Date <= i.Date
+                               ORDER BY fx.Date DESC LIMIT 1) fx_cash ON TRUE
             WHERE i.Action IN ('Buy','Sell','Reinvest','ShrIn','ShrOut','Expire','CashIn','CashOut')
               AND i.Date <= CURRENT_DATE
         )

@@ -5624,7 +5624,9 @@ def get_custom_report_investment_data(date_from, date_to, grouping: str,
             {amount_expr}   AS amount_eur
         FROM Investments i
         JOIN Securities s  ON s.Securities_Id = i.Securities_Id
-        JOIN Currencies cur ON cur.Currencies_Id = s.Currencies_Id
+        JOIN Accounts a    ON a.Accounts_Id = i.Accounts_Id
+        -- Total_Amount_AccCur is in the account's currency, not the security's
+        JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id
         WHERE i.Date >= %(date_from)s
           AND i.Date <= %(date_to)s
           AND i.Action IN ('Buy','Sell','Dividend','IntInc','RtrnCap','CashIn','CashOut','MiscExp','Reinvest')
@@ -5689,7 +5691,8 @@ def get_custom_report_investment_drill_down(date_from, date_to,
         FROM Investments i
         JOIN Securities s   ON s.Securities_Id  = i.Securities_Id
         JOIN Accounts a     ON a.Accounts_Id    = i.Accounts_Id
-        JOIN Currencies cur ON cur.Currencies_Id = s.Currencies_Id
+        -- Total_Amount_AccCur is in the account's currency, not the security's
+        JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id
         WHERE i.Date >= %(date_from)s
           AND i.Date <= %(date_to)s
           AND i.Action IN ('Buy','Sell','Dividend','IntInc','RtrnCap','CashIn','CashOut','MiscExp','Reinvest')
