@@ -50,8 +50,9 @@ def text_of(name: str, data: bytes) -> str:
 
 # ── Amounts and dates as they are written ─────────────────────────────────────
 
-_AMOUNT = re.compile(r"(?<![\d.,/-])(\d{1,3}(?:[.,  ]\d{3})+[.,]\d{2}|\d+[.,]\d{2})(?![\d/]|[.,]\d)")
-_WHOLE = re.compile(r"(?:€|EUR|USD|GBP|\$|£)\s?(\d{1,3}(?:[.,]\d{3})+|\d+)(?![\d.,]*\d)|(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+)\s?(?:€|EUR\b|ΕΥΡΩ\b)", re.I)
+_AMOUNT = re.compile(r"(?<![\d.,/-])(\d{1,3}(?:[.,\u00a0\u202f]\d{3})+[.,]\d{2}|\d+[.,]\d{2})(?![\d/]|[.,]\d)")     # "4 324.069,35": the 4 is another column
+_WHOLE = re.compile(r"(?:€|EUR|USD|GBP|\$|£)[^\S\n]?(\d{1,3}(?:[.,]\d{3})+|\d{1,6})(?![\d.,]*\d)|(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{1,6})[^\S\n]?(?:€|EUR\b|ΕΥΡΩ\b)(?![^\S\n]?\d)", re.I)
+_MONEY = re.compile(r"€|\$|£|\b(?:EUR|USD|GBP|EURO|ΕΥΡΩ)\b", re.I)
 _MONTHS = {fold(m)[:3]: i + 1 for names in ("January February March April May June July August September October November December",
                                             "Ιανουαρίου Φεβρουαρίου Μαρτίου Απριλίου Μαΐου Ιουνίου Ιουλίου Αυγούστου Σεπτεμβρίου Οκτωβρίου Νοεμβρίου Δεκεμβρίου") for i, m in enumerate(names.split())}
 _DATE = re.compile(r"(?<!\d)(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})|(\d{1,2})(?:st|nd|rd|th|ης|η)?\s+([^\W\d_]{3,12})\.?,?\s+(\d{4})|([^\W\d_]{3,12})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4}))(?!\d)")
@@ -124,6 +125,24 @@ def total_by_words(text: str) -> tuple[float | None, bool]:
 _NOT_ITEM = _NOT_TOTAL + [fold(w) for w in ("μετρητά", "ρέστα", "κάρτα", "σύνολο", "μεταφορικά", "total", "cash", "change due", "shipping", "delivery")]
 
 
+def instalments(text: str) -> dict | None:
+    """Three or more amounts with a date each, that together are another amount of the document: {total, count, amount, first}. It proves the total,
+    whatever the words and tables around it."""
+    parts = []
+    for line in text.split("\n"):
+        found, m = _AMOUNT.findall(line), _DATE.search(line)
+        if found and m and (day := dates(m[0])):
+            after = _AMOUNT.findall(line[m.end():])
+            parts.append((number(after[0] if after else found[-1]), day[0]))
+    # the amount most of them have (the last one differs by the cents left over)
+    middle = sorted(v for v, _ in parts)[len(parts) // 2] if len(parts) >= 3 else 0
+    parts = [(v, d) for v, d in parts if middle and abs(v - middle) <= 0.05 * middle]
+    total = round(sum(v for v, _ in parts), 2)
+    if len(parts) < 3 or len({d for _, d in parts}) < len(parts) or not any(abs(a - total) < 0.005 for a in amounts(text)):
+        return None
+    return {"total": total, "count": len(parts), "amount": parts[0][0], "first": min(d for _, d in parts).isoformat()}
+
+
 # ── The AI ────────────────────────────────────────────────────────────────────
 
 _ASK = """Below is the text of a bill, receipt, order or tax statement. Read it and answer with JSON only:
@@ -186,13 +205,18 @@ def checked(said: dict, text: str) -> dict:
     total = money(said.get("total"))
     if by_words is None or (total and not sure):
         by_words, total = total, by_words
+    plan = instalments(text)
+    if plan:
+        by_words, total = plan["total"], None
+    elif not _MONEY.search(text) and total_by_words(text)[0] is None:       # a statement of what one owns: its numbers are square metres
+        by_words, total, there = None, None, []
     issued, due = day(said.get("date")), day(said.get("due"))
     if not issued:
         issued = next((d for d in days if d <= date.today()), None)
     return {"kind": kind, "shop": words(said.get("shop"), 0.7),
             "date": issued.isoformat() if issued else None, "due": due.isoformat() if due and due != issued else None,
             "total": by_words or total, "other_total": total if by_words and total and abs(total - by_words) > 0.005 else None,
-            "amounts": sorted({a for a in there if a >= 1}, reverse=True)[:40],
+            "instalments": plan, "amounts": sorted({a for a in there if a >= 1}, reverse=True)[:40],
             "currency": ccy if re.fullmatch(r"[A-Z]{3}", ccy) and (ccy in text.upper() or {"EUR": "€", "USD": "$", "GBP": "£"}.get(ccy, "\0") in text) else "EUR",
             "number": words(said.get("number"), 1), "about": re.sub(r"\s+", " ", str(said.get("about") or "")).strip()[:80] or None, "items": items[:12]}
 

@@ -891,7 +891,7 @@ function NetWorthSection() {
         </div>
         <ChkBox label="Show zero-balance accounts" checked={showZeroBalance} onChange={setShowZeroBalance} />
         <ChkBox label="Show inactive accounts" checked={showInactive} onChange={setShowInactive} />
-        {allPeriods.length > 0 && <ExplainNetWorth start={allPeriods[allPeriods.length - 2] ?? effStart} end={allPeriods[allPeriods.length - 1]} accounts={presetAccountIds} />}
+        {allPeriods.length > 0 && <ExplainNetWorth start={effStart} end={effEnd < today ? effEnd : today} accounts={presetAccountIds} />}
       </div>
 
       {/* Account Selection */}

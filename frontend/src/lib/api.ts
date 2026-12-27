@@ -378,6 +378,7 @@ export interface YearReviewFigures {
   accounts_key?: string; preset_name?: string | null
   net_worth: { start: number | null; end: number | null; change: number | null; investment_result?: number; other_change?: number; saved?: number; moved_in?: number; rest?: number
                pension_result?: number; pension_value_change?: number; pension_received?: number
+               pension_withheld?: number; pension_paid_out?: number; pension_added?: number; pension_growth?: number
                assets_result?: number; assets_value_change?: number; assets_received?: number
                start_parts?: Record<string, number>; end_parts?: Record<string, number>; series: YearReviewSeriesPoint[] }
   cash_flow: { income: number; interest: number; expense: number; tax: number; net: number; savings_rate: number | null
@@ -459,7 +460,7 @@ export const getExplanation = (w: ExplainWhat): Promise<Explanation> => (
       : api.get('/explain/net-worth', { params: { start: w.start, end: w.end, account_ids: w.accounts?.join(',') ?? '' } })).then(r => r.data)
 
 // Read a document (ai/read_document.py)
-export interface DocumentRead { kind: string; shop: string | null; date: string | null; due: string | null; total: number | null; other_total: number | null; amounts: number[]; currency: string
+export interface DocumentRead { kind: string; shop: string | null; date: string | null; due: string | null; total: number | null; other_total: number | null; amounts: number[]; instalments: { total: number; count: number; amount: number; first: string } | null; currency: string
   number: string | null; about: string | null; items: { name: string; quantity: number; price: number | null }[]; ai: boolean
   payee: { id: number; name: string; category_id: number | null } | null
   already: { id: number; date: string; accounts_id: number; account: string; payee: string | null; description: string | null; amount: number; files: number }[] }

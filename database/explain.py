@@ -166,7 +166,7 @@ _PART = {"cash": "Cash accounts", "investments": "Investments", "pension": "Pens
 
 
 def net_worth(start: str, end: str, account_ids: list[int] | None = None) -> dict:
-    from ai.annual_summary import _NW_PART, _cash_flow, _moved_in, _part_moves
+    from ai.annual_summary import _NW_PART, _cash_flow, _moved_in, _part_moves, _pension_parts
     from api.routers.reports import get_net_worth_by_account, get_pnl_period
     a, b = date.fromisoformat(start), min(date.fromisoformat(end), date.today())
     if a >= b:
@@ -217,12 +217,23 @@ def net_worth(start: str, end: str, account_ids: list[int] | None = None) -> dic
             if down := [f"{names.get(i)} {_signed(v)}" for i, v in ranked[:-4:-1] if v <= -max(1, abs(change) * 0.01)]:
                 text += " Worst: " + ", ".join(down) + "."
             facts.append(text)
-        for part, label in (("pension", "The pension"), ("assets", "Property, vehicles and other assets")):
+        pension = _pension_parts(cur, first, b.isoformat(), account_ids)
+        if pension["off"] >= 1:
+            explained -= pension["off"]
+            reasons.append((-pension["off"], f"{_eur(pension['off'])} was withheld from the pension payout as tax or fees"))
+            facts.append(f"{_eur(pension['off'])} was withheld from the pension payout as tax or fees: {_eur(pension['paid'])} was paid out and {_eur(pension['paid'] - pension['off'])} reached your bank account.")
+        if pension["added"] >= 1:
+            explained += pension["added"]
+            reasons.append((pension["added"], f"{_eur(pension['added'])} was paid into the pension from outside your bank accounts"))
+            facts.append(f"{_eur(pension['added'])} was paid into the pension from outside your bank accounts, for example by an employer.")
+        for part, label in (("pension", "The pension itself"), ("assets", "Property, vehicles and other assets")):
             gain = now.get(part, 0) - was.get(part, 0) + moves[part]
+            if part == "pension":
+                gain += (pension["off"] if pension["off"] >= 1 else 0) - (pension["added"] if pension["added"] >= 1 else 0)
             if abs(gain) >= 1:
                 explained += gain
                 reasons.append((gain, f"{label[0].lower() + label[1:]} {'gained' if gain > 0 else 'lost'} {_eur(abs(gain))}"))
-                facts.append(f"{label} {'gained' if gain > 0 else 'lost'} {_eur(abs(gain))}, apart from money you moved in or out" + (" (value changes, and taxes or fees taken off a payout)." if part == "pension" else "."))
+                facts.append(f"{label} {'gained' if gain > 0 else 'lost'} {_eur(abs(gain))}" + (" in interest and value changes." if part == "pension" else ", apart from money you moved in or out."))
         moved_in, rest = _moved_in(first, b.isoformat(), account_ids), change - explained
         if abs(moved_in) >= 1 and abs(rest - moved_in) <= 0.25 * abs(moved_in):
             rest -= moved_in

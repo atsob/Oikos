@@ -37,7 +37,10 @@ function Kpi({ label, value, sub, tip, color, onOpen }: { label: string; value: 
     : <div className={box}>{inside}</div>
 }
 
-const PENSION_TIP = 'What your pension accounts gained or lost: the change in their value, plus what was paid out to your bank account, less what you paid in from it. Growth and employer contributions raise it; tax and fees taken off a payout lower it. Savings accounts are not here: money put aside is in Saved.'
+const PENSION_TIP = 'What your pension accounts gained or lost: the change in their value, plus what was paid out to your bank account, less what you paid in from it. Tax or fees withheld from a payout have a figure of their own. Savings accounts are not here: money put aside is in Saved.'
+const WITHHELD_TIP = 'Tax or fees taken off a pension payout before it reached your bank account: what the pension paid out, less what you received.'
+// The pension without what was withheld from a payout, which is shown next to it
+const pensionOwn = (nw: YearReviewFigures['net_worth']) => nw.pension_result == null ? undefined : nw.pension_result + (nw.pension_withheld ?? 0)
 const ASSETS_TIP = 'The change in value of property, vehicles and other assets, without what you paid for them or received for them from your accounts.'
 const MOVED_TIP = "Transfers between the preset's accounts and accounts outside it: + came in, − went out. Within the preset (cash to a brokerage, say) a transfer changes nothing."
 const REST_TIP = "What no other figure covers. It can include: currency moves on foreign money, stock options exercised, shares moved in or out, broker fees and interest, purchases paid in another year, and entries without a category. Click to see which."
@@ -54,7 +57,7 @@ function partText(part: YearReviewPart, f: YearReviewFigures): { title: string; 
     investments: signed(f.investments.result), pension: signed(nw.pension_result), assets: signed(nw.assets_result), moved: signed(nw.moved_in), rest: signed(nw.rest),
   }
   return { title: `${PART_TITLE[part]} ${f.partial ? `to ${fmtDate(f.end)}` : `in ${f.year}`}`, value: value[part],
-    about: part === 'rest' ? 'What no other figure covers, taken apart.' : f.partial && ['income', 'expense', 'tax', 'saved'].includes(part) ? `Compared with the same days of ${f.year - 1}.` : undefined }
+    about: part === 'pension' && (nw.pension_withheld ?? 0) >= 0.005 ? `With the ${fmtEur(nw.pension_withheld ?? 0)} withheld from the payout.` : part === 'rest' ? 'What no other figure covers, taken apart.' : f.partial && ['income', 'expense', 'tax', 'saved'].includes(part) ? `Compared with the same days of ${f.year - 1}.` : undefined }
 }
 
 function Section({ title, tip, children }: { title: string; tip?: string; children: React.ReactNode }) {
@@ -180,9 +183,12 @@ function Figures({ f, isDark, onOpen }: { f: YearReviewFigures; isDark: boolean;
           sub={vsPrev(inv.result, p?.investment_result)}
           tip="The year's P&L of all investments, as the YTD of Reports → Inv. Performance: price moves, currency and income received, after buying and selling." />
         {nw.change != null && <>
-          {shown(nw.pension_result, nw.pension_value_change) && (
-            <Kpi onOpen={() => onOpen('pension')} label="Pension" value={signed(nw.pension_result)} color={tone(nw.pension_result)}
-              sub={partSub(nw.pension_value_change, nw.pension_received)} tip={PENSION_TIP} />)}
+          {shown(pensionOwn(nw), nw.pension_value_change) && (
+            <Kpi onOpen={() => onOpen('pension')} label="Pension" value={signed(pensionOwn(nw))} color={tone(pensionOwn(nw))}
+              sub={shown(nw.pension_added) ? <>{shown(nw.pension_growth) ? `Growth ${signed(nw.pension_growth)} · paid in` : 'Paid in'} {fmtEur(nw.pension_added ?? 0)}</> : partSub(nw.pension_value_change, nw.pension_received)} tip={PENSION_TIP} />)}
+          {shown(nw.pension_withheld) && (
+            <Kpi onOpen={() => onOpen('pension')} label="Withheld from the pension payout" value={signed(-(nw.pension_withheld ?? 0))} color={tone(-(nw.pension_withheld ?? 0))}
+              sub={<>of {fmtEur(nw.pension_paid_out ?? 0)} paid out</>} tip={WITHHELD_TIP} />)}
           {shown(nw.assets_result, nw.assets_value_change) && (
             <Kpi onOpen={() => onOpen('assets')} label="Property & other assets" value={signed(nw.assets_result)} color={tone(nw.assets_result)}
               sub={partSub(nw.assets_value_change, nw.assets_received)} tip={ASSETS_TIP} />)}
@@ -218,7 +224,7 @@ function Figures({ f, isDark, onOpen }: { f: YearReviewFigures; isDark: boolean;
                 {nw.saved != null ? <>
                   <tr><td className="py-1 text-slate-500"><Tooltip text="As the Saved KPI: income and interest less spending and tax, in your cash accounts.">+ Saved</Tooltip></td>
                     <td className={`py-1 text-right tabular-nums ${tone(nw.saved)}`}>{signed(nw.saved)}</td></tr>
-                  {([['Pension', nw.pension_result, PENSION_TIP], ['Property & other assets', nw.assets_result, ASSETS_TIP],
+                  {([['Pension', pensionOwn(nw), PENSION_TIP], ['Withheld from the pension payout', -(nw.pension_withheld ?? 0), WITHHELD_TIP], ['Property & other assets', nw.assets_result, ASSETS_TIP],
                      ['Moved in from / out to other accounts', nw.moved_in, MOVED_TIP], ['Other changes', nw.rest, REST_TIP]] as [string, number | undefined, string][])
                     .filter(([, v]) => shown(v)).map(([label, v, tip]) => (
                       <tr key={label}><td className="py-1 text-slate-500"><Tooltip text={tip}>+ {label}</Tooltip></td>

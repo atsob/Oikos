@@ -444,12 +444,12 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         </Note>
         <Note>
           <b>Read a document.</b> In a new transaction, choose a bill, receipt or order as a PDF or a saved e-mail (.eml). The AI finds the shop, date, total and number, and <b>Fill in the form</b> puts them in; the PDF is attached
-          when you save. Check them first: tax statements with large tables are the hardest, so <b>Total</b> also lists the other amounts in the document. If a payment of that amount is already there, for instance from the bank, you can attach the file to it
+          when you save. Check them first: <b>Total</b> also lists the other amounts in the document. When it can be paid in instalments that add up to the total, as with ENFIA, Oikos says so. If a payment of that amount is already there, for instance from the bank, you can attach the file to it
           instead. In a new Home Inventory item it lists the products: use one, or save several as separate items. A scan or a photo has no text in it, so it can be attached but not read. With the local AI the document stays on your server; with a hosted one, its text is sent there.
         </Note>
         <Note>
           <b>Explain.</b> A transaction's window compares it with the earlier ones of that payee: usual amount, last time, the largest so far, a possible double charge, and how its category stands that month. <b>Why?</b> in Budget &amp; Spending, under
-          Progress per Category, shows which payees and payments a category is made of and what grew against last year. <b>Why did it change?</b> in Net Worth splits a change between two dates into what you saved, investments, pension and property.
+          Progress per Category, shows which payees and payments a category is made of and what grew against last year. <b>Why did it change?</b> in Net Worth takes the report's dates, which you can change there, and splits the change into what you saved, investments, pension (with tax withheld from a payout apart) and property.
           These are looked up in your data, not written by an AI.
         </Note>
         <Note>
@@ -776,7 +776,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           A year at a glance, with an AI summary of it on top. Pick the year; a year still running is shown to date and
           compared with the same days of the year before. The figures come from the same calculations as the other tabs, so they match them:
           net worth at the start and end of the year and what moved it, in figures that add up to the change: what was <b>saved</b>, the <b>investment result</b>, the
-          <b>pension</b> (growth and employer contributions, less tax or fees taken off a payout), <b>property and other assets</b>, money moved in from or out to accounts outside an
+          <b>pension</b> (growth and employer contributions; tax or fees withheld from a payout are shown on their own), <b>property and other assets</b>, money moved in from or out to accounts outside an
           Account Preset, and <b>other changes</b> such as currency; income, spending, tax, what was <b>saved</b> and the <b>savings rate</b> month by month, the year against the year before,
           the largest spending categories and the biggest changes, the investment result with its realised and currency parts and the best and worst
           investments, and the Plan steps that were due in the year. Amounts in other currencies count in euros, at the rate of their own day.

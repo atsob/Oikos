@@ -36,7 +36,7 @@ export function ExplainWindow({ what, onClose, children }: { what: ExplainWhat; 
   )
 }
 
-/** Net worth between two dates of the user's choice, starting with the last two of the report. */
+/** Net worth between two dates of the user's choice, starting with the Start and End Date of the report. */
 export function ExplainNetWorth({ start, end, accounts }: { start: string; end: string; accounts?: number[] }) {
   const [open, setOpen] = useState(false)
   const [range, setRange] = useState<{ from: string; to: string } | null>(null)

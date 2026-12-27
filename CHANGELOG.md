@@ -12,6 +12,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Static Data: Clean-up.** A new tab lists payees that are probably one under two names, and transactions whose category does not fit their payee. Merge two payees, choosing which name stays, or give a transaction the usual category with one click; what you say is right is not asked again. Nothing changes by itself.
 
 ### Fixed
+- **Year in Review: what was withheld from a pension payout** has a figure of its own, so the pension shows what it really gained. Click it to see interest, contributions and the amount withheld.
+- **Net Worth: "Why did it change?"** opens with the Start and End Date of the report. Tax or fees withheld from a pension payout are shown on their own, no longer as a loss of the pension.
+- **Read a document: totals of tax statements.** The total of a tax statement such as ENFIA is found by adding up its instalments, which are shown too. A statement with nothing to pay, such as one of your properties, no longer gets a total from its square metres.
 - **Merge Payees takes everything along, and can be undone.** Merging a payee used in a recurring template failed, and its payee rules lost their payee. Both now go to the payee that stays, with the default category and note if it had none. Undo brings the merged payee back.
 
 ## 2026-12-26

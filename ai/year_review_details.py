@@ -13,7 +13,7 @@ accounts_type (link to the account), transactions_id / investments_id (link to t
 
 from datetime import date, timedelta
 
-from ai.annual_summary import _NW_PART, _cash_flow, _csv, _f, _ids, _part_moves, _moved_in, _year_bounds, accounts_key
+from ai.annual_summary import _NW_PART, _cash_flow, _csv, _f, _ids, _part_moves, _moved_in, _pension_parts, _year_bounds, accounts_key
 from database.connection import get_connection
 
 PARTS = ("net_worth", "income", "expense", "tax", "saved", "investments", "pension", "assets", "moved", "rest")
@@ -192,9 +192,23 @@ def _part(part: str, start: str, end: str, p: dict, ids) -> tuple[float, list[di
     received = _part_moves(start, end, ids)[part]
     value = _sum(accts, "change")
     total = round(value + received, 2)
+    made_of = []
+    if part == "pension":
+        conn = get_connection()
+        try:
+            split = _pension_parts(conn.cursor(), start, end, ids)
+        finally:
+            conn.close()
+        off, added = round(split["off"], 2), round(split["added"], 2)
+        lines = [("Interest and value changes", round(total + off - added, 2)), ("Paid in from outside your bank accounts, for example by an employer", added),
+                 ("Tax or fees withheld from the payout", -off)]
+        if off or added:
+            made_of = [_table("What it is made of", [_col("line", ""), _col("amount", "Amount", "signed")], [{"line": n, "amount": v} for n, v in lines if abs(v) >= 0.005],
+                              {"line": "Gain or loss", "amount": total})]
     tables = [_table("How it adds up", [_col("line", ""), _col("amount", "Amount", "signed")],
                      [{"line": "Change in value", "amount": value}, {"line": "Received by your bank accounts, less what they paid in", "amount": received}],
                      {"line": "Gain or loss", "amount": total}),
+              *made_of,
               _table("Change in value, by account", [_col("account", "Account")] + _VALUE_COLS, accts,
                      {"account": "Total", "start": _sum(accts, "start"), "end": _sum(accts, "end"), "change": value})]
     if moves:

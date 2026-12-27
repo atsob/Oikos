@@ -47,7 +47,8 @@ export function ReadDocument({ onFill, onAttached, children }: {
             {doc.due && <span>pay by {fmtDate(doc.due)}</span>}
             {doc.number && <span className="text-slate-500">no. {doc.number}</span>}
             {sums.length > 0 ? <label className="inline-flex items-center gap-1.5">Total
-              <Select className="py-1" value={total ?? ''} onChange={e => setTotal(Number(e.target.value))} aria-label="Total">{sums.map(v => <option key={v} value={v}>{fmtCur(v, doc.currency)}</option>)}</Select></label> : <span>no total</span>}
+              <Select className="py-1" value={total ?? ''} onChange={e => setTotal(Number(e.target.value))} aria-label="Total">{sums.map(v => <option key={v} value={v}>{fmtCur(v, doc.currency)}</option>)}</Select></label> : <span>no amount to pay found</span>}
+            {doc.instalments && <span className="text-slate-500">in {doc.instalments.count} instalments of {fmtCur(doc.instalments.amount, doc.currency)}, the first by {fmtDate(doc.instalments.first)}</span>}
           </div>
           {onFill && doc.already.map(t => (
             <div key={t.id} className="flex flex-wrap items-center gap-2 text-xs bg-amber-50 border border-amber-200 rounded px-2 py-1.5 text-amber-900">

@@ -270,6 +270,43 @@ def _part_moves(start: str, end: str, ids: list[int] | None) -> dict:
         conn.close()
 
 
+def _pension_parts(cur, start: str, end: str, ids: list[int] | None) -> dict:
+    """What entered and left the pension accounts, in EUR: `paid` and `off`, a payout and what was withheld from it (tax or fees) before it reached the bank
+    (each bank entry belongs to the nearest CashOut, by the same rule as annual_summary._part_moves), and `added`, contributions that did not come from a bank account
+    (nor from another pension account: a CashOut that reached no bank account counts against them)."""
+    from api.routers.reports import day_fx_sql
+    p = {"start": start, "end": end, "ids": ids, "cash": ["Cash", "Checking", "Savings", "Credit Card", "Loan", "Other"]}
+    cur.execute(f"""
+        WITH got AS (
+            SELECT s.Amount * {day_fx_sql('t.Date')} AS eur, o.id
+            FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
+            JOIN Splits s ON s.Transactions_Id = t.Transactions_Id JOIN Categories c ON c.Categories_Id = s.Categories_Id
+            JOIN LATERAL (SELECT i.Investments_Id AS id FROM Investments i JOIN Accounts pa ON pa.Accounts_Id = i.Accounts_Id
+                          WHERE pa.Accounts_Type = 'Pension' AND i.Action = 'CashOut' AND i.Date BETWEEN %(start)s AND %(end)s AND t.Date BETWEEN i.Date - 7 AND i.Date + 60
+                            AND s.Amount <= i.Total_Amount_AccCur + 0.01 AND (%(ids)s::int[] IS NULL OR pa.Accounts_Id = ANY(%(ids)s::int[]))
+                          ORDER BY ABS(t.Date - i.Date), i.Investments_Id LIMIT 1) o ON TRUE
+            WHERE t.Date BETWEEN %(start)s AND %(end)s AND t.Accounts_Id_Target IS NULL AND c.Categories_Type::text = 'Investment' AND s.Amount > 0
+              AND a.Accounts_Type::text = ANY(%(cash)s) AND (%(ids)s::int[] IS NULL OR t.Accounts_Id = ANY(%(ids)s::int[]))
+              AND NOT EXISTS (SELECT 1 FROM Investments l WHERE l.Transactions_Id = t.Transactions_Id))
+        SELECT COALESCE(SUM(x.gross), 0)::float8, COALESCE(SUM(x.gross - x.net), 0)::float8
+        FROM (SELECT i.Total_Amount_AccCur * {day_fx_sql('i.Date')} AS gross, (SELECT SUM(eur) FROM got WHERE got.id = i.Investments_Id) AS net
+              FROM Investments i JOIN Accounts a ON a.Accounts_Id = i.Accounts_Id WHERE i.Investments_Id IN (SELECT id FROM got)) x""", p)
+    paid, off = cur.fetchone()
+    cur.execute(f"""
+        SELECT COALESCE((SELECT SUM(i.Total_Amount_AccCur * {day_fx_sql('i.Date')}) FROM Investments i JOIN Accounts a ON a.Accounts_Id = i.Accounts_Id
+                         WHERE a.Accounts_Type = 'Pension' AND i.Action = 'CashIn' AND i.Date BETWEEN %(start)s AND %(end)s AND (%(ids)s::int[] IS NULL OR a.Accounts_Id = ANY(%(ids)s::int[]))), 0)::float8,
+               COALESCE((SELECT SUM(-t.Total_Amount * {day_fx_sql('t.Date')}) FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id JOIN Accounts b ON b.Accounts_Id = t.Accounts_Id_Target
+                         WHERE b.Accounts_Type = 'Pension' AND t.Total_Amount < 0 AND a.Accounts_Type::text = ANY(%(cash)s) AND t.Date BETWEEN %(start)s AND %(end)s
+                           AND (%(ids)s::int[] IS NULL OR (a.Accounts_Id = ANY(%(ids)s::int[]) AND b.Accounts_Id = ANY(%(ids)s::int[])))), 0)::float8,
+               COALESCE((SELECT SUM(i.Total_Amount_AccCur * {day_fx_sql('i.Date')}) FROM Investments i JOIN Accounts a ON a.Accounts_Id = i.Accounts_Id
+                         WHERE a.Accounts_Type = 'Pension' AND i.Action = 'CashOut' AND i.Date BETWEEN %(start)s AND %(end)s AND (%(ids)s::int[] IS NULL OR a.Accounts_Id = ANY(%(ids)s::int[]))), 0)::float8,
+               COALESCE((SELECT SUM(t.Total_Amount * {day_fx_sql('t.Date')}) FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id JOIN Accounts b ON b.Accounts_Id = t.Accounts_Id_Target
+                         WHERE b.Accounts_Type = 'Pension' AND t.Total_Amount > 0 AND a.Accounts_Type::text = ANY(%(cash)s) AND t.Date BETWEEN %(start)s AND %(end)s
+                           AND (%(ids)s::int[] IS NULL OR (a.Accounts_Id = ANY(%(ids)s::int[]) AND b.Accounts_Id = ANY(%(ids)s::int[])))), 0)::float8""", p)
+    put_in, from_bank, out, by_transfer = cur.fetchone()
+    return {"paid": paid, "off": max(0.0, off), "added": max(0.0, put_in - from_bank - max(0.0, out - paid - by_transfer))}
+
+
 def compute_figures(year: int, account_ids=None, preset_name: str | None = None) -> dict:
     """Everything the Year in Review tab and the AI need for *year*, plus the same headline figures for the year before.
     account_ids (an Account Preset) limits every part to those accounts; the Plan, which belongs to no account, is then left out."""
@@ -291,6 +328,13 @@ def compute_figures(year: int, account_ids=None, preset_name: str | None = None)
             nw[f"{part}_value_change"] = round(nw["end_parts"][part] - nw["start_parts"][part], 2)
             nw[f"{part}_received"] = moves[part]
             nw[f"{part}_result"] = round(nw[f"{part}_value_change"] + moves[part], 2)
+        conn = get_connection()
+        try:
+            pension = _pension_parts(conn.cursor(), start, end, ids)
+        finally:
+            conn.close()
+        nw["pension_withheld"], nw["pension_paid_out"], nw["pension_added"] = (round(pension[k], 2) for k in ("off", "paid", "added"))
+        nw["pension_growth"] = round(nw["pension_result"] + nw["pension_withheld"] - nw["pension_added"], 2)
         nw["rest"] = round(nw["other_change"] - nw["saved"] - nw["moved_in"] - nw["pension_result"] - nw["assets_result"], 2)
     prev_end = f"{year - 1}{end[4:]}" if partial else f"{year - 1}-12-31"
     if prev_end[5:] == "02-29":
@@ -360,6 +404,9 @@ def data_block(fig: dict) -> str:
                           ("moved_in", "moved in from or out to accounts outside this set")):
             if abs(_f(nw.get(key))) >= 1:
                 lines.append(f"    in it, {what}: {_signed(nw[key])}")
+                if key == "pension_result" and _f(nw.get("pension_withheld")) >= 1:
+                    lines += [f"      of which tax or fees withheld from the pension payout of {_eur(nw['pension_paid_out'])}: {_signed(-nw['pension_withheld'])}",
+                              f"      of which the pension's own growth: {_signed(nw['pension_growth'])}", f"      of which contributions: {_signed(nw['pension_added'])}"]
         ep = nw.get("end_parts") or {}
         lines.append("NET WORTH AT END BY PART: " + ", ".join(f"{k.title()} {_eur(v)}" for k, v in ep.items() if abs(_f(v)) >= 1))
     money_in, money_out = cf["income"] + cf["interest"], cf["expense"] + cf["tax"]
