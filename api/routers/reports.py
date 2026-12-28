@@ -729,11 +729,11 @@ def get_net_worth_report(
                 WHEN a.Accounts_Type IN ('Real Estate', 'Vehicle', 'Asset')
                 THEN GREATEST(0, a.Accounts_Balance - COALESCE((
                     SELECT SUM(Total_Amount) FROM Transactions
-                    WHERE Accounts_Id = a.Accounts_Id AND Date > p.period_end
+                    WHERE Accounts_Id = a.Accounts_Id AND Date > p.period_end AND NOT COALESCE(Is_Draft, FALSE)
                 ), 0))
                 ELSE (a.Accounts_Balance - COALESCE((
                     SELECT SUM(Total_Amount) FROM Transactions
-                    WHERE Accounts_Id = a.Accounts_Id AND Date > p.period_end
+                    WHERE Accounts_Id = a.Accounts_Id AND Date > p.period_end AND NOT COALESCE(Is_Draft, FALSE)
                 ), 0))
             END * COALESCE(
                 (SELECT fx_rate FROM daily_fx
@@ -4642,8 +4642,8 @@ def get_net_worth_by_account(
     cash_bal AS (
         SELECT p.period_end, a.Accounts_Id, a.Accounts_Name, a.Accounts_Type, a.Is_Active,
             CASE WHEN a.Accounts_Type IN ('Real Estate','Vehicle','Asset')
-                 THEN GREATEST(0, a.Accounts_Balance - COALESCE((SELECT SUM(Total_Amount) FROM Transactions WHERE Accounts_Id=a.Accounts_Id AND Date>p.period_end),0))
-                 ELSE a.Accounts_Balance - COALESCE((SELECT SUM(Total_Amount) FROM Transactions WHERE Accounts_Id=a.Accounts_Id AND Date>p.period_end),0)
+                 THEN GREATEST(0, a.Accounts_Balance - COALESCE((SELECT SUM(Total_Amount) FROM Transactions WHERE Accounts_Id=a.Accounts_Id AND Date>p.period_end AND NOT COALESCE(Is_Draft, FALSE)),0))
+                 ELSE a.Accounts_Balance - COALESCE((SELECT SUM(Total_Amount) FROM Transactions WHERE Accounts_Id=a.Accounts_Id AND Date>p.period_end AND NOT COALESCE(Is_Draft, FALSE)),0)
             END * COALESCE((SELECT fx_rate FROM daily_fx WHERE period_end=p.period_end AND Currencies_Id=a.Currencies_Id),1) AS balance_eur
         FROM period_dates p CROSS JOIN Accounts a
         WHERE a.Accounts_Type NOT IN ('Brokerage','Margin','Pension','Other Investment')
@@ -7717,7 +7717,7 @@ def _pit_cash_balance_expr(as_of: Optional[str]) -> str:
     if not as_of:
         return "a.Accounts_Balance"
     return """(a.Accounts_Balance - COALESCE((
-        SELECT SUM(Total_Amount) FROM Transactions WHERE Accounts_Id = a.Accounts_Id AND Date > %(as_of)s
+        SELECT SUM(Total_Amount) FROM Transactions WHERE Accounts_Id = a.Accounts_Id AND Date > %(as_of)s AND NOT COALESCE(Is_Draft, FALSE)
     ), 0))"""
 
 

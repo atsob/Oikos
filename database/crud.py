@@ -21,7 +21,7 @@ def update_accounts_balances(target_acc_id=None):
                 SET Accounts_Balance = COALESCE((
                     SELECT SUM(Total_Amount)
                     FROM Transactions t
-                    WHERE t.Accounts_Id = a.Accounts_Id
+                    WHERE t.Accounts_Id = a.Accounts_Id AND NOT COALESCE(t.Is_Draft, FALSE)
                 ), 0)
                 WHERE a.Accounts_Id = %s
                   AND a.Accounts_Type NOT IN
@@ -34,7 +34,7 @@ def update_accounts_balances(target_acc_id=None):
                 SET Accounts_Balance = COALESCE((
                     SELECT SUM(Total_Amount) 
                     FROM Transactions t 
-                    WHERE t.Accounts_Id = a.Accounts_Id
+                    WHERE t.Accounts_Id = a.Accounts_Id AND NOT COALESCE(t.Is_Draft, FALSE)
                 ), 0)
                 WHERE a.Accounts_Type NOT IN ('Pension', 'Brokerage', 'Other Investment', 'Margin');
             """
@@ -113,7 +113,7 @@ def update_investment_balances(cur=None, target_acc_id=None):
             ), 0) +  COALESCE((
                     SELECT SUM(Total_Amount)
                     FROM Transactions t
-                    WHERE t.Accounts_Id = a.Accounts_Id
+                    WHERE t.Accounts_Id = a.Accounts_Id AND NOT COALESCE(t.Is_Draft, FALSE)
                 ), 0)
             WHERE a.Accounts_Type IN ('Brokerage', 'Other Investment', 'Margin')
         """

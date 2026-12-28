@@ -73,7 +73,7 @@ def get_hist_net_worth_data(start_date):
                 SELECT SUM(Total_Amount) 
                 FROM Transactions 
                 WHERE Accounts_Id = a.Accounts_Id 
-                AND Date > dt.d
+                AND Date > dt.d AND NOT COALESCE(Is_Draft, FALSE)
             ), 0) as balance_at_date
         FROM dates dt
         CROSS JOIN Accounts a
@@ -88,7 +88,7 @@ def get_hist_net_worth_data(start_date):
                 SELECT SUM(Total_Amount) 
                 FROM Transactions 
                 WHERE Accounts_Id = a.Accounts_Id 
-                AND Date > dt.d
+                AND Date > dt.d AND NOT COALESCE(Is_Draft, FALSE)
             ), 0) as balance_at_date
         FROM dates dt
         CROSS JOIN Accounts a
@@ -102,7 +102,7 @@ def get_hist_net_worth_data(start_date):
                 SELECT SUM(Total_Amount) 
                 FROM Transactions 
                 WHERE Accounts_Id = a.Accounts_Id 
-                AND Date > dt.d
+                AND Date > dt.d AND NOT COALESCE(Is_Draft, FALSE)
             ), 0) as balance_at_date
         FROM dates dt
         CROSS JOIN Accounts a
@@ -321,11 +321,11 @@ def get_net_worth_report_data(start_date: str, interval: str = 'Year', account_i
                 -- Physical assets cannot go negative (backwards reconstruction artefact)
                 THEN GREATEST(0, a.Accounts_Balance - COALESCE((
                     SELECT SUM(Total_Amount) FROM Transactions
-                    WHERE Accounts_Id = a.Accounts_Id AND Date > p.period_end
+                    WHERE Accounts_Id = a.Accounts_Id AND Date > p.period_end AND NOT COALESCE(Is_Draft, FALSE)
                 ), 0))
                 ELSE (a.Accounts_Balance - COALESCE((
                     SELECT SUM(Total_Amount) FROM Transactions
-                    WHERE Accounts_Id = a.Accounts_Id AND Date > p.period_end
+                    WHERE Accounts_Id = a.Accounts_Id AND Date > p.period_end AND NOT COALESCE(Is_Draft, FALSE)
                 ), 0))
             END * COALESCE(
                 (SELECT fx_rate FROM daily_fx
@@ -354,7 +354,7 @@ def get_net_worth_report_data(start_date: str, interval: str = 'Year', account_i
                 a.Accounts_Balance
                 - COALESCE((
                     SELECT SUM(Total_Amount) FROM Transactions
-                    WHERE Accounts_Id = a.Accounts_Id AND Date > p.period_end
+                    WHERE Accounts_Id = a.Accounts_Id AND Date > p.period_end AND NOT COALESCE(Is_Draft, FALSE)
                 ), 0)
             ) * COALESCE(
                 (SELECT fx_rate FROM daily_fx

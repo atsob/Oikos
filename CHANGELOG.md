@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-28
+
+### Fixed
+- **Draft transactions no longer count in balances.** Recalculating the account balances included drafts you had not confirmed yet, so an account could show the draft's amount too early, or an old amount after you edited the draft. The Net Worth history, Dashboard, Year in Review and AI summaries leave drafts out as well.
+
 ## 2026-12-27
 
 ### Added

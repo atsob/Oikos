@@ -56,7 +56,7 @@ def get_net_worth(start_date: str = Query("2020-01-01"), account_ids: Optional[s
         SELECT dt.d AS date, a.Accounts_Id, a.Currencies_Id,
             a.Accounts_Balance - COALESCE((
                 SELECT SUM(Total_Amount) FROM Transactions
-                WHERE Accounts_Id = a.Accounts_Id AND Date > dt.d
+                WHERE Accounts_Id = a.Accounts_Id AND Date > dt.d AND NOT COALESCE(Is_Draft, FALSE)
             ), 0) AS balance_at_date,
             EXISTS (SELECT 1 FROM Margin_Offset_Accounts mf WHERE mf.Offset_Accounts_Id = a.Accounts_Id) AS is_margin_fin
         FROM dates dt CROSS JOIN Accounts a
@@ -67,7 +67,7 @@ def get_net_worth(start_date: str = Query("2020-01-01"), account_ids: Optional[s
         SELECT dt.d AS date, a.Accounts_Id, a.Currencies_Id,
             a.Accounts_Balance - COALESCE((
                 SELECT SUM(Total_Amount) FROM Transactions
-                WHERE Accounts_Id = a.Accounts_Id AND Date > dt.d
+                WHERE Accounts_Id = a.Accounts_Id AND Date > dt.d AND NOT COALESCE(Is_Draft, FALSE)
             ), 0) AS balance_at_date
         FROM dates dt CROSS JOIN Accounts a
         WHERE a.Accounts_Type NOT IN ('Brokerage','Pension','Other Investment','Margin','Real Estate','Vehicle','Asset','Liability','Savings')
@@ -76,7 +76,7 @@ def get_net_worth(start_date: str = Query("2020-01-01"), account_ids: Optional[s
         SELECT dt.d AS date, a.Accounts_Id, a.Currencies_Id,
             a.Accounts_Balance - COALESCE((
                 SELECT SUM(Total_Amount) FROM Transactions
-                WHERE Accounts_Id = a.Accounts_Id AND Date > dt.d
+                WHERE Accounts_Id = a.Accounts_Id AND Date > dt.d AND NOT COALESCE(Is_Draft, FALSE)
             ), 0) AS balance_at_date
         FROM dates dt CROSS JOIN Accounts a
         WHERE a.Accounts_Type IN ('Other Investment')
@@ -101,7 +101,7 @@ def get_net_worth(start_date: str = Query("2020-01-01"), account_ids: Optional[s
         SELECT dt.d AS date, a.Accounts_Id, a.Currencies_Id,
             a.Accounts_Balance - COALESCE((
                 SELECT SUM(Total_Amount) FROM Transactions
-                WHERE Accounts_Id = a.Accounts_Id AND Date > dt.d
+                WHERE Accounts_Id = a.Accounts_Id AND Date > dt.d AND NOT COALESCE(Is_Draft, FALSE)
             ), 0) AS balance_at_date
         FROM dates dt CROSS JOIN Accounts a
         WHERE a.Accounts_Type IN ('Savings')
@@ -340,7 +340,7 @@ def get_account_breakdown(group: str = Query(...), account_ids: Optional[str] = 
         WITH dates AS (SELECT unnest(%(dates)s::date[]) AS d), {SPLITS_CTE}
         -- cash, savings, assets, loans, cards: the balance less what was booked after that day
         SELECT dt.d AS d, a.Accounts_Id AS id,
-               (a.Accounts_Balance - COALESCE((SELECT SUM(Total_Amount) FROM Transactions t WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > dt.d), 0)) * {fx} AS v
+               (a.Accounts_Balance - COALESCE((SELECT SUM(Total_Amount) FROM Transactions t WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > dt.d AND NOT COALESCE(t.Is_Draft, FALSE)), 0)) * {fx} AS v
         FROM dates dt CROSS JOIN Accounts a JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id
         WHERE a.Accounts_Id = ANY(%(ids)s) AND a.Accounts_Type NOT IN ('Brokerage', 'Margin', 'Other Investment', 'Pension')
         UNION ALL

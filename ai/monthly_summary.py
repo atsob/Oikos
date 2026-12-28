@@ -92,7 +92,7 @@ def _net_worth_as_of(conn, as_of_date: str) -> dict | None:
                                                  'Real Estate','Vehicle','Asset','Liability','Savings')
                     THEN (a.Accounts_Balance - COALESCE((
                             SELECT SUM(t.Total_Amount) FROM Transactions t
-                            WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > %s::date
+                            WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > %s::date AND NOT COALESCE(t.Is_Draft, FALSE)
                          ), 0)) * COALESCE(fx.FX_Rate, 1)
                     ELSE 0
                 END) AS cash_eur,
@@ -119,7 +119,7 @@ def _net_worth_as_of(conn, as_of_date: str) -> dict | None:
                     WHEN a.Accounts_Type = 'Savings'
                     THEN (a.Accounts_Balance - COALESCE((
                             SELECT SUM(t.Total_Amount) FROM Transactions t
-                            WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > %s::date
+                            WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > %s::date AND NOT COALESCE(t.Is_Draft, FALSE)
                          ), 0)) * COALESCE(fx.FX_Rate, 1)
                     ELSE 0
                 END) AS pension_eur,
@@ -130,11 +130,11 @@ def _net_worth_as_of(conn, as_of_date: str) -> dict | None:
                             WHEN a.Accounts_Type IN ('Real Estate','Vehicle','Asset')
                             THEN GREATEST(0, a.Accounts_Balance - COALESCE((
                                     SELECT SUM(t.Total_Amount) FROM Transactions t
-                                    WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > %s::date
+                                    WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > %s::date AND NOT COALESCE(t.Is_Draft, FALSE)
                                  ), 0))
                             ELSE a.Accounts_Balance - COALESCE((
                                     SELECT SUM(t.Total_Amount) FROM Transactions t
-                                    WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > %s::date
+                                    WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > %s::date AND NOT COALESCE(t.Is_Draft, FALSE)
                                  ), 0)
                           END) * COALESCE(fx.FX_Rate, 1)
                     ELSE 0
@@ -144,7 +144,7 @@ def _net_worth_as_of(conn, as_of_date: str) -> dict | None:
                     WHEN EXISTS (SELECT 1 FROM Margin_Offset_Accounts mf WHERE mf.Offset_Accounts_Id = a.Accounts_Id)
                     THEN (a.Accounts_Balance - COALESCE((
                             SELECT SUM(t.Total_Amount) FROM Transactions t
-                            WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > %s::date
+                            WHERE t.Accounts_Id = a.Accounts_Id AND t.Date > %s::date AND NOT COALESCE(t.Is_Draft, FALSE)
                          ), 0)) * COALESCE(fx.FX_Rate, 1)
                     ELSE 0
                 END) AS margin_fin_eur
