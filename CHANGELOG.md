@@ -9,8 +9,11 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ### Fixed
 - **Draft transactions no longer count in balances.** Recalculating the account balances included drafts you had not confirmed yet, so an account could show the draft's amount too early, or an old amount after you edited the draft. The Net Worth history, Dashboard, Year in Review and AI summaries leave drafts out as well.
+- **Draft transactions no longer count as income or spending.** Reports such as Income & Expense, Budget and the Custom Report, Year in Review and the AI summaries counted a draft dated in their period before you confirmed it. The Cash Flow Forecast still includes drafts, because it shows what is coming.
+- **Editing an old trade no longer changes a cash balance.** On the Investments page, a trade without a cash transaction opened with the account's usual cash account filled in, so saving any edit added a cash transaction. It now stays without one unless you choose a Cash Account, and the form says so.
 - **Year in Review: fewer wrong statements in the AI summary.** It could call a finished year still running, or say the savings rate fell when it had risen. The AI is now told both, and when no investment lost money.
 - **Year in Review: AI summaries stay when you change an Account Preset.** Adding an account to a preset, or taking one out, hid all of the preset's AI summaries. Now the summaries of years in which that account has nothing stay as they are. For the other years, the tab names the account and suggests running the AI again.
+- **Limited users can give an Account Preset any name.** Saving one under a name the household already used in the same report gave an error.
 
 ## 2026-12-27
 

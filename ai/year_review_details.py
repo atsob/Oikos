@@ -86,7 +86,7 @@ def _tx(where: str, params: dict, amount: str = "t.Total_Amount", joins: str = "
             LEFT JOIN Accounts b ON b.Accounts_Id = t.Accounts_Id_Target
             LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
             {joins}
-            WHERE t.Date BETWEEN %(start)s AND %(end)s {where}) x
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start)s AND %(end)s {where}) x
         ORDER BY {order}, x.date""", params)
     for r in rows:
         r["what"] = r.pop("payee") or r["description"] or "—"
@@ -108,7 +108,7 @@ def _category_totals(types: tuple, start: str, end: str, ids: list[int] | None) 
         SELECT ch.path, ({sign}SUM(s.Amount * {day_fx_sql('t.Date')}))::float AS total
         FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
         JOIN Splits s ON s.Transactions_Id = t.Transactions_Id JOIN ch ON ch.Categories_Id = s.Categories_Id
-        WHERE t.Date BETWEEN %(start)s AND %(end)s AND t.Accounts_Id_Target IS NULL AND ch.typ = ANY(%(types)s)
+        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start)s AND %(end)s AND t.Accounts_Id_Target IS NULL AND ch.typ = ANY(%(types)s)
           AND a.Accounts_Type::text = ANY(%(cash)s) {'AND t.Accounts_Id = ANY(%(ids)s)' if ids else ''}
         GROUP BY 1""", {"start": start, "end": end, "ids": ids, "types": list(types), "cash": list(CASH_TYPES)})
     return {r["path"]: _f(r["total"]) for r in rows}
@@ -261,11 +261,11 @@ def _rest(start: str, end: str, ids: list[int] | None, total: float) -> list[dic
                    CASE WHEN a.Accounts_Type::text = ANY(%(cash)s) THEN {day_fx_sql('t.Date')} * COALESCE((SELECT SUM(s.Amount) FROM Splits s JOIN Categories c ON c.Categories_Id = s.Categories_Id
                          WHERE s.Transactions_Id = t.Transactions_Id AND c.Categories_Type::text IN ('Income', 'Interest', 'Expense', 'Tax')), 0) ELSE 0 END AS counted
             FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
-            WHERE t.Date BETWEEN %(start)s AND %(end)s AND t.Accounts_Id_Target IS NULL {mine}) x GROUP BY 1""", p)}
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start)s AND %(end)s AND t.Accounts_Id_Target IS NULL {mine}) x GROUP BY 1""", p)}
     transfers = _rows(f"""
         SELECT t.Accounts_Id AS a, t.Accounts_Id_Target AS b, SUM(t.Total_Amount * {day_fx_sql('t.Date')})::float AS amount
         FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
-        WHERE t.Date BETWEEN %(start)s AND %(end)s AND t.Accounts_Id_Target IS NOT NULL {mine} GROUP BY 1, 2""", p)
+        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start)s AND %(end)s AND t.Accounts_Id_Target IS NOT NULL {mine} GROUP BY 1, 2""", p)
 
     def ledger(a: int) -> bool:           # an account whose balance is made of its transactions: banks, cash, cards, loans, other debts
         return a in accts and accts[a]["accounts_type"] not in INV_TYPES + ("Pension", "Real Estate", "Vehicle", "Asset")
@@ -373,7 +373,7 @@ def _investment_flows(p: dict, ids) -> list[dict]:
             SELECT t.Accounts_Id_Target AS a, SUM(t.Total_Amount * COALESCE(f.FX_Rate, 1)) AS amount
             FROM Transactions t JOIN Accounts b ON b.Accounts_Id = t.Accounts_Id
             LEFT JOIN LATERAL (SELECT FX_Rate FROM Historical_FX WHERE Currencies_Id_1 = b.Currencies_Id AND Date <= t.Date ORDER BY Date DESC LIMIT 1) f ON TRUE
-            WHERE t.Date BETWEEN %(start)s AND %(end)s {'AND t.Accounts_Id = ANY(%(ids)s)' if ids else ''}
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start)s AND %(end)s {'AND t.Accounts_Id = ANY(%(ids)s)' if ids else ''}
               AND t.Transactions_Id IN (SELECT tx FROM e WHERE tx IS NOT NULL AND (sec IS NULL OR action IN ('CashIn', 'CashOut', 'MiscInc'))) GROUP BY 1)
         SELECT e.a, SUM(CASE WHEN sec IS NOT NULL AND action NOT IN ('ShrIn', 'ShrOut') THEN flow ELSE 0 END)::float AS cash,
                SUM(CASE WHEN action IN ('ShrIn', 'ShrOut') THEN flow ELSE 0 END)::float AS shares,

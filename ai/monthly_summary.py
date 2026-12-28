@@ -242,7 +242,7 @@ def _gather_context(conn, month_start: str, month_end: str) -> str:
             FROM Splits s
             JOIN Categories c ON c.Categories_Id = s.Categories_Id
 			JOIN Transactions t ON t.Transactions_Id = s.Transactions_Id
-            WHERE t.Date >= %s
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date >= %s
             AND t.Date <= %s
         """, (month_start, month_end))
         if not df.empty:
@@ -412,7 +412,7 @@ def _spending_by_category(conn, month_start: str, month_end: str) -> list[tuple[
             JOIN Categories c ON c.Categories_Id = s.Categories_Id
             JOIN CategoryHierarchy ch ON ch.Categories_Id = c.Categories_Id
             JOIN Transactions t ON t.Transactions_Id = s.Transactions_Id
-            WHERE t.Date BETWEEN %s AND %s
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %s AND %s
               AND c.Categories_Type = 'Expense'
               AND t.Transfers_Id IS NULL
             GROUP BY ch.Full_Path
@@ -434,7 +434,7 @@ def _top_payees(conn, month_start: str, month_end: str) -> list[tuple[str, float
             SELECT p.Payees_Name, SUM(t.Total_Amount) AS total_amount
             FROM Transactions t
             LEFT JOIN Payees p ON t.Payees_Id = p.Payees_Id
-            WHERE t.Date >= %s AND t.Date <= %s
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date >= %s AND t.Date <= %s
             AND t.Transfers_Id IS NULL  -- exclude internal transfers
             AND t.Transactions_Id NOT IN (
                 SELECT Transactions_Id FROM Investments WHERE Transactions_Id IS NOT NULL

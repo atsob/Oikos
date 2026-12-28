@@ -56,6 +56,7 @@ export function InvTransactionModal({ form, onChange, accounts, allAccounts, sec
   // one exception to "Sell requires an existing position" — this flag sets
   // Action to Sell and lists every security instead of just held ones.
   const [shortSell, setShortSell] = useState(false)
+  const [hadCash] = useState(Boolean(form.cash_account_id))   // when the form was opened
   const onActionChange = (v: string) => {
     if (v !== 'Sell') setShortSell(false)
     // Buy vs Sell (etc.) changes whether commission adds to or subtracts from
@@ -145,7 +146,9 @@ export function InvTransactionModal({ form, onChange, accounts, allAccounts, sec
 
   const onAccountChange = (v: string) => {
     const next = { ...form, accounts_id: v }
-    if (v) {
+    if (editId && !form.cash_account_id) {   // an entry without a cash transaction stays without one, unless a cash account is chosen
+      onChange(next)
+    } else if (v) {
       getLinkedAccount(Number(v)).then(r => {
         onChange({ ...next, cash_account_id: r.linked_account_id ? String(r.linked_account_id) : '' })
       }).catch(() => onChange(next))
@@ -222,6 +225,13 @@ export function InvTransactionModal({ form, onChange, accounts, allAccounts, sec
               </div>
             )}
           </div>
+          {CASH_ACTIONS.has(form.action) && editId != null && !hadCash && (
+            <p className="text-xs text-slate-500">
+              {form.cash_account_id
+                ? 'Saving adds a new cash transaction to the chosen account, which changes its balance.'
+                : 'This entry has no cash transaction. It stays that way unless you choose a Cash Account.'}
+            </p>
+          )}
 
           <div>
             <label className="text-xs font-medium text-slate-500 block mb-1">Security *</label>

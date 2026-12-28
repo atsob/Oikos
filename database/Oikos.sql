@@ -1212,10 +1212,9 @@ CREATE TABLE IF NOT EXISTS Portfolio_Presets (
     Preset_Name  VARCHAR(100) NOT NULL,
     Account_Ids  INTEGER[] NOT NULL DEFAULT '{}',
     Created_At   TIMESTAMP DEFAULT NOW(),
-    Updated_At   TIMESTAMP DEFAULT NOW(),
-    CONSTRAINT portfolio_presets_scope_name_unique UNIQUE (Report_Scope, Preset_Name)
+    Updated_At   TIMESTAMP DEFAULT NOW()
 );
--- A preset is the household's (an admin's: no owner) or a restricted user's own.
+-- A preset is the household's (an admin's: no owner) or a restricted user's own, so its name is unique per report and owner.
 ALTER TABLE Portfolio_Presets ADD COLUMN IF NOT EXISTS Owner_Users_Id INTEGER REFERENCES Users(Users_Id) ON DELETE CASCADE;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_portfolio_presets_owner ON Portfolio_Presets (Report_Scope, Preset_Name, (COALESCE(Owner_Users_Id, 0)));
 

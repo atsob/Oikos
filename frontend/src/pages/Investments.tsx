@@ -684,18 +684,12 @@ export default function Investments() {
       tax_amount: row.tax_amount != null ? String(row.tax_amount) : '',
       instrument_type: String(row.instrument_type ?? ''),
       description: String(row.notes ?? ''),
-      // Use the cash account from the existing linked transaction; fall back to the account's configured linked account
+      // only a cash account it is linked to: suggesting one would add a cash transaction on save
       cash_account_id: row.cash_account_id != null ? String(row.cash_account_id) : '',
     }
     setEditId(Number(row.id))
     setForm(baseForm)
     setSaveError(null); setModalOpen(true)
-    // Only query linked account if there is no existing cash link
-    if (accId && !row.cash_account_id) {
-      getLinkedAccount(Number(accId)).then(r => {
-        setForm(f => ({ ...f, cash_account_id: r.linked_account_id ? String(r.linked_account_id) : '' }))
-      }).catch(() => {})
-    }
   }, [accounts, securities, readOnly])
 
   // Arriving here via a "?investmentId=123" deep link (e.g. Reports → Inv.
@@ -718,6 +712,15 @@ export default function Investments() {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, setSearchParams, accounts, securities])
+
+  // a copy is a new trade: like any new one it starts with the account's usual cash account when the original has none
+  const duplicateInv = () => {
+    setForm(duplicateInvForm(form)); setEditId(null); setSaveError(null)
+    if (form.cash_account_id || !form.accounts_id) return
+    getLinkedAccount(Number(form.accounts_id)).then(r => {
+      if (r.linked_account_id) setForm(f => ({ ...f, cash_account_id: String(r.linked_account_id) }))
+    }).catch(() => {})
+  }
 
   const openNewInv = () => {
     if (readOnly) return
@@ -1145,7 +1148,7 @@ export default function Investments() {
           securities={securities as Record<string,unknown>[]}
           onSave={handleSave}
           onDelete={editId ? handleInvDelete : undefined}
-          onDuplicate={editId ? () => { setForm(duplicateInvForm(form)); setEditId(null); setSaveError(null) } : undefined}
+          onDuplicate={editId ? duplicateInv : undefined}
           onClose={() => { setModalOpen(false); setEditId(null) }}
           saving={saving}
           error={saveError}

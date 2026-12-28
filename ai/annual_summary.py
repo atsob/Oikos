@@ -224,7 +224,7 @@ def _moved_in(start: str, end: str, ids: list[int] | None) -> float:
             SELECT COALESCE(SUM(t.Total_Amount * {day_fx_sql('t.Date')}), 0)
             FROM Transactions t
             JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
-            WHERE t.Date BETWEEN %s AND %s AND t.Accounts_Id = ANY(%s)
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %s AND %s AND t.Accounts_Id = ANY(%s)
               AND t.Accounts_Id_Target IS NOT NULL AND NOT (t.Accounts_Id_Target = ANY(%s))""", (start, end, ids, ids))
         return round(_f(cur.fetchone()[0]), 2)
     finally:
@@ -247,7 +247,7 @@ def _part_moves(start: str, end: str, ids: list[int] | None) -> dict:
                 SELECT t.*, {day_fx_sql('t.Date')} AS rate
                 FROM Transactions t
                 JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
-                WHERE t.Date BETWEEN %(start)s AND %(end)s{acct}
+                WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start)s AND %(end)s{acct}
                   AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
             )
             SELECT CASE WHEN b.Accounts_Type = 'Pension' THEN 'pension' ELSE 'assets' END, SUM(tx.Total_Amount * tx.rate)
@@ -289,7 +289,7 @@ def _pension_parts(cur, start: str, end: str, ids: list[int] | None) -> dict:
                           WHERE pa.Accounts_Type = 'Pension' AND i.Action = 'CashOut' AND i.Date BETWEEN %(start)s AND %(end)s AND t.Date BETWEEN i.Date - 7 AND i.Date + 60
                             AND s.Amount <= i.Total_Amount_AccCur + 0.01 AND (%(ids)s::int[] IS NULL OR pa.Accounts_Id = ANY(%(ids)s::int[]))
                           ORDER BY ABS(t.Date - i.Date), i.Investments_Id LIMIT 1) o ON TRUE
-            WHERE t.Date BETWEEN %(start)s AND %(end)s AND t.Accounts_Id_Target IS NULL AND c.Categories_Type::text = 'Investment' AND s.Amount > 0
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start)s AND %(end)s AND t.Accounts_Id_Target IS NULL AND c.Categories_Type::text = 'Investment' AND s.Amount > 0
               AND a.Accounts_Type::text = ANY(%(cash)s) AND (%(ids)s::int[] IS NULL OR t.Accounts_Id = ANY(%(ids)s::int[]))
               AND NOT EXISTS (SELECT 1 FROM Investments l WHERE l.Transactions_Id = t.Transactions_Id))
         SELECT COALESCE(SUM(x.gross), 0)::float8, COALESCE(SUM(x.gross - x.net), 0)::float8
@@ -300,12 +300,12 @@ def _pension_parts(cur, start: str, end: str, ids: list[int] | None) -> dict:
         SELECT COALESCE((SELECT SUM(i.Total_Amount_AccCur * {day_fx_sql('i.Date')}) FROM Investments i JOIN Accounts a ON a.Accounts_Id = i.Accounts_Id
                          WHERE a.Accounts_Type = 'Pension' AND i.Action = 'CashIn' AND i.Date BETWEEN %(start)s AND %(end)s AND (%(ids)s::int[] IS NULL OR a.Accounts_Id = ANY(%(ids)s::int[]))), 0)::float8,
                COALESCE((SELECT SUM(-t.Total_Amount * {day_fx_sql('t.Date')}) FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id JOIN Accounts b ON b.Accounts_Id = t.Accounts_Id_Target
-                         WHERE b.Accounts_Type = 'Pension' AND t.Total_Amount < 0 AND a.Accounts_Type::text = ANY(%(cash)s) AND t.Date BETWEEN %(start)s AND %(end)s
+                         WHERE b.Accounts_Type = 'Pension' AND t.Total_Amount < 0 AND NOT COALESCE(t.Is_Draft, FALSE) AND a.Accounts_Type::text = ANY(%(cash)s) AND t.Date BETWEEN %(start)s AND %(end)s
                            AND (%(ids)s::int[] IS NULL OR (a.Accounts_Id = ANY(%(ids)s::int[]) AND b.Accounts_Id = ANY(%(ids)s::int[])))), 0)::float8,
                COALESCE((SELECT SUM(i.Total_Amount_AccCur * {day_fx_sql('i.Date')}) FROM Investments i JOIN Accounts a ON a.Accounts_Id = i.Accounts_Id
                          WHERE a.Accounts_Type = 'Pension' AND i.Action = 'CashOut' AND i.Date BETWEEN %(start)s AND %(end)s AND (%(ids)s::int[] IS NULL OR a.Accounts_Id = ANY(%(ids)s::int[]))), 0)::float8,
                COALESCE((SELECT SUM(t.Total_Amount * {day_fx_sql('t.Date')}) FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id JOIN Accounts b ON b.Accounts_Id = t.Accounts_Id_Target
-                         WHERE b.Accounts_Type = 'Pension' AND t.Total_Amount > 0 AND a.Accounts_Type::text = ANY(%(cash)s) AND t.Date BETWEEN %(start)s AND %(end)s
+                         WHERE b.Accounts_Type = 'Pension' AND t.Total_Amount > 0 AND NOT COALESCE(t.Is_Draft, FALSE) AND a.Accounts_Type::text = ANY(%(cash)s) AND t.Date BETWEEN %(start)s AND %(end)s
                            AND (%(ids)s::int[] IS NULL OR (a.Accounts_Id = ANY(%(ids)s::int[]) AND b.Accounts_Id = ANY(%(ids)s::int[])))), 0)::float8""", p)
     put_in, from_bank, out, by_transfer = cur.fetchone()
     return {"paid": paid, "off": max(0.0, off), "added": max(0.0, put_in - from_bank - max(0.0, out - paid - by_transfer))}

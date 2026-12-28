@@ -218,7 +218,7 @@ def _gather_context(conn, week_start: str, period_end: str) -> str:
             FROM Splits s
             JOIN Categories c ON c.Categories_Id = s.Categories_Id
 			JOIN Transactions t ON t.Transactions_Id = s.Transactions_Id
-            WHERE t.Date >= %s
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date >= %s
             AND t.Date <= %s
         """, (week_start, period_end))
         if not df.empty:
@@ -397,7 +397,7 @@ def _top_transactions(conn, start: str, end: str) -> list[tuple[str, str, float]
             SELECT t.Date, p.Payees_Name, t.Total_Amount
             FROM Transactions t
             LEFT JOIN Payees p ON t.Payees_Id = p.Payees_Id
-            WHERE t.Date BETWEEN %s AND %s
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %s AND %s
             AND t.Transfers_Id IS NULL
             AND t.Transactions_Id NOT IN (
                 SELECT Transactions_Id FROM Investments WHERE Transactions_Id IS NOT NULL

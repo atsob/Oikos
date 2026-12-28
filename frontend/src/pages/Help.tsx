@@ -619,6 +619,10 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           position doesn't require holding it first.
         </Note>
         <Note>
+          A new trade starts with the account's usual <b>Cash Account</b>, and saving it adds the cash transaction. An existing entry without a cash
+          transaction (an imported one, say) stays without one when you edit it: the form says so, and only choosing a Cash Account yourself adds one.
+        </Note>
+        <Note>
           The <b>Withholding Tax</b> field shows for Dividend, IntInc, RtrnCap, and <b>CashOut</b> — enter it as a{' '}
           <b>negative</b> number. It nets off whatever amount is settled to a linked <b>Cash Account</b>, so a
           full liquidation (e.g. a pension cash-out) can capture the tax withheld at source the same way a

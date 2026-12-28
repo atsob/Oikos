@@ -553,14 +553,8 @@ def _run_startup_migrations():
         # instead of one global Preset_Name namespace.
         "ALTER TABLE Portfolio_Presets ADD COLUMN IF NOT EXISTS Report_Scope VARCHAR(32) NOT NULL DEFAULT 'inv_performance'",
         "ALTER TABLE Portfolio_Presets DROP CONSTRAINT IF EXISTS portfolio_presets_preset_name_key",
-        # Postgres has no ADD CONSTRAINT IF NOT EXISTS — wrap in a DO block so this doesn't
-        # log a warning on every single startup/reload once already applied. A UNIQUE
-        # constraint creates a backing index, so re-adding it raises duplicate_table
-        # ("relation ... already exists", 42P07) rather than duplicate_object.
-        """DO $$ BEGIN
-               ALTER TABLE Portfolio_Presets ADD CONSTRAINT portfolio_presets_scope_name_unique UNIQUE (Report_Scope, Preset_Name);
-           EXCEPTION WHEN duplicate_table OR duplicate_object THEN NULL;
-           END $$""",
+        # A name is unique per report and owner (uq_portfolio_presets_owner), so a Limited user can use a name the household has too.
+        "ALTER TABLE Portfolio_Presets DROP CONSTRAINT IF EXISTS portfolio_presets_scope_name_unique",
         # Recurring_Templates.Periodicity: normalise to the hyphenated vocabulary
         # ('Bi-Weekly', 'Bi-Monthly', 'Semi-Annual', 'Annual') used everywhere else —
         # Recurring.tsx's dropdown and the CASE statements in api/routers/recurring.py.

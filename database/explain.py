@@ -121,7 +121,7 @@ def budget(year: int, category_id: int) -> dict:
         cur.execute(f"""SELECT t.Date, COALESCE(p.Payees_Name, t.Description, '(no payee)'), (-s.Amount * {_FX})::float8, COALESCE(NULLIF(s.Memo, ''), t.Description, '')
                         FROM Splits s JOIN Transactions t ON t.Transactions_Id = s.Transactions_Id JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
                         JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
-                        WHERE s.Categories_Id = %s AND t.Transfers_Id IS NULL AND ((t.Date BETWEEN %s AND %s) OR (t.Date BETWEEN %s AND %s)) ORDER BY 3 DESC""",
+                        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND s.Categories_Id = %s AND t.Transfers_Id IS NULL AND ((t.Date BETWEEN %s AND %s) OR (t.Date BETWEEN %s AND %s)) ORDER BY 3 DESC""",
                     (category_id, date(year, 1, 1), end, date(year - 1, 1, 1), prev_end))
         rows = cur.fetchall()
     now, before = [r for r in rows if r[0].year == year], [r for r in rows if r[0].year == year - 1]
@@ -250,7 +250,7 @@ def net_worth(start: str, end: str, account_ids: list[int] | None = None) -> dic
         cur.execute(_CAT + f""" SELECT t.Date, COALESCE(p.Payees_Name, t.Description, ''), ch.path, (s.Amount * {_FX})::float8
                         FROM Splits s JOIN Transactions t ON t.Transactions_Id = s.Transactions_Id JOIN ch ON ch.Categories_Id = s.Categories_Id
                         JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
-                        WHERE t.Date > %s AND t.Date <= %s AND t.Transfers_Id IS NULL AND t.Accounts_Id_Target IS NULL AND ch.type IN ('Income', 'Expense', 'Tax')
+                        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date > %s AND t.Date <= %s AND t.Transfers_Id IS NULL AND t.Accounts_Id_Target IS NULL AND ch.type IN ('Income', 'Expense', 'Tax')
                           AND (%s::int[] IS NULL OR t.Accounts_Id = ANY(%s::int[])) ORDER BY ABS(s.Amount) DESC LIMIT 4""", (a, b, account_ids, account_ids))
         big = [r for r in cur.fetchall() if abs(r[3]) >= max(100, 0.05 * abs(change))]
     if big:

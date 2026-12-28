@@ -40,7 +40,7 @@ _SPEND_SQL = """
     JOIN Accounts a     ON a.Accounts_Id = t.Accounts_Id
     JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id
     LEFT JOIN fx        ON fx.Currencies_Id_1 = a.Currencies_Id
-    WHERE t.Transfers_Id IS NULL
+    WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Transfers_Id IS NULL
       AND c.Categories_Type NOT IN ('Income', 'Transfer', 'Trading', 'Investment', 'Interest', 'Dividend')
       AND t.Date >= %(start)s AND t.Date <= %(end)s
     GROUP BY s.Categories_Id, cp.full_path
@@ -223,7 +223,7 @@ def category_transactions(text: str) -> str:
             JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id
             LEFT JOIN fx        ON fx.Currencies_Id_1 = a.Currencies_Id
             LEFT JOIN Payees p  ON p.Payees_Id = t.Payees_Id
-            WHERE t.Transfers_Id IS NULL AND t.Date >= %(start)s AND t.Date <= %(end)s
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Transfers_Id IS NULL AND t.Date >= %(start)s AND t.Date <= %(end)s
             ORDER BY t.Date
         """, conn, params={"start": start, "end": end})
     finally:

@@ -373,7 +373,7 @@ def get_income_expense(
         LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
         LEFT JOIN CategoryHierarchy cat ON s.Categories_Id = cat.Categories_Id
         JOIN Accounts a ON t.Accounts_Id = a.Accounts_Id
-        WHERE t.Date BETWEEN %(start_date)s AND %(end_date)s
+        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start_date)s AND %(end_date)s
           AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
           AND t.accounts_id_target IS NULL{acct}
     )
@@ -420,7 +420,7 @@ def get_top_categories(
     LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
     LEFT JOIN CategoryHierarchy cat ON s.Categories_Id = cat.Categories_Id
     JOIN Accounts a ON t.Accounts_Id = a.Accounts_Id
-    WHERE t.Date BETWEEN %(start_date)s AND %(end_date)s
+    WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start_date)s AND %(end_date)s
       AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
       AND t.accounts_id_target IS NULL
       AND COALESCE(cat.Categories_Type,'Uncategorized') = %(cat_type)s{acct}
@@ -544,7 +544,7 @@ def get_costs_by_broker(
     LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
     LEFT JOIN Categories c ON s.Categories_Id = c.Categories_Id
     LEFT JOIN CategoryHierarchy cat ON s.Categories_Id = cat.Categories_Id
-    WHERE t.Date BETWEEN %(start_date)s AND %(end_date)s
+    WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start_date)s AND %(end_date)s
       AND t.Accounts_Id_Target IS NULL
       AND SPLIT_PART(COALESCE(cat.Full_Path, ''), ' : ', 1) = 'Investment Expenses'
     """.replace("{fx}", day_fx_sql("t.Date"))
@@ -618,7 +618,7 @@ def get_savings_rate(months: int = Query(12)):
         LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
         LEFT JOIN CategoryHierarchy cat ON s.Categories_Id=cat.Categories_Id
         JOIN Accounts a ON t.Accounts_Id=a.Accounts_Id
-        WHERE a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
+        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
           AND t.accounts_id_target IS NULL
           AND t.Date >= (CURRENT_DATE - (%(months)s || ' months')::interval)
         GROUP BY 1
@@ -1419,7 +1419,7 @@ def get_income_expense_detail(
     LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
     LEFT JOIN CategoryHierarchy cat ON s.Categories_Id = cat.Categories_Id
     JOIN Accounts a ON t.Accounts_Id = a.Accounts_Id
-    WHERE t.Date BETWEEN %(start_date)s AND %(end_date)s
+    WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start_date)s AND %(end_date)s
       AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
       AND t.accounts_id_target IS NULL
     GROUP BY 1, 2, 3, 4
@@ -3318,7 +3318,7 @@ def get_budget_vs_actual(year: int = Query(2024), ref_years: int = Query(2)):
         JOIN Accounts a     ON a.Accounts_Id      = t.Accounts_Id
         JOIN Currencies cur ON cur.Currencies_Id  = a.Currencies_Id
         LEFT JOIN fx        ON fx.Currencies_Id_1 = a.Currencies_Id
-        WHERE t.Transfers_Id IS NULL
+        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Transfers_Id IS NULL
           AND c.Categories_Type NOT IN ('Income','Transfer','Trading','Investment','Interest','Dividend')
           AND EXTRACT(year FROM t.Date) >= EXTRACT(year FROM CURRENT_DATE) - %(ref_years)s
           AND EXTRACT(year FROM t.Date) <  EXTRACT(year FROM CURRENT_DATE)
@@ -3339,7 +3339,7 @@ def get_budget_vs_actual(year: int = Query(2024), ref_years: int = Query(2)):
         JOIN Accounts a     ON a.Accounts_Id      = t.Accounts_Id
         JOIN Currencies cur ON cur.Currencies_Id  = a.Currencies_Id
         LEFT JOIN fx        ON fx.Currencies_Id_1 = a.Currencies_Id
-        WHERE t.Transfers_Id IS NULL
+        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Transfers_Id IS NULL
           AND c.Categories_Type NOT IN ('Income','Transfer','Trading','Investment','Interest','Dividend')
           AND EXTRACT(year FROM t.Date) = %(year)s
         GROUP BY s.Categories_Id
@@ -3355,7 +3355,7 @@ def get_budget_vs_actual(year: int = Query(2024), ref_years: int = Query(2)):
         JOIN Accounts a     ON a.Accounts_Id      = t.Accounts_Id
         JOIN Currencies cur ON cur.Currencies_Id  = a.Currencies_Id
         LEFT JOIN fx        ON fx.Currencies_Id_1 = a.Currencies_Id
-        WHERE t.Transfers_Id IS NULL
+        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Transfers_Id IS NULL
           AND c.Categories_Type NOT IN ('Income','Transfer','Trading','Investment','Interest','Dividend')
           AND EXTRACT(year FROM t.Date) = %(year)s - 1
         GROUP BY s.Categories_Id
@@ -3425,7 +3425,7 @@ def _budget_carried(conn, year: int) -> dict[int, float]:
             FROM Splits s JOIN Transactions t ON t.Transactions_Id = s.Transactions_Id
             JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id JOIN Currencies cur ON cur.Currencies_Id = a.Currencies_Id
             LEFT JOIN fx ON fx.Currencies_Id_1 = a.Currencies_Id
-            WHERE t.Transfers_Id IS NULL AND s.Categories_Id = ANY(%s) AND t.Date >= make_date(%s, 1, 1) AND t.Date < make_date(%s, 1, 1)
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Transfers_Id IS NULL AND s.Categories_Id = ANY(%s) AND t.Date >= make_date(%s, 1, 1) AND t.Date < make_date(%s, 1, 1)
             GROUP BY 1, 2""", (ids, first, year))
         spent = {(int(c), int(y)): float(v or 0) for c, y, v in cur.fetchall()}
     for c in ids:
@@ -3510,7 +3510,7 @@ def get_annual_income(year: int = Query(2024)):
     JOIN Accounts     a  ON a.Accounts_Id      = t.Accounts_Id
     JOIN Currencies   cur ON cur.Currencies_Id = a.Currencies_Id
     LEFT JOIN fx          ON fx.Currencies_Id_1 = a.Currencies_Id
-    WHERE t.Transfers_Id IS NULL
+    WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Transfers_Id IS NULL
       AND c.Categories_Type IN ('Income','Dividend','Interest')
       AND EXTRACT(year FROM t.Date) = %(year)s
     """
@@ -3549,7 +3549,7 @@ def get_ytd_expense_transactions(year: int = Query(2024)):
     JOIN Currencies cur  ON cur.Currencies_Id   = a.Currencies_Id
     LEFT JOIN fx         ON fx.Currencies_Id_1  = a.Currencies_Id
     LEFT JOIN Payees p   ON p.Payees_Id         = t.Payees_Id
-    WHERE t.Transfers_Id IS NULL
+    WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Transfers_Id IS NULL
       AND cp.Categories_Type NOT IN ('Income','Transfer','Trading','Investment','Interest','Dividend')
       AND EXTRACT(year FROM t.Date) = %(year)s
     ORDER BY t.Date DESC, ABS(s.Amount) DESC
@@ -3685,7 +3685,7 @@ def _seasonal_rows(today, cutoff, acct_ids, covered_payees: set, covered_pairs: 
             JOIN Categories cat ON cat.Categories_Id = s.Categories_Id
             JOIN ch ON ch.Categories_Id = s.Categories_Id
             LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
-            WHERE t.Date > %(start)s AND t.Date <= %(today)s
+            WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date > %(start)s AND t.Date <= %(today)s
               AND t.Transfers_Id IS NULL
               AND NOT COALESCE(cat.Exclude_From_Forecast, FALSE)
               {acct_clause}
@@ -4585,7 +4585,7 @@ def get_category_breakdown(
         LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
         LEFT JOIN CategoryHierarchy cat ON s.Categories_Id = cat.Categories_Id
         JOIN Accounts a ON t.Accounts_Id = a.Accounts_Id
-        WHERE t.Date BETWEEN %(start_date)s AND %(end_date)s
+        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date BETWEEN %(start_date)s AND %(end_date)s
           AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
           AND t.accounts_id_target IS NULL
         GROUP BY 1, 2
@@ -5609,7 +5609,7 @@ def get_spending_by_payee(
     JOIN Currencies cur ON cur.Currencies_Id=a.Currencies_Id
     LEFT JOIN fx ON fx.Currencies_Id_1=a.Currencies_Id
     LEFT JOIN Payees py ON py.Payees_Id=t.Payees_Id
-    WHERE c.Categories_Type='Expense'
+    WHERE NOT COALESCE(t.Is_Draft, FALSE) AND c.Categories_Type='Expense'
       AND t.accounts_id_target IS NULL
       AND t.Date BETWEEN %(start_date)s AND %(end_date)s
       AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
@@ -5643,7 +5643,7 @@ def get_spending_trends(months: int = Query(12)):
     JOIN Accounts a ON a.Accounts_Id=t.Accounts_Id
     JOIN Currencies cur ON cur.Currencies_Id=a.Currencies_Id
     LEFT JOIN fx ON fx.Currencies_Id_1=a.Currencies_Id
-    WHERE cr.cat_type='Expense'
+    WHERE NOT COALESCE(t.Is_Draft, FALSE) AND cr.cat_type='Expense'
       AND t.accounts_id_target IS NULL
       AND a.Accounts_Type IN ('Cash','Checking','Savings','Credit Card','Loan','Other')
       AND t.Date >= (CURRENT_DATE - (%(months)s || ' months')::interval)
@@ -5677,7 +5677,7 @@ def get_savings_rate_detail(months: int = Query(24)):
         JOIN Accounts a     ON a.Accounts_Id      = t.Accounts_Id
         JOIN Currencies cur ON cur.Currencies_Id  = a.Currencies_Id
         LEFT JOIN fx        ON fx.Currencies_Id_1 = a.Currencies_Id
-        WHERE t.Transfers_Id IS NULL
+        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Transfers_Id IS NULL
           AND c.Categories_Type NOT IN ('Transfer','Trading','Investment')
           AND t.Date < DATE_TRUNC('month', CURRENT_DATE)
           AND t.Date >= DATE_TRUNC('month', CURRENT_DATE) - (%(months)s || ' months')::INTERVAL
@@ -6510,7 +6510,7 @@ def get_bank_interest_tax(year: int = Query(None), account_ids: Optional[str] = 
     JOIN Currencies   cur ON cur.Currencies_Id = a.Currencies_Id
     LEFT JOIN Payees  p   ON p.Payees_Id       = t.Payees_Id
     LEFT JOIN tax_splits ts ON ts.Transactions_Id = t.Transactions_Id
-    WHERE t.Transfers_Id IS NULL
+    WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Transfers_Id IS NULL
       AND a.Accounts_Type NOT IN ('Brokerage','Pension','Other Investment','Margin')
       AND EXTRACT(YEAR FROM t.Date) = %(year)s
     ORDER BY t.Date DESC, a.Accounts_Name
@@ -6688,7 +6688,7 @@ def _savings_last_period_df(conn) -> pd.DataFrame:
         LEFT JOIN Splits s   ON s.Transactions_Id = t.Transactions_Id
         LEFT JOIN Categories cat ON cat.Categories_Id = s.Categories_Id
         LEFT JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
-        WHERE a.Accounts_Type = 'Savings'
+        WHERE NOT COALESCE(t.Is_Draft, FALSE) AND a.Accounts_Type = 'Savings'
     ),
     NonEURAccounts AS (
         SELECT DISTINCT a.Accounts_Id, a.Currencies_Id
@@ -6864,7 +6864,7 @@ def get_savings_accounts(
     LEFT JOIN Categories cat ON cat.Categories_Id = s.Categories_Id
     JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
     LEFT JOIN Last_FXRates fx ON fx.Accounts_Id = t.Accounts_Id
-    WHERE a.Accounts_Type = 'Savings'
+    WHERE NOT COALESCE(t.Is_Draft, FALSE) AND a.Accounts_Type = 'Savings'
     ORDER BY t.Accounts_Id, t.Date
     """
     accounts_query = """
@@ -7737,8 +7737,7 @@ def _ensure_presets_table(cur):
             Preset_Name  VARCHAR(100) NOT NULL,
             Account_Ids  INTEGER[] NOT NULL DEFAULT '{}',
             Created_At   TIMESTAMP DEFAULT NOW(),
-            Updated_At   TIMESTAMP DEFAULT NOW(),
-            UNIQUE (Report_Scope, Preset_Name)
+            Updated_At   TIMESTAMP DEFAULT NOW()
         )
     """)
     global _PRESETS_READY
