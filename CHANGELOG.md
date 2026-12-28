@@ -6,6 +6,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ### Fixed
 - **Draft transactions no longer count in balances.** Recalculating the account balances included drafts you had not confirmed yet, so an account could show the draft's amount too early, or an old amount after you edited the draft. The Net Worth history, Dashboard, Year in Review and AI summaries leave drafts out as well.
+- **Year in Review: fewer wrong statements in the AI summary.** It could call a finished year still running, or say the savings rate fell when it had risen. The AI is now told both, and when no investment lost money.
 
 ## 2026-12-27
 

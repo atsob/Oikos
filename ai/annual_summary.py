@@ -392,7 +392,7 @@ def data_block(fig: dict) -> str:
     """The figures as the plain DATA block the model is given — every number it may use."""
     y, p = fig["year"], fig.get("prev")
     nw, cf, inv = fig["net_worth"], fig["cash_flow"], fig["investments"]
-    lines = [f"YEAR: {y}" + (f" (still running — figures to {fig['end']})" if fig["partial"] else "")]
+    lines = [f"YEAR: {y}" + (f" (still running — figures to {fig['end']})" if fig["partial"] else " (complete, from January to December)")]
     if fig.get("accounts_key"):
         lines.append(f"ACCOUNTS: only the accounts of the set \"{fig.get('preset_name') or 'chosen accounts'}\", not all of the household's")
     if nw["start"] is not None:
@@ -419,6 +419,10 @@ def data_block(fig: dict) -> str:
                else f"SPENDING AND TAX TOGETHER WERE MORE THAN INCOME AND INTEREST, BY {_eur(-_f(cf['net']))}")]
     if cf["savings_rate"] is not None:
         lines.append(f"SAVINGS RATE: {cf['savings_rate']:.1f}% of income")
+        if p and p.get("savings_rate") is not None:       # which way it went, for the same reason
+            now, then = round(cf["savings_rate"], 1), round(p["savings_rate"], 1)
+            lines.append("THE SAVINGS RATE " + (f"IMPROVED: IT ROSE FROM {then:.1f}% IN {p['year']} TO {now:.1f}%" if now > then else
+                                                 f"GOT WORSE: IT FELL FROM {then:.1f}% IN {p['year']} TO {now:.1f}%" if now < then else f"IS THE SAME AS IN {p['year']}"))
     lines += [f"INVESTMENT RESULT (price moves, currency and income from investments): {_signed(inv['result'])}",
               f"  of which realised by selling: {_signed(inv.get('realized'))}; from currency moves: {_signed(inv.get('fx'))}",
               f"DIVIDENDS AND INTEREST FROM INVESTMENTS: {_eur(inv['dividends'])}"]
@@ -426,6 +430,8 @@ def data_block(fig: dict) -> str:
         lines.append("BEST INVESTMENTS: " + "; ".join(f"{b['name']} {_signed(b['pnl'])}" for b in inv["best"][:3]))
     if inv["worst"]:
         lines.append("WORST INVESTMENTS: " + "; ".join(f"{w['name']} {_signed(w['pnl'])}" for w in inv["worst"][:3]))
+    elif inv["best"]:
+        lines.append(f"WORST INVESTMENTS: none, no investment lost money in {y}")
     cats = fig["categories"]
     if cats["top"]:
         lines.append("LARGEST SPENDING CATEGORIES: " + "; ".join(f"{c['category']} {_eur(c['total'])}" for c in cats["top"][:5]))
@@ -464,12 +470,13 @@ SYSTEM_PROMPT = textwrap.dedent("""\
        investments by name, compared with the year before when given.
     4. Spending: the largest categories and the categories that grew or fell most.
     5. Next year: two or three concrete things worth watching, each following from a figure above
-       (for example a category that grew, a savings rate that fell, open Plan steps).
+       (for example a category that grew, a large loss, open Plan steps).
 
     Rules:
     - Use only numbers that appear in the DATA block, written as they appear there. Never calculate,
       estimate or invent a number, a percentage or a comparison that is not in the DATA block.
-    - If the year is still running, say once that the figures are to date.
+    - Only if the YEAR line says "still running", say once that the figures are to date. A complete year is over: never call it running.
+    - Say that the savings rate rose or fell exactly as the DATA says. If it rose, never call it declining.
     - If an ACCOUNTS line is given, say once, in the first paragraph, which set of accounts the review covers.
     - Tax is not spending. Say that spending was more than income only if the DATA says so.
     - Say nothing about years that are not in the DATA block (no "first time in years").
