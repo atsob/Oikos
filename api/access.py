@@ -103,6 +103,7 @@ RULES: list[Rule] = [
     _r("POST", r"^/api/reports/goals$", write=True),
     _r("POST", r"^/api/reports/(portfolio-presets|custom-report-presets)$", write=True),
     _r("DELETE", r"^/api/reports/(portfolio-presets|custom-report-presets)/\d+$", write=True),
+    _r("PUT", r"^/api/reports/portfolio-presets/\d+$", write=True),
     _r("DELETE", r"^/api/reports/goals/\d+$", write=True),
     _r("POST", r"^/api/reports/budgets(/carry-over)?$", write=True),
     _r("DELETE", r"^/api/reports/budgets/\d+$", write=True),

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect, useContext, createContext, Fragment } from 'react'
 import type { CountryExposureCountry, TaxReturnLine, TaxReturnResult } from '@/lib/api'
+import { getPref, setPref } from '@/lib/preferences'
 import { usePersist, useLiveRefetchInterval, useGridColumnState, useGridApi, useGridFilterState, useGridScrollState, useScrollRestore, useMainScrollRestore, useSettings } from '@/lib/hooks'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
@@ -31,7 +32,7 @@ import {
   getBondSchedule, getBondIncome, type BondIncome, getFundsFlow, getBenchmarkCandidates, getBenchmark, getCorrelation, getSavingsAccounts,
   getSavingsForecast, getSavingsRecommendations,
   getDividendsTracker, getDividendsForecast, getDividendRecommendations, getAccounts, getCryptoTax,
-  getPortfolioPresets, upsertPortfolioPreset, deletePortfolioPreset, getMonteCarlo,
+  getPortfolioPresets, upsertPortfolioPreset, renamePortfolioPreset, deletePortfolioPreset, getMonteCarlo,
   getIncomeExpenseFull, getCostsByBroker,
   getCustomReportPresets, saveCustomReportPreset, deleteCustomReportPreset,
   getCustomReportFilterData, runCustomReport, runCustomReportDrillDown, runCustomReportInvestmentDrillDown,
@@ -5426,6 +5427,8 @@ function PortfolioPresetBar({ reportScope, eligibleTypes, onChange, selectionKey
   const [nameInput, setNameInput] = useState('')
   const [draftIds, setDraftIds] = useState<Set<number> | null>(null)
   const [showInactive, setShowInactive] = useState(false)
+  const [renamingTo, setRenamingTo] = useState<string | null>(null)      // until the list and the choice both have the new name
+  const qc = useQueryClient()
 
   // A stable empty-array default matters here: while the query is still loading,
   // `data` is undefined — destructuring a fresh `[]` literal every render would give
@@ -5460,6 +5463,8 @@ function PortfolioPresetBar({ reportScope, eligibleTypes, onChange, selectionKey
     return m
   }, [presetList])
 
+  if (renamingTo !== null && selPreset === renamingTo && renamingTo in presetMap) setRenamingTo(null)
+
   const savedIds = selPreset === FULL_PORTFOLIO ? eligibleAccounts.map(a => Number(a.id)) : (presetMap[selPreset] ?? [])
   const currentIds = draftIds ?? new Set(savedIds)
   // A Margin account's cash is the broker's cash, its positions are at market, and its "Margin financing" account holds minus the open cost: cash + positions + financing is the
@@ -5477,9 +5482,10 @@ function PortfolioPresetBar({ reportScope, eligibleTypes, onChange, selectionKey
   // A remembered selection that is not a preset of this scope (deleted, or remembered under another scope) would mean "no accounts" and an empty report:
   // once the presets have loaded, fall back to the Full Portfolio (a preset just saved is already in the list: it is refetched before it is selected).
   useEffect(() => {
+    if (renamingTo !== null) return
     if (presetsLoaded && selPreset !== FULL_PORTFOLIO && !(selPreset in presetMap)) setSelPreset(FULL_PORTFOLIO)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [presetsLoaded, selPreset, presetMap])
+  }, [presetsLoaded, selPreset, presetMap, renamingTo])
 
   useEffect(() => {
     // A saved preset's account list lives in `presets` (a real network fetch, never
@@ -5493,6 +5499,7 @@ function PortfolioPresetBar({ reportScope, eligibleTypes, onChange, selectionKey
     // not two-plus. Full Portfolio needs no such gate — its `onChange(undefined)`
     // doesn't depend on presetMap at all.
     if (selPreset !== FULL_PORTFOLIO && !presetsLoaded) return
+    if (selPreset !== FULL_PORTFOLIO && !(selPreset in presetMap)) return      // being renamed, or about to fall back to the Full Portfolio
     onChange(selPreset === FULL_PORTFOLIO ? undefined : withFinancing(Array.from(currentIds)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selPreset, presetMap, presetsLoaded, accounts])
@@ -5514,6 +5521,23 @@ function PortfolioPresetBar({ reportScope, eligibleTypes, onChange, selectionKey
     setSelPreset(name)
     setDraftIds(null)
     onChange(withFinancing(ids))
+  }
+
+  // Same preset, same accounts, another name: every report it is chosen in keeps it, and so do its Year in Review summaries.
+  const newName = nameInput.trim()
+  const canRename = selPreset !== FULL_PORTFOLIO && newName !== '' && newName !== FULL_PORTFOLIO && newName !== selPreset
+  const handleRename = async () => {
+    const match = presetList.find(p => p.preset_name === selPreset)
+    if (!match || !canRename) return
+    setRenamingTo(newName)
+    try {
+      const done = await renamePortfolioPreset(match.preset_id, newName)
+      for (const k of done.choices) if (getPref<string>(k, '') === done.old_name) setPref(k, done.name)
+      await qc.invalidateQueries({ queryKey: ['portfolio-presets'] })
+    } catch (e) {
+      setRenamingTo(null)
+      alert((e as { response?: { data?: { detail?: string } } }).response?.data?.detail ?? 'The preset could not be renamed.')
+    }
   }
 
   const handleDelete = async () => {
@@ -5544,9 +5568,13 @@ function PortfolioPresetBar({ reportScope, eligibleTypes, onChange, selectionKey
               ))}
             </select>
             {canWrite && (<>
-              <input className="rounded border border-slate-300 px-2 py-1 text-sm flex-1 min-w-[160px]" placeholder="Name to save as…"
+              <input className="rounded border border-slate-300 px-2 py-1 text-sm flex-1 min-w-[160px]" placeholder="Name to save as, or new name…"
                 value={nameInput} onChange={e => setNameInput(e.target.value)} />
               <button onClick={handleSave} className="px-3 py-1.5 text-xs rounded bg-blue-600 text-white font-medium hover:bg-blue-700">💾 Save</button>
+              <Tooltip text="Gives the chosen preset the name you typed. Save makes a second preset instead.">
+                <button onClick={handleRename} disabled={!canRename || renamingTo !== null}
+                  className="px-3 py-1.5 text-xs rounded bg-slate-100 text-slate-700 font-medium hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed">✏️ Rename</button>
+              </Tooltip>
               <button onClick={handleDelete} disabled={selPreset === FULL_PORTFOLIO}
                 className="px-3 py-1.5 text-xs rounded bg-red-50 text-red-600 font-medium hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed">🗑️ Delete</button>
             </>)}

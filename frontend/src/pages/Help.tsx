@@ -799,7 +799,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           income and spending from the cash, checking, savings, credit-card, loan and other accounts (transfers between your own accounts left out),
           and the investment result and dividends from every account that holds securities. The <b>Account Preset</b> picker above the tab — the same
           presets as Net Worth, with a choice of its own — limits every figure to the preset's accounts; each preset has its own AI summary, and the
-          Plan, which belongs to no account, is shown with Full Portfolio only. Private funds are not included.
+          Plan, which belongs to no account, is shown with Full Portfolio only. When you add an account to a preset or take one out, the summaries of the years in which
+          that account has nothing stay as they are; for the other years the tab names the account and suggests <b>Re-run AI</b>. Private funds are not included.
         </P>
         <Note>
           <b>The AI summary and Re-run AI.</b> The AI (your local model, or Claude if <code>AI_PROVIDER</code> is <code>anthropic</code>) writes five short paragraphs
@@ -842,7 +843,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <Note>
           <b>⚙️ Account Preset</b> lets you save a specific set of accounts under a name and switch between
           them — pick "Full Portfolio" (the default) to include everything, or save your current checkbox
-          selection as a named preset to quickly re-apply it later. Presets are shared with Inv. Portfolio
+          selection as a named preset to quickly re-apply it later. To rename one, choose it, type the new name and click <b>✏️ Rename</b>: the reports
+          that use it keep it, and so do its Year in Review summaries. Presets are shared with Inv. Portfolio
           but each report keeps its own separate list of saved names. <b>Show inactive accounts</b> (on by
           default here, since this is a historical report) controls whether closed accounts' past balances
           count — turning it off will understate historical change if a closed account held real money at some

@@ -466,6 +466,7 @@ def _run_startup_migrations():
            )""",
         "ALTER TABLE AI_Annual_Summaries ADD COLUMN IF NOT EXISTS Accounts_Key TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE AI_Annual_Summaries ADD COLUMN IF NOT EXISTS Preset_Name TEXT",
+        "ALTER TABLE AI_Annual_Summaries ADD COLUMN IF NOT EXISTS Preset_Id INTEGER",      # which preset, whatever its name is by now
         """DO $$ DECLARE pk TEXT; BEGIN
                SELECT c.conname INTO pk FROM pg_constraint c WHERE c.conrelid = 'ai_annual_summaries'::regclass AND c.contype = 'p'
                       AND array_length(c.conkey, 1) = 1;

@@ -7799,6 +7799,58 @@ def upsert_portfolio_preset(data: dict):
         conn.close()
 
 
+# The reports that offer the presets of a scope each remember their own choice, by the preset's name (usePersist preset_sel_…)
+_PRESET_CHOICES = {"net_worth": ("net_worth", "year_review", "inv_tax", "retirement")}
+
+
+@router.put("/portfolio-presets/{preset_id}")
+def rename_portfolio_preset(preset_id: int, data: dict):
+    """Give a preset another name. The reports it is chosen in keep it, and so do its Year in Review summaries."""
+    name = str(data.get("name") or "").strip()
+    if not name or name == "Full Portfolio":
+        raise HTTPException(400, "Enter a name (not 'Full Portfolio')")
+    if len(name) > 100:
+        raise HTTPException(400, "A preset name can have up to 100 characters")
+    from psycopg2.errors import UniqueViolation
+    owner = owner_now()
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        _ensure_presets_table(cur)
+        cur.execute("SELECT Preset_Name, Report_Scope FROM Portfolio_Presets WHERE Preset_Id = %s AND Owner_Users_Id IS NOT DISTINCT FROM %s FOR UPDATE",
+                    (preset_id, owner))
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(404, "That preset no longer exists")
+        old, scope = row
+        keys = [f"preset_sel_{k}" for k in _PRESET_CHOICES.get(scope, (scope,))]
+        if name != old:
+            try:
+                cur.execute("UPDATE Portfolio_Presets SET Preset_Name = %s, Updated_At = NOW() WHERE Preset_Id = %s", (name, preset_id))
+            except UniqueViolation:
+                raise HTTPException(409, f"There is already a preset named '{name}'")
+            if scope == "net_worth":
+                from ai.annual_summary import preset_renamed
+                cur.execute("SELECT to_regclass('ai_annual_summaries')")
+                if cur.fetchone()[0]:
+                    preset_renamed(cur, preset_id, old, name)
+            # whoever uses this preset: its owner, or for the household's the admins and the read-only users who see the household's
+            who = ("Users_Id = %s" if owner is not None else
+                   "(Users_Id IS NULL OR Users_Id IN (SELECT Users_Id FROM Users WHERE Role = 'admin' OR (Role = 'readonly' AND Shares_Household)))")
+            cur.execute(f"UPDATE User_Preferences SET Pref_Value = to_jsonb(%s::text), Updated_At = NOW() WHERE Pref_Key = ANY(%s) AND Pref_Value = to_jsonb(%s::text) AND {who}",
+                        (name, keys, old, *([owner] if owner is not None else [])))
+        conn.commit()
+        return {"preset_id": preset_id, "name": name, "old_name": old, "choices": keys}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(500, str(e))
+    finally:
+        conn.close()
+
+
 @router.delete("/portfolio-presets/{preset_id}")
 def delete_portfolio_preset(preset_id: int):
     conn = get_connection()
@@ -8805,7 +8857,8 @@ def get_year_review(year: Optional[int] = Query(None), fresh: bool = Query(False
         year = today.year if today.month == 12 or today.year - 1 < first_year else today.year - 1
     if year > today.year or year < first_year:
         raise HTTPException(400, f"Choose a year from {first_year} to {today.year}")
-    s = load(year, key)
+    allowed = scope_now()
+    s = load(year, key, preset_name, allowed)
     running, error = _yr_state(year, key)
     try:
         # A summary finished since this process last worked the figures out: work them out again, so "changed since" compares like with like
@@ -8819,8 +8872,9 @@ def get_year_review(year: Optional[int] = Query(None), fresh: bool = Query(False
     if s:
         summary = {"text": s["text"], "generated_at": s["generated_at"], "changed": changed_since(s["figures"], fig),
                    "written_partial": bool((s["figures"] or {}).get("partial")),
-                   "written_to": (s["figures"] or {}).get("end"), "preset_name": s.get("preset_name")}
-    return {"year": year, "years": years, "with_summary": years_with_summary(key), "figures": fig, "summary": summary,
+                   "written_to": (s["figures"] or {}).get("end"), "preset_name": s.get("preset_name"),
+                   "accounts_added": s["accounts_added"], "accounts_removed": s["accounts_removed"]}
+    return {"year": year, "years": years, "with_summary": years_with_summary(key, preset_name, allowed), "figures": fig, "summary": summary,
             "running_since": running, "last_error": error}
 
 

@@ -4,9 +4,13 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ## 2026-12-28
 
+### Added
+- **Rename an Account Preset.** Choose the preset, type the new name and click *Rename*. The reports that use it keep it, and so do its Year in Review summaries.
+
 ### Fixed
 - **Draft transactions no longer count in balances.** Recalculating the account balances included drafts you had not confirmed yet, so an account could show the draft's amount too early, or an old amount after you edited the draft. The Net Worth history, Dashboard, Year in Review and AI summaries leave drafts out as well.
 - **Year in Review: fewer wrong statements in the AI summary.** It could call a finished year still running, or say the savings rate fell when it had risen. The AI is now told both, and when no investment lost money.
+- **Year in Review: AI summaries stay when you change an Account Preset.** Adding an account to a preset, or taking one out, hid all of the preset's AI summaries. Now the summaries of years in which that account has nothing stay as they are. For the other years, the tab names the account and suggests running the AI again.
 
 ## 2026-12-27
 

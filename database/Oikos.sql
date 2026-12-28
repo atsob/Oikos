@@ -1153,6 +1153,7 @@ CREATE TABLE IF NOT EXISTS Card_Interest_Rates (
 CREATE TABLE IF NOT EXISTS AI_Annual_Summaries (
     Year         INTEGER NOT NULL,
     Accounts_Key TEXT NOT NULL DEFAULT '',
+    Preset_Id    INTEGER,
     Preset_Name  TEXT,
     Generated_At TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     Summary_Text TEXT NOT NULL,
@@ -1279,6 +1280,16 @@ CREATE TABLE IF NOT EXISTS app_settings (
 -- =============================================================================
 -- IMPORT SUPPORT TABLES
 -- =============================================================================
+
+-- Transactions deleted by Import & Reconcile, kept whole (with their splits) so the import can be undone.
+CREATE TABLE IF NOT EXISTS Import_Deleted_Transactions (
+    Id              SERIAL PRIMARY KEY,
+    Session_Id      INTEGER,
+    Transactions_Id INTEGER,
+    Tx              JSONB NOT NULL,
+    Splits          JSONB NOT NULL,
+    Deleted_At      TIMESTAMP DEFAULT NOW()
+);
 
 CREATE TABLE IF NOT EXISTS import_ignored_records (
     source     TEXT        NOT NULL,

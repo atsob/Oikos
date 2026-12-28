@@ -396,7 +396,8 @@ export interface YearReviewFigures {
 }
 export interface YearReview {
   year: number; years: number[]; with_summary: number[]; figures: YearReviewFigures
-  summary: { text: string; generated_at: string | null; changed: string[]; written_partial: boolean; written_to: string | null; preset_name?: string | null } | null
+  summary: { text: string; generated_at: string | null; changed: string[]; written_partial: boolean; written_to: string | null; preset_name?: string | null
+             accounts_added?: string[]; accounts_removed?: string[] } | null
   running_since: string | null; last_error: string | null
 }
 // accountIds: an Account Preset's accounts (undefined = every account), with its own stored summary; presetName labels it
@@ -1575,6 +1576,9 @@ export const getPortfolioPresets = (reportScope: string = 'inv_performance') =>
 
 export const upsertPortfolioPreset = (name: string, accountIds: number[], reportScope: string = 'inv_performance') =>
   api.post('/reports/portfolio-presets', { name, account_ids: accountIds, report_scope: reportScope }).then(r => r.data)
+
+export const renamePortfolioPreset = (presetId: number, name: string): Promise<{ preset_id: number; name: string; old_name: string; choices: string[] }> =>
+  api.put(`/reports/portfolio-presets/${presetId}`, { name }).then(r => r.data)
 
 export const deletePortfolioPreset = (presetId: number) =>
   api.delete(`/reports/portfolio-presets/${presetId}`).then(r => r.data)

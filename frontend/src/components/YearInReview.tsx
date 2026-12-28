@@ -75,6 +75,12 @@ function AiSummary({ data, onRun, starting, scopeLabel }: { data: YearReview; on
   const { year, summary, running_since, last_error, figures } = data
   const running = !!running_since || starting
   const yearDone = !figures.partial
+  // Only accounts that count in this year: one added to the preset with later entries changes nothing here
+  const added = summary?.accounts_added ?? [], removed = summary?.accounts_removed ?? []
+  const presetChange = [
+    added.length ? `Written before ${added.join(', ')} ${added.length > 1 ? 'were' : 'was'} added to this preset.` : '',
+    removed.length ? `Written when ${removed.join(', ')} ${removed.length > 1 ? 'were' : 'was'} still in this preset.` : '',
+  ].filter(Boolean).join(' ')
   return (
     <div className="rounded-lg border border-violet-200 bg-violet-50/40 p-4 space-y-3">
       <div className="flex items-center gap-2 flex-wrap">
@@ -111,7 +117,10 @@ function AiSummary({ data, onRun, starting, scopeLabel }: { data: YearReview; on
         <Notice level="critical">The last run did not finish: {last_error}</Notice>
       )}
 
-      {summary && !running && summary.changed.length > 0 && (
+      {summary && !running && presetChange && (
+        <Notice>{presetChange} Re-run AI to write the text for the accounts the preset has now.</Notice>
+      )}
+      {summary && !running && !presetChange && summary.changed.length > 0 && (
         <Notice>
           Since this was written, the {summary.changed.join(', ')} figure{summary.changed.length > 1 ? 's have' : ' has'} changed
           — late statements, transactions, dividends or prices. Re-run AI to bring the text up to date.

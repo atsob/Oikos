@@ -32,6 +32,7 @@ _CREATE_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS AI_Annual_Summaries (
     Year         INTEGER NOT NULL,
     Accounts_Key TEXT NOT NULL DEFAULT '',
+    Preset_Id    INTEGER,
     Preset_Name  TEXT,
     Generated_At TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     Summary_Text TEXT NOT NULL,
@@ -52,6 +53,9 @@ def ensure_table(conn=None):
     try:
         with conn.cursor() as cur:
             cur.execute(_CREATE_TABLE_SQL)
+            cur.execute("SELECT 1 FROM information_schema.columns WHERE table_name = 'ai_annual_summaries' AND column_name = 'preset_id'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE AI_Annual_Summaries ADD COLUMN IF NOT EXISTS Preset_Id INTEGER")
         conn.commit()
     finally:
         if own:
@@ -506,46 +510,124 @@ def generate_text(fig: dict) -> str:
     return checked_text(write, prompt, data)
 
 
+def _preset_id(cur, name: str | None) -> int | None:
+    """The current user's Account Preset of this name (Year in Review uses the Net Worth presets)."""
+    if not name:
+        return None
+    from api.access import owner_now
+    cur.execute("SELECT Preset_Id FROM Portfolio_Presets WHERE Report_Scope = 'net_worth' AND Preset_Name = %s AND Owner_Users_Id IS NOT DISTINCT FROM %s",
+                (name, owner_now()))
+    row = cur.fetchone()
+    return row[0] if row else None
+
+
+# A summary belongs to a preset by the preset's id, so renaming the preset changes nothing. One without an id (written before ids were
+# kept) or whose preset was deleted belongs to the preset that has its name. Parameters: preset id, name.
+_OF_PRESET = """(s.Preset_Id = %s OR (s.Preset_Name = %s AND NOT EXISTS (SELECT 1 FROM Portfolio_Presets p WHERE p.Preset_Id = s.Preset_Id)))"""
+
+
+def preset_renamed(cur, preset_id: int, old_name: str, new_name: str) -> None:
+    """Called when a Net Worth preset is renamed, inside that transaction: its summaries stay with it under the new name."""
+    cur.execute(f"UPDATE AI_Annual_Summaries s SET Preset_Id = %s, Preset_Name = %s WHERE s.Accounts_Key <> '' AND {_OF_PRESET}",
+                (preset_id, new_name, preset_id, old_name))
+
+
 def save(year: int, text: str, fig: dict) -> None:
     conn = get_connection()
     try:
         ensure_table(conn)
         with conn.cursor() as cur:
+            preset_id = (fig.get("preset_id") or _preset_id(cur, fig.get("preset_name"))) if fig.get("accounts_key") else None
+            name = fig.get("preset_name")
+            if preset_id:                                    # renamed while the AI was writing
+                cur.execute("SELECT Preset_Name FROM Portfolio_Presets WHERE Preset_Id = %s", (preset_id,))
+                name = (cur.fetchone() or [name])[0]
             cur.execute("""
-                INSERT INTO AI_Annual_Summaries (Year, Accounts_Key, Preset_Name, Summary_Text, Figures, Generated_At)
-                VALUES (%s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP)
-                ON CONFLICT (Year, Accounts_Key) DO UPDATE SET Preset_Name = EXCLUDED.Preset_Name, Summary_Text = EXCLUDED.Summary_Text,
+                INSERT INTO AI_Annual_Summaries (Year, Accounts_Key, Preset_Id, Preset_Name, Summary_Text, Figures, Generated_At)
+                VALUES (%s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP)
+                ON CONFLICT (Year, Accounts_Key) DO UPDATE SET Preset_Id = EXCLUDED.Preset_Id, Preset_Name = EXCLUDED.Preset_Name, Summary_Text = EXCLUDED.Summary_Text,
                                                                Figures = EXCLUDED.Figures, Generated_At = CURRENT_TIMESTAMP
-            """, (year, fig.get("accounts_key") or "", fig.get("preset_name"), text, json.dumps(fig)))
+            """, (year, fig.get("accounts_key") or "", preset_id, name, text, json.dumps(fig)))
         conn.commit()
     finally:
         conn.close()
 
 
-def load(year: int, key: str = "") -> dict | None:
+def _stored_keys(key: str, preset_name: str | None = None, allowed=None) -> dict[int, tuple[str, list[int]]]:
+    """{year: (the stored key of the summary to show for these accounts, the accounts that make it out of date)}.
+
+    A summary written for exactly these accounts comes first. After accounts were added to or taken out of an Account Preset, the
+    preset's earlier summary (see _OF_PRESET) is used: an account that has nothing in a year (its first entry is later, or it was
+    empty before the year it is compared with) changes nothing in that year's figures, so the summary stays as it is; the other
+    accounts are returned, and the tab says that the summary was written without, or with, them. allowed: the accounts a
+    restricted user may see — a summary that covers any other account is never used."""
     conn = get_connection()
     try:
         ensure_table(conn)
         with conn.cursor() as cur:
+            cur.execute("SELECT Year FROM AI_Annual_Summaries WHERE Accounts_Key = %s", (key,))
+            found = {r[0]: (key, []) for r in cur.fetchall()}
+            if not key or not preset_name:
+                return found
+            now = set(_ids(key))
+            cur.execute(f"""SELECT s.Year, s.Accounts_Key FROM AI_Annual_Summaries s
+                            WHERE {_OF_PRESET} AND s.Accounts_Key NOT IN ('', %s) ORDER BY s.Generated_At DESC""",
+                        (_preset_id(cur, preset_name), preset_name, key))
+            older = [(y, k, now ^ set(_ids(k))) for y, k in cur.fetchall()
+                     if y not in found and (allowed is None or set(_ids(k)) <= set(allowed))]
+            if not older:
+                return found
+            differ = sorted(set().union(*(d for _, _, d in older)))
+            cur.execute("""
+                SELECT e.Accounts_Id, MIN(e.Date), MAX(e.Date),
+                       ABS(COALESCE((SELECT SUM(t.Total_Amount) FROM Transactions t WHERE t.Accounts_Id = e.Accounts_Id AND NOT COALESCE(t.Is_Draft, FALSE)), 0)) < 0.005
+                       AND NOT EXISTS (SELECT 1 FROM Holdings h WHERE h.Accounts_Id = e.Accounts_Id AND ABS(h.Quantity) > 0.000001)
+                FROM (SELECT Accounts_Id, Date FROM Transactions WHERE Accounts_Id = ANY(%s) AND NOT COALESCE(Is_Draft, FALSE)
+                      UNION ALL SELECT Accounts_Id, Date FROM Investments WHERE Accounts_Id = ANY(%s)) e
+                GROUP BY e.Accounts_Id""", (differ, differ))
+            life = {r[0]: r[1:] for r in cur.fetchall()}
+    finally:
+        conn.close()
+
+    def counts(acct: int, year: int) -> bool:
+        if acct not in life:
+            return False                                     # nothing was ever entered in it
+        first, last, empty = life[acct]
+        return first <= date(year, 12, 31) and not (empty and last < date(year - 1, 1, 1))      # the year before is compared with
+
+    for y, k, d in older:                                    # newest first; one that the change does not touch wins
+        matter = sorted(x for x in d if counts(x, y))
+        if y not in found or (found[y][1] and not matter):
+            found[y] = (k, matter)
+    return found
+
+
+def load(year: int, key: str = "", preset_name: str | None = None, allowed=None) -> dict | None:
+    """The summary to show for these accounts (see _stored_keys); accounts_added / accounts_removed name the accounts the preset
+    gained or lost since it was written that count in the year."""
+    got = _stored_keys(key, preset_name, allowed).get(year)
+    if not got:
+        return None
+    stored, matter = got
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
             cur.execute("SELECT Summary_Text, Generated_At, Figures, Preset_Name FROM AI_Annual_Summaries WHERE Year = %s AND Accounts_Key = %s",
-                        (year, key))
+                        (year, stored))
             row = cur.fetchone()
+            cur.execute("SELECT Accounts_Id, Accounts_Name FROM Accounts WHERE Accounts_Id = ANY(%s) ORDER BY Accounts_Name", (matter,))
+            names = cur.fetchall()
     finally:
         conn.close()
     if not row:
         return None
-    return {"text": row[0], "generated_at": row[1].isoformat(timespec="minutes") if row[1] else None, "figures": row[2], "preset_name": row[3]}
+    now = set(_ids(key) or [])
+    return {"text": row[0], "generated_at": row[1].isoformat(timespec="minutes") if row[1] else None, "figures": row[2], "preset_name": row[3],
+            "accounts_added": [n for i, n in names if i in now], "accounts_removed": [n for i, n in names if i not in now]}
 
 
-def years_with_summary(key: str = "") -> list[int]:
-    conn = get_connection()
-    try:
-        ensure_table(conn)
-        with conn.cursor() as cur:
-            cur.execute("SELECT Year FROM AI_Annual_Summaries WHERE Accounts_Key = %s ORDER BY Year DESC", (key,))
-            return [r[0] for r in cur.fetchall()]
-    finally:
-        conn.close()
+def years_with_summary(key: str = "", preset_name: str | None = None, allowed=None) -> list[int]:
+    return sorted(_stored_keys(key, preset_name, allowed), reverse=True)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -656,7 +738,18 @@ def run(year: int | None = None, account_ids=None, preset_name: str | None = Non
     Account Preset, and store it with its figures."""
     year = year or date.today().year - 1
     log.info("Annual AI summary for %s%s…", year, f" ({preset_name or 'chosen accounts'})" if account_ids else "")
+    if account_ids and preset_name:                          # now: the preset may be renamed while the AI writes
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                preset_id = _preset_id(cur, preset_name)
+        finally:
+            conn.close()
+    else:
+        preset_id = None
     fig = compute_figures(year, account_ids, preset_name)
+    if preset_id:
+        fig["preset_id"] = preset_id
     text = generate_text(fig)
     if not text:
         raise RuntimeError("the AI returned no text")
