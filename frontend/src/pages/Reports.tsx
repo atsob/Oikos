@@ -158,7 +158,9 @@ function WithCopy({ children, scrollKey }: { children: React.ReactNode; scrollKe
     : children
   return (
     <div className="space-y-2" ref={ref}>
-      {content}
+      {React.isValidElement(children) && children.type === 'table'      // a table with no box of its own scrolls by itself, not the page with it
+        ? <div className="overflow-x-auto" ref={scrollKey ? scroll.ref : undefined} onScroll={scrollKey ? scroll.onScroll : undefined}>{children}</div>
+        : content}
       <button onClick={copy} className={`no-print flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium transition-colors ${copied ? 'bg-green-600 text-white' : 'bg-slate-700 text-white hover:bg-slate-800'}`}>
         {copied ? '✓ Copied!' : '📋 Copy to Excel'}
       </button>
@@ -3005,7 +3007,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(9.25rem,1fr))] gap-3">
         <KpiCard label="Portfolio Value" value={fmtEur(totalValue)} color="text-blue-700" tooltip="Current market value of all investment holdings across all accounts, converted to EUR." />
         <KpiCard label={`P&L (${winLabel})`} value={fmtEur(totalPnl)} color={totalPnl >= 0 ? 'text-green-700' : 'text-red-600'} tooltip={`Total profit or loss for the ${winLabel} window — includes both unrealized mark-to-market changes and any realized gains.`}
           subtitleNode={(showPct && totalPnlPct != null) || (totalMkt != null && totalFx != null) ? (
@@ -3554,7 +3556,7 @@ function RiskMetricsTab({ accountIds }: { accountIds?: number[] }) {
           <label className="block text-xs font-medium text-slate-600 mb-1">
             <Tooltip text="How many calendar days of price history to use. Longer windows smooth out short-term noise but may include outdated market regimes.">Lookback</Tooltip>
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {([LB_YTD, 91, 182, 365, 730, 1095, 1825, 3650, LB_ALL] as const).map(d => (
               <button key={d} onClick={() => setLookback(d)}
                 className={`px-2 py-1 text-xs rounded border ${lookback === d ? 'bg-blue-600 text-white border-blue-600' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
@@ -4375,7 +4377,7 @@ function PerformanceTab({ accountIds }: { accountIds?: number[] }) {
           <label className="text-xs text-slate-500 block mb-1">
             <Tooltip text="Which time window to measure P&L over. Daily = today vs yesterday's close; WTD/MTD/QTD/YTD = since the start of the current week/month/quarter/year; All-Time = since first purchase.">Period</Tooltip>
           </label>
-          <div className="flex rounded border border-slate-300 overflow-hidden text-xs">
+          <div className="flex flex-wrap rounded border border-slate-300 overflow-hidden text-xs">
             {([
               ['Daily',    'Change since yesterday\'s close'],
               ['WTD',      'Week-to-date: since Monday\'s open'],
@@ -5203,7 +5205,7 @@ export function BenchmarkTab({ accountIds, keyPrefix = 'bench', defaultYtd = fal
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           <label className="text-xs text-slate-500"><Tooltip text="Compare against any number of market indexes/securities and/or other accounts' own holdings-weighted performance, all plotted together.">Compare vs</Tooltip></label>
           {effectiveTargets.map((t, i) => (
             <span key={`${t.type}-${t.id}`} className="inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-full text-xs bg-slate-100 text-slate-700">
@@ -5213,7 +5215,7 @@ export function BenchmarkTab({ accountIds, keyPrefix = 'bench', defaultYtd = fal
             </span>
           ))}
           {(availableIndexes.length > 0 || availableAccounts.length > 0) && (
-            <select className="rounded border border-slate-300 px-2 py-1 text-xs bg-white text-slate-500"
+            <select className="max-w-full rounded border border-slate-300 px-2 py-1 text-xs bg-white text-slate-500"
               value="" onChange={e => addTarget(e.target.value)}>
               <option value="">+ Add comparison…</option>
               {availableIndexes.filter(c => c.type !== 'ETF').length > 0 && (
@@ -5234,7 +5236,7 @@ export function BenchmarkTab({ accountIds, keyPrefix = 'bench', defaultYtd = fal
             </select>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <label className="text-xs text-slate-500"><Tooltip text="Lookback window: YTD = since Jan 1 this year, 3M = 91 days, 6M = 182, 1Y = 365, 2Y = 730, 3Y = 1095, 5Y = 1825, 10Y = 3650, All = full available history. All series are indexed to 100 at the start date.">Lookback</Tooltip></label>
           <button onClick={() => setYtd(true)}
             className={`px-2 py-1 text-xs rounded border ${ytd ? 'bg-blue-600 text-white border-blue-600' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
@@ -5333,7 +5335,7 @@ function CorrelationTab({ accountIds }: { accountIds?: number[] }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <label className="text-xs text-slate-500"><Tooltip text="Calendar window of daily price returns used to compute pairwise correlations (YTD = since 1 January). Shorter windows are more reactive to recent market regimes.">Lookback</Tooltip></label>
           {([LB_YTD, 91, 182, 365, 730, 1095, 1825, 3650] as const).map(d => (
             <button key={d} onClick={() => setLookback(d)}
@@ -6727,14 +6729,14 @@ function ActionBacktestTab() {
             <option value="security">One security</option>
           </select>
         </label>
-        <label className="text-xs text-slate-500">Score from
-          <select className="block mt-0.5 border border-slate-300 rounded px-2 py-1.5 text-sm" value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
+        <label className="text-xs text-slate-500 max-w-full">Score from
+          <select className="block mt-0.5 border border-slate-300 rounded px-2 py-1.5 text-sm max-w-full" value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
             <option value="price">Price-driven points, since 2016 (available now)</option>
             <option value="log">The daily log — the whole score (fills as time passes)</option>
           </select>
         </label>
-        <label className="text-xs text-slate-500">Benchmark
-          <select className="block mt-0.5 border border-slate-300 rounded px-2 py-1.5 text-sm max-w-xs" value={bench} onChange={e => setBench(e.target.value)}>
+        <label className="text-xs text-slate-500 max-w-full">Benchmark
+          <select className="block mt-0.5 border border-slate-300 rounded px-2 py-1.5 text-sm max-w-[min(20rem,100%)]" value={bench} onChange={e => setBench(e.target.value)}>
             <option value="default">My default (Tools → App Settings → Benchmark)</option>
             <option value="0">The average of what is tested</option>
             {(['ETF', 'Market Index', 'Stock'] as const).map(t => (
@@ -8295,11 +8297,11 @@ function CashFlowSection() {
     <div className="space-y-6">
       {/* Controls */}
       <div className="flex flex-wrap items-center gap-6">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Tooltip text="How far ahead to project cash flows. Scheduled transactions are filtered to this window; recurring patterns are projected until the cutoff date.">
             <span className="text-sm text-slate-500 cursor-help underline decoration-dotted">Horizon</span>
           </Tooltip>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             {CF_HORIZONS.map(h => (
               <button key={h.days} onClick={() => { setDays(h.days); setIsEoy(false); setIsNextYear(false) }}
                 className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${!isEoy && !isNextYear && days === h.days ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
@@ -8320,7 +8322,7 @@ function CashFlowSection() {
             </Tooltip>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Tooltip text={`A payee + category pair must appear in ${mostMonths ? `at least ${mostMonthsMin(effectiveMonthsBack)} of` : 'every one of'} the last ${effectiveMonthsBack} complete calendar months to be classified as recurring. Increase to require a longer consistent history; decrease to catch newer patterns.`}>
             <span className="text-sm text-slate-500 cursor-help underline decoration-dotted">Recurring window: <strong>{effectiveMonthsBack}m</strong></span>
           </Tooltip>
@@ -10638,10 +10640,12 @@ function FireCalculatorTab() {
         config={{ displayModeBar: false, responsive: true }} style={{ width: '100%' }} />
       <div>
         <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">SWR Sensitivity</p>
+        <div className="overflow-x-auto">
         <table data-matrix className="text-xs border-collapse">
           <thead><tr className="bg-slate-50">{[3, 3.5, 4, 4.5, 5].map(s => <th key={s} className="px-3 py-1.5 border border-slate-200 text-center font-semibold">{s}% SWR</th>)}</tr></thead>
           <tbody><tr>{[3, 3.5, 4, 4.5, 5].map(s => <td key={s} className="px-3 py-1.5 border border-slate-200 text-center tabular-nums">{fmtEur(annualExpenses / (s / 100))}</td>)}</tr></tbody>
         </table>
+        </div>
       </div>
     </div>
   )
@@ -11936,7 +11940,7 @@ export default function Reports() {
       </nav>
 
       <div className="flex-1 min-w-0 overflow-auto">
-        <div className="flex items-center justify-between px-6 py-3 border-b border-slate-200 bg-white sticky top-0 z-10">
+        <div className="flex flex-wrap items-center justify-between gap-y-2 px-3 sm:px-6 py-3 border-b border-slate-200 bg-white sticky top-0 z-10">
           <h2 className="text-base font-semibold text-slate-800">{current?.label}</h2>
           {['net-worth', 'inv-positions', 'inv-performance', 'securities', 'planning', 'custom'].includes(activeTab) && (
             <PricesUpdatedAuto className="ml-auto mr-4" />

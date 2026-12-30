@@ -1054,9 +1054,11 @@ export default function Dashboard() {
   // the list and its default order are in lib/dashboardLayout.ts.
   const blockNodes: Record<string, React.ReactNode> = {
     kpi: (
-        <div className="grid grid-cols-2 md:grid-cols-[1.3fr_1fr_1fr_1fr_1fr] gap-3">
+        // By the room the page has, not the screen's width: five in a row only where their figures fit (a tablet, or a wide sidebar, leaves less).
+        <div className="@container">
+        <div className="grid grid-cols-2 @5xl:grid-cols-[minmax(0,1.3fr)_repeat(4,minmax(0,1fr))] gap-3">
           <StatCard
-            className="col-span-2 md:col-span-1"
+            className="col-span-2 @5xl:col-span-1"
             label="Net Worth"
             value={fmtEur(totalNetWorth)}
             subs={[
@@ -1120,6 +1122,7 @@ export default function Dashboard() {
             ]}
             onClick={() => navigate('/dashboard/assets')}
           />
+        </div>
         </div>
     ),
     insights: <InsightsPanel insights={insights as Insight[]} />,

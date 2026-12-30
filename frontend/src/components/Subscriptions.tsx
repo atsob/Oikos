@@ -117,7 +117,7 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
 
       {msg && <div className="text-sm rounded border border-blue-200 bg-blue-50 text-blue-800 px-3 py-2 flex justify-between gap-2"><span>{msg}</span><button onClick={() => setMsg(null)} className="text-blue-500">×</button></div>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] gap-4 items-start">
         <Card>
           <CardBody>
             <p className="text-sm font-semibold mb-1">By category, per month</p>

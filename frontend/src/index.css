@@ -152,6 +152,28 @@ html.dark .bg-blue-50   { background-color: #191444 !important; }
 html.dark .bg-green-50  { background-color: #052e16 !important; }
 html.dark .bg-teal-50   { background-color: #042f2e !important; }
 html.dark .bg-orange-50 { background-color: #431407 !important; }
+/* The accent colours used here and there (violet for the AI texts, sky, indigo, purple, emerald, yellow): without a dark version they stay
+   near-white boxes under light text. */
+html.dark .bg-violet-50 { background-color: #241546 !important; }
+html.dark .bg-violet-100 { background-color: #33205f !important; }
+html.dark .border-violet-200 { border-color: #5b3fa0 !important; }
+html.dark .border-violet-300 { border-color: #5b3fa0 !important; }
+html.dark .text-violet-600, html.dark .text-violet-700, html.dark .text-violet-800, html.dark .text-violet-900 { color: #c4b5fd !important; }
+html.dark .bg-sky-50 { background-color: #082f49 !important; }
+html.dark .bg-sky-100 { background-color: #0c3a5b !important; }
+html.dark .border-sky-100 { border-color: #155e85 !important; }
+html.dark .border-sky-200 { border-color: #155e85 !important; }
+html.dark .text-sky-600, html.dark .text-sky-700, html.dark .text-sky-800, html.dark .text-sky-900 { color: #7dd3fc !important; }
+html.dark .bg-indigo-50 { background-color: #1e1b4b !important; }
+html.dark .bg-indigo-100 { background-color: #2a2765 !important; }
+html.dark .text-indigo-700 { color: #a5b4fc !important; }
+html.dark .bg-purple-100 { background-color: #3b1578 !important; }
+html.dark .text-purple-600 { color: #d8b4fe !important; }
+html.dark .bg-emerald-50 { background-color: #052e24 !important; }
+html.dark .hover\:text-violet-700:hover { color: #ddd6fe !important; }
+html.dark .bg-yellow-50 { background-color: #2d2400 !important; }
+html.dark .border-yellow-200 { border-color: #713f12 !important; }
+html.dark .bg-violet-50\/40 { background-color: #241546 !important; }
 /* The same tints with an opacity suffix (bg-amber-50/50, bg-red-50/60 …) are a different class, so the
    rules above never matched them: they stayed light on a dark page — e.g. the "As of" comparison columns
    of Inv. Portfolio showed light grey with light text. Same dark tints, any suffix. */

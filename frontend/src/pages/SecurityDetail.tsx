@@ -11,7 +11,7 @@ import { ArrowLeft, Plus, Trash2, Pencil, Save, X, Search, ArrowLeftRight } from
 import { Card, CardBody, PageHeader, Button, Input, Spinner, StatCard, ColumnsMenu, CopyToExcelButton, Tooltip, DateInput } from '@/components/ui'
 import { AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
-import { plotLayout, plotAxis, fmtNum, fmtPct, fmtEur, fmtDate, todayLocal, toLocalISODate, daysAgoLocal } from '@/lib/utils'
+import { cn, plotLayout, plotAxis, fmtNum, fmtPct, fmtEur, fmtDate, todayLocal, toLocalISODate, daysAgoLocal } from '@/lib/utils'
 import type { ColDef } from 'ag-grid-community'
 import { PRICE_JUMP_COLS } from '@/lib/priceJumps'
 import { usePhone } from '@/lib/useMedia'
@@ -2178,9 +2178,9 @@ function CorporateActionsTab({ secId, security }: { secId: number; security: Rec
 // ── Overview Tab ──────────────────────────────────────────────────────────────
 function OverviewRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between py-1.5 border-b border-slate-50 last:border-0">
-      <span className="text-xs text-slate-500">{label}</span>
-      <span className="text-sm font-medium text-slate-700 tabular-nums text-right">{value}</span>
+    <div className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-50 last:border-0">
+      <span className="text-xs text-slate-500 shrink-0">{label}</span>
+      <span className={cn('text-sm font-medium text-slate-700 text-right min-w-0', !(typeof value === 'string' && value.length > 30) && 'tabular-nums')}>{value}</span>
     </div>
   )
 }

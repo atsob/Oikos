@@ -272,7 +272,7 @@ function Figures({ f, isDark, onOpen }: { f: YearReviewFigures; isDark: boolean;
         <Section title={`${f.year} against ${prevLabel}`}
           tip={f.partial ? `${f.year} is still running, so it is compared with the same days of ${p.year} (to ${fmtDate(p.end)}).` : undefined}>
           <div className="overflow-x-auto">
-            <table className="text-sm min-w-[28rem]">
+            <table className="text-sm md:min-w-[28rem]">
               <thead>
                 <tr className="text-xs text-slate-500 border-b border-slate-200">
                   <th className="text-left py-1.5 pr-6 font-medium"></th>
@@ -313,7 +313,7 @@ function Figures({ f, isDark, onOpen }: { f: YearReviewFigures; isDark: boolean;
         </Section>
       )}
 
-      <div className="grid lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Spending */}
         <Section title="Largest spending categories" tip={`Top-level categories, as Reports → Budget & Spending.${p ? ` Compared with ${prevLabel}.` : ''}`}>
           {f.categories.top.length === 0 ? <p className="text-sm text-slate-400">No spending recorded.</p> : (
@@ -359,7 +359,7 @@ function Figures({ f, isDark, onOpen }: { f: YearReviewFigures; isDark: boolean;
                 <tbody>
                   {(rows as { name: string; pnl: number }[]).map(r => (
                     <tr key={r.name} className="border-b border-slate-100">
-                      <td className="py-1 text-slate-600 truncate max-w-[16rem]">{r.name}</td>
+                      <td className="py-1 pr-2 text-slate-600 truncate w-full max-w-0" title={r.name}>{r.name}</td>
                       <td className={`py-1 text-right tabular-nums ${tone(r.pnl)}`}>{signed(r.pnl)}</td>
                     </tr>
                   ))}

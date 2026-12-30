@@ -670,8 +670,8 @@ export function StatCard({ label, value, sub, color, subs, compact, onClick, cla
     <>
       <p className={cn('font-medium text-slate-500 uppercase tracking-wide', compact ? 'text-xs' : 'text-xs')}>{label}</p>
       <p className={cn('font-bold mt-1', compact ? 'text-lg' : 'text-2xl', color ?? 'text-slate-900')}>{value}</p>
-      {subs?.map((s, i) => <p key={i} className={cn('mt-0.5', compact ? 'text-xs sm:truncate' : 'text-xs', s.color ?? 'text-slate-400')}>
-        {s.parts ? s.parts.map((p, j) => <span key={j} className={cn(j > 0 && 'ml-2', p.color)}>{p.text}</span>) : s.text}
+      {subs?.map((s, i) => <p key={i} className={cn('mt-0.5 text-xs', s.parts && 'flex flex-wrap gap-x-2', s.color ?? 'text-slate-400')}>
+        {s.parts ? s.parts.map((p, j) => <span key={j} className={p.color}>{p.text}</span>) : s.text}
       </p>)}
       {!subs && sub && <p className={cn('mt-0.5 text-slate-400 text-xs')}>{sub}</p>}
     </>

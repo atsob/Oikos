@@ -2,6 +2,15 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-30
+
+### Fixed
+- **Support / Resistance: one alert for a level just broken.** When a price had closed below a support but was still close to it, the Dashboard showed "Support broken" and also "Near resistance" for the same level. Now only the break is shown, as it already says the level has become resistance. The same goes for a broken resistance and "Near support".
+- **Dashboard on a tablet: the net worth cards fit the screen.** The five cards at the top stayed in one row, ran off the right edge and made the whole page scroll sideways. They now go two to a row when there is not enough room for five, and their figures wrap instead of being cut off.
+- **Charts follow the space they have.** Opening the side menu, or turning a tablet, could leave a chart wider than the screen, mostly in Reports. Every chart now resizes with the page.
+- **Reports and other pages fit a tablet and a phone.** Some tables and rows of buttons were wider than the screen: in Cash Flow Forecast, Inv. Performance, Net Worth, Securities Analysis, Financial Planning and Year in Review, and in Subscriptions, Help and the security pages. Buttons now wrap, and a wide table scrolls by itself instead of moving the whole page.
+- **Dark theme: some boxes were light grey with unreadable text.** This showed in the AI summary of Year in Review and in a few other coloured boxes and labels. They now have dark colours too.
+
 ## 2026-12-28
 
 ### Added

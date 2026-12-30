@@ -267,7 +267,7 @@ export default function RetirementPlanner({ renderPresetBar }: { renderPresetBar
         </CardBody>
       </Card>
 
-      <div className="grid gap-4 grid-cols-1 lg:grid-cols-[minmax(320px,430px)_1fr] items-start">
+      <div className="grid gap-4 grid-cols-1 xl:grid-cols-[minmax(320px,430px)_minmax(0,1fr)] items-start">
         {/* ── inputs ── */}
         <div className="space-y-2 min-w-0">
           <Section title="You" hint={`${age} years old`}>

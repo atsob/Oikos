@@ -31,6 +31,8 @@ Events, on daily closes:
   * a test with the next level close ahead on the same side (a resistance just risen
     through, the next resistance within the "near" band above) is one alert: the test
     names that next level, with no separate "near" alert for it.
+  * a break with the price still close to the broken level is one alert too: the break
+    says the level has changed sides, with no separate "near" alert for that level.
 
 Wording follows the scope: a holding gets risk / profit context from its unrealized
 P&L (a broken support while at a loss is an error; near resistance while 30% or more
@@ -151,6 +153,13 @@ def events(points: list[dict]) -> list[dict]:
                 if "resistance" not in broke: out.append({"event": "resistance_near", **res[0]})
             elif "support" not in broke:
                 out.append(tested(res[0], True))
+        # A level just broken is the nearest one on the other side now (a broken support is resistance): the break alert says so, so
+        # there is no separate "near" alert for it. The two come from different windows, so the same level can differ within its zone.
+        zone = max(prior["zone"], full["zone"]) if prior else full["zone"]
+        for brk, near_ev in (("support_break", "resistance_near"), ("resistance_break", "support_near")):
+            b = next((e for e in out if e["event"] == brk), None)
+            if b:
+                out = [e for e in out if not (e["event"] == near_ev and abs(e["price"] - b["price"]) <= zone)]
         # Near both sides at once: one "narrow range" event instead of two (see the module docstring).
         ns = next((e for e in out if e["event"] == "support_near"), None)
         nr = next((e for e in out if e["event"] == "resistance_near"), None)
