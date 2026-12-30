@@ -7655,6 +7655,8 @@ def check_triggered_alerts() -> list:
         # an instalment or repayment that did not arrive, a Pending entry whose date has passed (Recurring → Missing)
         from database.instalments import get_alerts as get_instalment_alerts
         _source('instalments', get_instalment_alerts)
+        from database.owed import get_alerts as get_owed_alerts
+        _source('owed', get_owed_alerts)
         # credit ratings: headlines about an upgrade or downgrade, and ratings not checked for a while
         from database.ratings import get_check_alerts, get_news_alerts
         _source('rating_news', get_news_alerts)

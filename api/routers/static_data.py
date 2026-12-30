@@ -334,6 +334,11 @@ def delete_payee(pid: int):
         rt = cur.fetchone()[0]
         if tx or rt:
             raise HTTPException(400, f"Cannot delete: payee is used in {tx} transaction(s) and {rt} recurring template(s). Use Merge to reassign them first.")
+        from database.owed import _ensure_tables as _ensure_owed
+        _ensure_owed(cur)
+        cur.execute("SELECT 1 FROM Owed_To_Me WHERE Payees_Id=%s LIMIT 1", (pid,))
+        if cur.fetchone():
+            raise HTTPException(400, "Cannot delete: payee is used in Recurring → Owed to me.")
         cur.execute("DELETE FROM Payee_Rules WHERE Payees_Id=%s", (pid,))
         cur.execute("DELETE FROM Payees WHERE Payees_Id=%s", (pid,))
         conn_obj.commit()

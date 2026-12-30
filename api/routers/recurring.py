@@ -485,7 +485,7 @@ def _choice(fn):
 def close_missing(tx_id: int, data: dict):
     """Finished early, or to be ignored: it raises no alert any more."""
     from database.instalments import close
-    _choice(lambda: close(tx_id, str(data.get("kind")), str(data.get("status"))))
+    _choice(lambda: close(tx_id, str(data.get("kind")), str(data.get("status")), data.get("reason"), data.get("note")))
     return {"ok": tx_id}
 
 
@@ -513,6 +513,62 @@ def add_missing_pending(tx_id: int, data: dict):
     except (TypeError, ValueError):
         raise HTTPException(400, "That is not a date")
     return _choice(lambda: add_pending(tx_id, first))
+
+
+# ── Owed to me: what others are to pay back (database/owed.py). For admins only: no rule in api/access.py opens it ──
+
+@router.get("/owed")
+def get_owed():
+    from database.owed import listing
+    return listing()
+
+
+@router.post("/owed")
+def add_owed(data: dict):
+    from database.owed import save
+    return {"id": _choice(lambda: save(data))}
+
+
+@router.put("/owed/{owed_id}")
+def change_owed(owed_id: int, data: dict):
+    from database.owed import save
+    return {"id": _choice(lambda: save(data, owed_id))}
+
+
+@router.delete("/owed/{owed_id}")
+def delete_owed(owed_id: int):
+    from database.owed import delete
+    _choice(lambda: delete(owed_id))
+    return {"ok": owed_id}
+
+
+@router.post("/owed/{owed_id}/settle")
+def settle_owed(owed_id: int, data: dict):
+    """Nothing more is to come; how it was settled, when the user says so."""
+    from database.owed import settle
+    _choice(lambda: settle(owed_id, data.get("reason"), data.get("note")))
+    return {"ok": owed_id}
+
+
+@router.post("/owed/{owed_id}/reopen")
+def reopen_owed(owed_id: int):
+    from database.owed import reopen
+    _choice(lambda: reopen(owed_id))
+    return {"ok": owed_id}
+
+
+@router.get("/owed/{owed_id}/candidates")
+def owed_candidates(owed_id: int):
+    from database.owed import candidates
+    return _choice(lambda: candidates(owed_id))
+
+
+@router.post("/owed/{owed_id}/repayments/{tx_id}")
+def set_owed_repayment(owed_id: int, tx_id: int, data: dict):
+    """This transaction counts as a repayment of it, or does not."""
+    from database.owed import set_repayment
+    _choice(lambda: set_repayment(owed_id, tx_id, bool(data.get("counts"))))
+    return {"ok": owed_id}
 
 
 @router.post("/generate-drafts")

@@ -1835,13 +1835,31 @@ export const applyExistingForDraft = (draftId: number, transactionId: number) =>
   api.post(`/recurring/drafts/${draftId}/use-existing`, { transaction_id: transactionId }).then(r => r.data)
 
 // ── Recurring → Missing: instalments and repayments that did not arrive, Pending entries whose date has passed (database/instalments.py) ──
-export type MissingRef = { id: number; kind: 'stopped' | 'skipped' | 'pending'; left: number; can_add: boolean; next_date: string | null }
+export type MissingRef = { id: number; kind: 'stopped' | 'skipped' | 'pending'; left: number; remaining: number; currency: string; incoming: boolean; can_add: boolean; next_date: string | null }
 export type MissingEntry = MissingRef & {
   closed: 'finished' | 'ignored' | null; name: string; payee: string | null; account: string; accounts_id: number; last_id: number; last_date: string
-  due: string; number: number | null; total: number | null; late: number; amount: number; currency: string
+  due: string; number: number | null; total: number | null; late: number; amount: number
+  reason: string | null; note: string | null; first_date: string; payees_id: number | null; every: [string, number] | null
 }
 export const getMissingEntries = (): Promise<MissingEntry[]> => api.get('/recurring/missing').then(r => r.data)
-export const closeMissing = (id: number, kind: string, status: 'finished' | 'ignored') => api.post(`/recurring/missing/${id}/close`, { kind, status }).then(r => r.data)
+export const closeMissing = (id: number, kind: string, status: 'finished' | 'ignored', settled: { reason: string | null; note: string | null }) =>
+  api.post(`/recurring/missing/${id}/close`, { kind, status, ...settled }).then(r => r.data)
 export const reopenMissing = (id: number, kind: string) => api.post(`/recurring/missing/${id}/reopen`, { kind }).then(r => r.data)
 export const arrivedMissing = (id: number) => api.post(`/recurring/missing/${id}/arrived`).then(r => r.data)
 export const addMissingPending = (id: number, first: string) => api.post(`/recurring/missing/${id}/add-pending`, { first }).then(r => r.data)
+
+// ── Recurring → Owed to me (database/owed.py) ──
+export type OwedEntry = { id: number; date: string; payee: string | null; description: string; amount: number; accounts_id: number; account: string }
+export type Owed = {
+  id: number; title: string; payees_id: number; payee: string; transactions_id: number | null; purchase_account: number | null; currency: string; amount: number
+  repayments: number; every: string; first_due: string; note: string | null; settled_on: string | null; settled_how: string | null; settled_note: string | null
+  entries: OwedEntry[]; total: number; received: number; left: number; late: number; next_due: string | null; status: 'open' | 'paid' | 'settled'
+}
+export type OwedInput = { title: string; payees_id: string; amount: string; repayments: string; every: string; first_due: string; note: string; transactions_id?: number; currency_of?: number }
+export const getOwed = (): Promise<Owed[]> => api.get('/recurring/owed').then(r => r.data)
+export const saveOwed = (data: OwedInput, id?: number) => (id ? api.put(`/recurring/owed/${id}`, data) : api.post('/recurring/owed', data)).then(r => r.data)
+export const deleteOwed = (id: number) => api.delete(`/recurring/owed/${id}`).then(r => r.data)
+export const settleOwed = (id: number, settled: { reason: string | null; note: string | null }) => api.post(`/recurring/owed/${id}/settle`, settled).then(r => r.data)
+export const reopenOwed = (id: number) => api.post(`/recurring/owed/${id}/reopen`).then(r => r.data)
+export const getOwedCandidates = (id: number): Promise<OwedEntry[]> => api.get(`/recurring/owed/${id}/candidates`).then(r => r.data)
+export const setOwedRepayment = (id: number, tx: number, counts: boolean) => api.post(`/recurring/owed/${id}/repayments/${tx}`, { counts }).then(r => r.data)

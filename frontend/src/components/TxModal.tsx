@@ -5,13 +5,16 @@ import { Input, Button, AccountOptions, AmountCalculator } from '@/components/ui
 import { LabelPicker } from '@/components/LabelPicker'
 import { Attachments } from '@/components/Attachments'
 import { ExplainWindow } from '@/components/Explain'
+import { OwedModal } from '@/components/OwedToMe'
+import { useRole } from '@/lib/auth'
+import { monthsBefore, seriesOf } from '@/lib/settle'
 import { ReadDocument } from '@/components/ReadDocument'
 import { joinLabels } from '@/lib/labels'
 import { useEscapeKey } from '@/lib/uiHooks'
 import { fmtEur, cn } from '@/lib/utils'
 import { getSettings } from '@/lib/settings'
 import { CASH_ACCOUNT_TYPES } from '@/lib/accountTypes'
-import { Plus, X, Save, ArrowLeftRight, Copy, Lightbulb } from 'lucide-react'
+import { Plus, X, Save, ArrowLeftRight, Copy, HandCoins, Lightbulb } from 'lucide-react'
 import { api, type DocumentRead } from '@/lib/api'
 import { CATEGORY_TYPES, PERIODICITIES, today } from '@/lib/txModal'
 
@@ -307,6 +310,7 @@ export function TxModal({
   const set = (k: keyof TxForm, v: unknown) => onFormChange({ ...form, [k]: v })
   const [showInactiveTargets, setShowInactiveTargets] = useState(false)
   const [explain, setExplain] = useState(false)
+  const [owed, setOwed] = useState(false)
   const [newShop, setNewShop] = useState<string | null>(null)        // read from a document, and no payee yet
   const fillFrom = (d: DocumentRead, total: number | null, files: File[]) => {
     onFormChange({ ...form, is_transfer: false, date: d.date ?? form.date, total_amount: total != null ? String(-total) : form.total_amount,
@@ -344,7 +348,14 @@ export function TxModal({
     }
   }
 
-  useEscapeKey(explain ? () => setExplain(false) : onClose)
+  useEscapeKey(explain ? () => setExplain(false) : owed ? () => setOwed(false) : onClose)
+  // a purchase someone pays back: from "Glasses - 01/10" the form takes the name, 10 repayments and the amount of one
+  const { isAdmin } = useRole()
+  const paid = -Number(form.total_amount), series = seriesOf(form.description)
+  const currency = String(accounts.find(a => a.id === form.accounts_id)?.currency ?? 'EUR')
+  const owedFrom = isAdmin && form.id && !form.is_transfer && !form.is_draft && paid > 0 ? {
+    title: (series?.name || form.description || String(payees.find(p => String(p.id) === form.payees_id)?.name ?? '')).slice(0, 200),
+    amount: paid.toFixed(2), repayments: String(series?.total ?? 1), first_due: series ? monthsBefore(form.date, series.number - 1) : form.date, transactions_id: form.id } : null
   const payeeId = form.payees_id ? Number(form.payees_id) : null
   const { data: topCats = [] } = useQuery({
     queryKey: ['payee-top-categories', payeeId],
@@ -394,6 +405,8 @@ export function TxModal({
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
           <h2 className="text-base font-semibold">{form.id ? 'Edit Transaction' : 'New Transaction'}</h2>
           {form.id && <button type="button" onClick={() => setExplain(true)} className="ml-auto mr-4 inline-flex items-center gap-1 text-sm text-blue-600 hover:underline"><Lightbulb size={14} /> Explain</button>}
+          {owedFrom && <button type="button" onClick={() => setOwed(true)} className="mr-4 inline-flex items-center gap-1 text-sm text-blue-600 hover:underline" title="Someone pays you back for this"><HandCoins size={14} /> Owed to me</button>}
+          {owedFrom && owed && <OwedModal start={owedFrom} currency={currency} onClose={() => setOwed(false)} />}
           {form.id && explain && <ExplainWindow what={{ tx: form.id }} onClose={() => setExplain(false)} />}
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
         </div>

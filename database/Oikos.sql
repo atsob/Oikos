@@ -1131,7 +1131,34 @@ CREATE TABLE IF NOT EXISTS Instalment_Closed (
     Kind             VARCHAR(10) NOT NULL,        -- stopped, skipped, pending
     Status           VARCHAR(10) NOT NULL,        -- finished, ignored
     Closed_At        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    Reason           VARCHAR(20),                 -- how what was left got settled: paid_elsewhere, paid_off, offset, gift, cancelled, other
+    Note             VARCHAR(500),
     PRIMARY KEY (Transactions_Id, Kind)
+);
+
+-- Recurring → Owed to me: what others are to pay back, in Repayments × Amount (database/owed.py). The repayments are found among the incoming
+-- transactions each time; Owed_Repayments keeps only what the user said about one: it counts, or it does not.
+CREATE TABLE IF NOT EXISTS Owed_To_Me (
+    Owed_Id          SERIAL PRIMARY KEY,
+    Title            VARCHAR(200) NOT NULL,
+    Payees_Id        INTEGER NOT NULL REFERENCES Payees(Payees_Id),
+    Transactions_Id  INTEGER REFERENCES Transactions(Transactions_Id) ON DELETE SET NULL,      -- the purchase, when there is one
+    Currencies_Id    INTEGER REFERENCES Currencies(Currencies_Id),
+    Amount           NUMERIC(18,2) NOT NULL CHECK (Amount > 0),                                -- of one repayment
+    Repayments       INTEGER NOT NULL DEFAULT 1 CHECK (Repayments BETWEEN 1 AND 360),
+    Every            VARCHAR(20) NOT NULL DEFAULT 'Monthly',
+    First_Due        DATE NOT NULL,
+    Note             VARCHAR(500),
+    Settled_On       DATE,                                                                     -- closed by the user, whatever was left
+    Settled_How      VARCHAR(20),
+    Settled_Note     VARCHAR(500),
+    Created_At       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS Owed_Repayments (
+    Owed_Id          INTEGER NOT NULL REFERENCES Owed_To_Me(Owed_Id) ON DELETE CASCADE,
+    Transactions_Id  INTEGER NOT NULL REFERENCES Transactions(Transactions_Id) ON DELETE CASCADE,
+    Counts           BOOLEAN NOT NULL,
+    PRIMARY KEY (Owed_Id, Transactions_Id)
 );
 
 -- Reports → Credit Cards: an interest charge you have looked into, with a note; it leaves the warning (database/card_interest.py).

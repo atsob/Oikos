@@ -5,6 +5,9 @@ import { CalendarClock, CheckCircle2 } from 'lucide-react'
 import { Badge, Button, Card, CardBody, Input, Spinner } from '@/components/ui'
 import type { AlertRow } from '@/components/alerts'
 import { useRole } from '@/lib/auth'
+import { SettleForm } from '@/components/Settle'
+import { OwedModal } from '@/components/OwedToMe'
+import { settledText, type Settlement } from '@/lib/settle'
 import { errMsg } from '@/lib/errMsg'
 import { fmtCur, fmtDate } from '@/lib/utils'
 import { addMissingPending, arrivedMissing, closeMissing, getMissingEntries, reopenMissing, type MissingEntry, type MissingRef } from '@/lib/api'
@@ -31,7 +34,8 @@ export function MissingActions({ m }: { m: MissingRef }) {
   const refresh = useRefresh()
   const [first, setFirst] = useState<string | null>(null)
   const done = { onSuccess: () => refresh(m) }
-  const close = useMutation({ mutationFn: (status: 'finished' | 'ignored') => closeMissing(m.id, m.kind, status), ...done })
+  const [closing, setClosing] = useState<'finished' | 'ignored' | null>(null)
+  const close = useMutation({ mutationFn: (s: Settlement) => closeMissing(m.id, m.kind, closing ?? 'ignored', s), ...done })
   const arrived = useMutation({ mutationFn: () => arrivedMissing(m.id), ...done })
   const add = useMutation({ mutationFn: (date: string) => addMissingPending(m.id, date), ...done })
   if (!canWrite) return null
@@ -39,7 +43,10 @@ export function MissingActions({ m }: { m: MissingRef }) {
   const error = close.error ?? arrived.error ?? add.error
   return (
     <div className="space-y-1.5" onClick={e => e.stopPropagation()}>
-      {first !== null ? (
+      {closing ? (
+        <SettleForm left={m.remaining} count={m.left} each={m.remaining / m.left} currency={m.currency} incoming={m.incoming} busy={busy}
+          action={closing === 'finished' ? 'Finished early' : 'Ignore'} onDone={s => close.mutate(s)} onCancel={() => setClosing(null)} />
+      ) : first !== null ? (
         <div className="flex items-center gap-2 flex-wrap text-xs text-slate-600">
           <label className="flex items-center gap-2">{m.left > 1 ? `Add ${m.left} as Pending, the first on` : 'Add it as Pending on'}
             <Input type="date" className="w-36 py-1" value={first} onChange={e => setFirst(e.target.value)} />
@@ -50,9 +57,9 @@ export function MissingActions({ m }: { m: MissingRef }) {
       ) : (
         <div className="flex gap-2 flex-wrap">
           {m.can_add && <Button size="sm" variant="secondary" disabled={busy} onClick={() => setFirst(m.next_date ?? '')} title="Enter what is left, on future dates; today's balance does not change">Add as Pending</Button>}
-          {m.kind === 'stopped' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => close.mutate('finished')} title="Nothing more is to come">Finished early</Button>}
+          {m.kind === 'stopped' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => setClosing('finished')} title="Nothing more is to come">Finished early</Button>}
           {m.kind === 'pending' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => arrived.mutate()} title="The bank has booked it: mark it cleared">It went through</Button>}
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => close.mutate('ignored')} title="Do not tell me about this one again">Ignore</Button>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setClosing('ignored')} title="Do not tell me about this one again">Ignore</Button>
         </div>
       )}
       {error != null && <p role="alert" className="text-xs text-red-600">{errMsg(error, 'That did not work.')}</p>}
@@ -60,18 +67,22 @@ export function MissingActions({ m }: { m: MissingRef }) {
   )
 }
 
+// the rhythm of a series (database/instalments.py) → the choice in Owed to me
+const EVERY: Record<string, string> = { 'days 7': 'Weekly', 'days 14': 'Every 2 weeks', 'months 1': 'Monthly', 'months 2': 'Every 2 months', 'months 3': 'Quarterly', 'months 6': 'Every 6 months', 'months 12': 'Yearly' }
+
 const KIND: Record<MissingEntry['kind'], string> = { stopped: 'Stopped', skipped: 'One missing', pending: 'Still Pending' }
 
 function what(m: MissingEntry) {
   if (m.kind === 'pending') return `Due on ${fmtDate(m.due)}, and not cleared yet`
   const noun = m.amount > 0 ? 'repayment' : 'instalment'
   if (m.kind === 'skipped') return `${noun} ${m.number}/${m.total} is not there, and the later ones are; it was due around ${fmtDate(m.due)}`
-  return `${noun} ${m.number}/${m.total} was due around ${fmtDate(m.due)}; ${m.left} left${m.late > 1 ? `, ${m.late} of them late` : ''}`
+  return `${noun} ${m.number}/${m.total} was due around ${fmtDate(m.due)}; ${m.left} left (${fmtCur(m.remaining, m.currency)})${m.late > 1 ? `, ${m.late} of them late` : ''}`
 }
 
 export function MissingTab() {
   const { data = [], isLoading, error } = useQuery({ queryKey: ['missing-entries'], queryFn: getMissingEntries })
-  const { canWrite } = useRole()
+  const { canWrite, isAdmin } = useRole()
+  const [owed, setOwed] = useState<MissingEntry | null>(null)
   const navigate = useNavigate()
   const refresh = useRefresh()
   const [showClosed, setShowClosed] = useState(false)
@@ -99,6 +110,10 @@ export function MissingTab() {
           </div>
           <span className={`shrink-0 text-sm font-semibold ${m.amount < 0 ? 'text-red-600' : 'text-green-600'}`}>{fmtCur(m.amount, m.currency)}</span>
         </div>
+        {m.closed && <p className="text-xs text-slate-600">{fmtCur(m.remaining, m.currency)} {m.incoming ? 'not repaid' : 'not paid'}{settledText(m.reason, m.note) && ` · ${settledText(m.reason, m.note)}`}</p>}
+        {!m.closed && isAdmin && m.kind === 'stopped' && m.incoming && m.payees_id != null && (
+          <button className="text-xs text-blue-600 hover:underline" onClick={() => setOwed(m)}>Follow it in Owed to me</button>
+        )}
         {!m.closed ? <MissingActions m={m} />
           : canWrite && <Button size="sm" variant="secondary" disabled={reopen.isPending} onClick={() => reopen.mutate(m)}>Watch it again</Button>}
       </CardBody>
@@ -122,6 +137,8 @@ export function MissingTab() {
         </button>
       )}
       {showClosed && closed.map(card)}
+      {owed && <OwedModal currency={owed.currency} onClose={() => setOwed(null)} start={{ title: owed.name, payees_id: String(owed.payees_id), amount: String(Math.abs(owed.amount)),
+        repayments: String(owed.total), first_due: owed.first_date, every: EVERY[(owed.every ?? []).join(' ')] ?? 'Monthly', currency_of: owed.last_id }} />}
     </div>
   )
 }

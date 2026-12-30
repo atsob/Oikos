@@ -96,7 +96,7 @@ def _runs(rows: list[dict]) -> list[list[dict]]:
     return out
 
 
-def _look(run: list[dict], others: list[dict], today: date) -> list[dict]:
+def _look(run: list[dict], others: list[dict], today: date, back: int = LOOK_BACK_DAYS) -> list[dict]:
     """What is missing from one series."""
     first, last, total = run[0], run[-1], run[0]["m"]
     every = _interval([r["date"] for r in run])
@@ -116,7 +116,7 @@ def _look(run: list[dict], others: list[dict], today: date) -> list[dict]:
                 break
             at, reached = near[0]["date"], reached + 1
         due = _step(at, every, 1)
-        if reached < total and today - timedelta(days=LOOK_BACK_DAYS) <= due < today - timedelta(days=GRACE_DAYS):
+        if reached < total and today - timedelta(days=back) <= due < today - timedelta(days=GRACE_DAYS):
             late = 1
             while reached + late < total and _step(at, every, late + 1) <= today:
                 late += 1
@@ -127,11 +127,11 @@ def _look(run: list[dict], others: list[dict], today: date) -> list[dict]:
             jump = b["n"] - a["n"]
             due = _step(a["date"], every, 1)
             if jump > 1 and (b["date"] - a["date"]).days >= (jump - 0.4) * _days(every) \
-                    and today - timedelta(days=LOOK_BACK_DAYS) <= due < today - timedelta(days=GRACE_DAYS) \
+                    and today - timedelta(days=back) <= due < today - timedelta(days=GRACE_DAYS) \
                     and not [o for o in others if a["date"] < o["date"] < b["date"] and abs(abs(o["amount"]) - abs(a["amount"])) <= 0.01 * abs(a["amount"])]:
                 out.append({"kind": "skipped", "number": a["n"] + 1, "due": due, "left": jump - 1, "late": jump - 1, "from": a["date"]})
                 break
-    return [{**f, "id": first["id"], "total": total, "every": every, "last": last, "entries": len(run)} for f in out]
+    return [{**f, "id": first["id"], "total": total, "every": every, "first": first["date"], "last": last, "entries": len(run)} for f in out]
 
 
 _ROWS = """
@@ -152,7 +152,7 @@ def _read(cur, where: str, params: tuple) -> list[dict]:
     return rows
 
 
-def _series(cur, today: date) -> list[dict]:
+def _series(cur, today: date, closed: set[int]) -> list[dict]:
     # a transfer is read on the side the money leaves; drafts count as there, since they wait for the user already
     rows = _read(cur, """WHERE t.Date >= %s AND t.Description ~ '[0-9]\\s*/\\s*[0-9]{1,2}\\s*\\)?\\s*$' AND t.Total_Amount <> 0
                           AND NOT (t.Transfers_Id IS NOT NULL AND t.Total_Amount > 0)
@@ -169,16 +169,17 @@ def _series(cur, today: date) -> list[dict]:
         groups[(r["payees_id"], base.lower(), r["m"], r["amount"] > 0)].append(r)
     runs = [run for g in groups.values() for run in _runs(g)]
     since = today - timedelta(days=LOOK_BACK_DAYS + 400)
-    runs = [run for run in runs if run[-1]["date"] >= since]
+    back = lambda run: 366 * (_HISTORY_YEARS + 1) if run[0]["id"] in closed else LOOK_BACK_DAYS          # noqa: E731  what the user closed stays listed
+    runs = [run for run in runs if run[-1]["date"] >= since or run[0]["id"] in closed]
     # what the same payees were paid without a number, only for the series that would raise something
-    suspects = [run for run in runs if _look(run, [], today)]
+    suspects = [run for run in runs if _look(run, [], today, back(run))]
     payees = sorted({run[0]["payees_id"] for run in suspects if run[0]["payees_id"] is not None})
     plain: dict[tuple, list[dict]] = defaultdict(list)
     if payees:
         for o in _read(cur, "WHERE t.Payees_Id = ANY(%s) AND t.Date >= %s AND NOT (t.Transfers_Id IS NOT NULL AND t.Total_Amount > 0) ORDER BY t.Date", (payees, since)):
             if o["id"] not in numbered:
                 plain[(o["payees_id"], o["amount"] > 0)].append(o)
-    return [f for run in suspects for f in _look(run, plain[(run[0]["payees_id"], run[0]["amount"] > 0)], today)]
+    return [f for run in suspects for f in _look(run, plain[(run[0]["payees_id"], run[0]["amount"] > 0)], today, back(run))]
 
 
 def _overdue_pending(cur, today: date) -> list[dict]:
@@ -186,7 +187,7 @@ def _overdue_pending(cur, today: date) -> list[dict]:
                           AND NOT COALESCE(t.Cleared, FALSE) AND NOT COALESCE(t.Reconciled, FALSE) AND NOT COALESCE(t.Is_Draft, FALSE)
                           AND EXISTS (SELECT 1 FROM Transactions o WHERE o.Accounts_Id = t.Accounts_Id AND o.Cleared AND o.Date > t.Date AND o.Date <= %s)
                          ORDER BY t.Date DESC""", (today - timedelta(days=LOOK_BACK_DAYS), today - timedelta(days=GRACE_DAYS + 1), today))
-    return [{"kind": "pending", "id": r["id"], "due": r["date"], "last": r, "number": None, "total": None, "left": 1, "late": 1, "every": None, "entries": 1, "from": r["date"]}
+    return [{"kind": "pending", "id": r["id"], "due": r["date"], "last": r, "number": None, "total": None, "left": 1, "late": 1, "every": None, "entries": 1, "first": r["date"], "from": r["date"]}
             for r in rows]
 
 
@@ -198,15 +199,20 @@ def _ensure_table(cur) -> None:
                        Kind            VARCHAR(10) NOT NULL,
                        Status          VARCHAR(10) NOT NULL,
                        Closed_At       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                       Reason          VARCHAR(20),
+                       Note            VARCHAR(500),
                        PRIMARY KEY (Transactions_Id, Kind))""")
+    cur.execute("SELECT count(*) FROM information_schema.columns WHERE table_name = 'instalment_closed' AND column_name IN ('reason', 'note')")
+    if cur.fetchone()[0] < 2:                                         # made by the first version, without them
+        cur.execute("ALTER TABLE Instalment_Closed ADD COLUMN IF NOT EXISTS Reason VARCHAR(20), ADD COLUMN IF NOT EXISTS Note VARCHAR(500)")
 
 
-def _closed(cur) -> dict[tuple[int, str], str]:
+def _closed(cur) -> dict[tuple[int, str], dict]:
     cur.execute("SELECT to_regclass('instalment_closed')")
     if cur.fetchone()[0] is None:
         return {}
-    cur.execute("SELECT Transactions_Id, Kind, Status FROM Instalment_Closed")
-    return {(i, k): s for i, k, s in cur.fetchall()}
+    cur.execute("SELECT Transactions_Id, Kind, to_jsonb(c) FROM Instalment_Closed c")
+    return {(i, k): row for i, k, row in cur.fetchall()}
 
 
 def _next_date(f: dict, today: date) -> date:
@@ -225,9 +231,14 @@ def _can_add(f: dict, today: date) -> dict:
 
 def _find(cur, today: date) -> list[dict]:
     closed = _closed(cur)
-    found = _series(cur, today) + _overdue_pending(cur, today)
+    found = _series(cur, today, {i for i, _k in closed}) + _overdue_pending(cur, today)
+    from database.owed import tracked_ids
+    owed = tracked_ids(cur, today) if any(f["last"]["amount"] > 0 and f["kind"] != "pending" for f in found) else set()
+    found = [f for f in found if f["kind"] == "pending" or f["last"]["id"] not in owed]          # Owed to me keeps an eye on it
     for f in found:
-        f["closed"] = closed.get((f["id"], f["kind"]))
+        row = closed.get((f["id"], f["kind"])) or {}
+        f["closed"], f["reason"], f["note"] = row.get("status"), row.get("reason"), row.get("note")
+        f["remaining"] = round(abs(f["last"]["amount"]) * f["left"], 2)
     return sorted(found, key=lambda f: f["due"], reverse=True)
 
 
@@ -240,9 +251,10 @@ def listing(today: date | None = None) -> list[dict]:
     for f in found:
         last = f["last"]
         out.append({
-            "id": f["id"], "kind": f["kind"], "closed": f["closed"], "name": _name(f), "payee": last["payee"], "account": last["account"], "accounts_id": last["accounts_id"],
+            "id": f["id"], "kind": f["kind"], "closed": f["closed"], "reason": f["reason"], "note": f["note"], "remaining": f["remaining"],
+            "first_date": f["first"].isoformat(), "payees_id": last["payees_id"], "every": f["every"], "name": _name(f), "payee": last["payee"], "account": last["account"], "accounts_id": last["accounts_id"],
             "last_id": last["id"], "last_date": last["date"].isoformat(), "due": f["due"].isoformat(), "number": f["number"], "total": f["total"],
-            "left": f["left"], "late": f["late"], "amount": last["amount"], "currency": last["currency"] or "EUR", **_can_add(f, today),
+            "left": f["left"], "late": f["late"], "amount": last["amount"], "currency": last["currency"] or "EUR", "incoming": last["amount"] > 0, **_can_add(f, today),
         })
     return out
 
@@ -265,15 +277,19 @@ def _one(cur, tx_id: int, kind: str, today: date) -> dict:
     raise NotPossible("This is not missing any more. Refresh the page.")
 
 
-def close(tx_id: int, kind: str, status: str) -> None:
+def close(tx_id: int, kind: str, status: str, reason: str | None = None, note: str | None = None) -> None:
+    """`reason` and `note`: how what was left got settled, when the user says so."""
+    from database.owed import clean_settlement
+    reason, note = clean_settlement(reason, note)
     if kind not in KINDS or status not in STATUSES:
         raise NotPossible("Unknown choice")
     conn = get_connection()
     try:
         with conn.cursor() as cur:
             _ensure_table(cur)
-            cur.execute("""INSERT INTO Instalment_Closed (Transactions_Id, Kind, Status) VALUES (%s, %s, %s)
-                           ON CONFLICT (Transactions_Id, Kind) DO UPDATE SET Status = EXCLUDED.Status, Closed_At = NOW()""", (tx_id, kind, status))
+            cur.execute("""INSERT INTO Instalment_Closed (Transactions_Id, Kind, Status, Reason, Note) VALUES (%s, %s, %s, %s, %s)
+                           ON CONFLICT (Transactions_Id, Kind) DO UPDATE SET Status = EXCLUDED.Status, Reason = EXCLUDED.Reason, Note = EXCLUDED.Note, Closed_At = NOW()""",
+                        (tx_id, kind, status, reason, note))
         conn.commit()
     finally:
         conn.close()
@@ -348,10 +364,12 @@ def add_pending(tx_id: int, first: date | None = None, today: date | None = None
 
 # ── the Dashboard's alerts ───────────────────────────────────────────────────────────────────────
 
+def money(amount: float, currency: str | None) -> str:
+    return {"EUR": "€", "USD": "$", "GBP": "£"}.get(currency or "EUR", f"{currency} ") + f"{abs(amount):,.2f}"
+
+
 def _money(f: dict) -> str:
-    cur = f["last"]["currency"] or "EUR"
-    amount = f"{abs(f['last']['amount']):,.2f}"
-    return {"EUR": "€", "USD": "$", "GBP": "£"}.get(cur, cur + " ") + amount
+    return money(f["last"]["amount"], f["last"]["currency"])
 
 
 def _message(f: dict) -> str:
@@ -363,7 +381,7 @@ def _message(f: dict) -> str:
     if f["kind"] == "skipped":
         many = f" and {f['left'] - 1} more" if f["left"] > 1 else ""
         return f"🧩 **{_name(f)}** — {what.lower()} {number}{many} is missing between two others: it was due around {due} ({_money(f)})."
-    tail = f" {f['late']} are late by now, {f['left']} are left." if f["late"] > 1 else f" {f['left']} are left." if f["left"] > 1 else " It is the last one."
+    tail = f" {f['late']} are late by now; {f['left']} are left, {money(f['remaining'], f['last']['currency'])} in all." if f["late"] > 1 else f" {f['left']} are left, {money(f['remaining'], f['last']['currency'])} in all." if f["left"] > 1 else " It is the last one."
     return f"🧩 **{_name(f)}** — {what.lower()} {number} was due around {due} and is not in Oikos ({_money(f)}).{tail}"
 
 
@@ -373,7 +391,8 @@ def get_alerts(today: date | None = None) -> list[dict]:
         found = [f for f in _find(conn.cursor(), today) if not f["closed"]]
     out = [{"level": "warning", "type": "pending_overdue" if f["kind"] == "pending" else "instalment_missing", "accounts_id": f["last"]["accounts_id"],
             "key": f"instalment:{f['id']}:{f['kind']}:{f['number'] or 0}", "message": _message(f), "link": "/recurring?tab=missing",
-            "missing": {"id": f["id"], "kind": f["kind"], "left": f["left"], **_can_add(f, today)}} for f in found]
+            "missing": {"id": f["id"], "kind": f["kind"], "left": f["left"], "remaining": f["remaining"], "currency": f["last"]["currency"] or "EUR",
+                        "incoming": f["last"]["amount"] > 0, **_can_add(f, today)}} for f in found]
     if len(out) <= MAX_ALERTS:
         return out
     rest = out[MAX_ALERTS:]

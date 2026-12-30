@@ -731,8 +731,16 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           days ago is listed too, once later entries of that account were cleared. Only the last 12 months are checked. Each is also an
           alert on the Dashboard, under Upcoming Events, with the same choices: <b>Add as Pending</b> enters what is left on future dates,
           copied from the latest entry, so today's balance does not change; <b>Finished early</b> when nothing more is to come;{' '}
-          <b>It went through</b> marks a Pending entry cleared; <b>Ignore</b> stops the alert. What you closed stays at the bottom of the
+          <b>It went through</b> marks a Pending entry cleared; <b>Ignore</b> stops the alert. Those two show the amount that is left and, if you like, keep how it was settled (paid another way, set off, given away, cancelled) with a note. What you closed stays at the bottom of the
           tab, where <b>Watch it again</b> brings it back.
+        </Note>
+        <Note>
+          The <b>Owed to me</b> tab (admins only) keeps what others are to pay you back, in one or several repayments, and what is still owed, per person too. Open a
+          purchase in the Cash Register and choose <b>Owed to me</b>: say who, how many repayments and when the first is due; a purchase numbered <i>01/10</i> fills in
+          ten. <b>Add</b> enters one without a purchase. The repayments are found by themselves among the money that came in from that person: those with the same words
+          in the description, or of the same amount. If one is wrong choose <b>Not this</b>; if one is not found, <b>Add a repayment</b>. A larger or smaller repayment
+          counts for what it is. A repayment more than 10 days late is an alert, also when none ever came. <b>Settle</b> closes a debt that will not be paid in full
+          and keeps how. The list is not counted in Net Worth or the forecasts, and it never changes a transaction.
         </Note>
         <Note>
           The Templates tab has a search box, filtering by template name, account, payee, or frequency.

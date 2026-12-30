@@ -206,11 +206,12 @@ def ask_again() -> int:
 
 
 # What uses a payee besides transactions: (table, its key)
-_USES = {"payee_rules": "rule_id", "recurring_templates": "templates_id", "import_statement_history": "history_id"}
+_USES = {"payee_rules": "rule_id", "recurring_templates": "templates_id", "import_statement_history": "history_id", "owed_to_me": "owed_id"}
 
 
 def merge(source: int, target: int) -> dict:
     """Give everything of payee `source` to `target` and delete it."""
+    from database.owed import _ensure_tables as _ensure_owed
     from database.change_log import action_now
     from database.queries import _ensure_import_tables
     if source == target:
@@ -220,6 +221,7 @@ def merge(source: int, target: int) -> dict:
     try:
         _ensure_import_tables(conn)
         with conn.cursor() as cur:
+            _ensure_owed(cur)
             cur.execute("SELECT Payees_Id, to_jsonb(p) - 'embedding' FROM Payees p WHERE Payees_Id IN (%s, %s) FOR UPDATE", (source, target))
             found = dict(cur.fetchall())
             if len(found) < 2:
@@ -264,7 +266,11 @@ def bring_back(cur, action_id: str) -> None:
         return
     cur.execute("""SELECT Payees_Id, Into_Id, Payee, Used_In FROM Merged_Payees m WHERE Action_Id = %s
                    AND NOT EXISTS (SELECT 1 FROM Payees p WHERE p.Payees_Id = m.Payees_Id OR p.Payees_Name = m.Payee ->> 'payees_name')""", (action_id,))
-    for payee, into, row, used in cur.fetchall():
+    found = cur.fetchall()
+    if found:
+        from database.owed import _ensure_tables as _ensure_owed
+        _ensure_owed(cur)
+    for payee, into, row, used in found:
         cur.execute("""INSERT INTO Payees (Payees_Id, Payees_Name, Categories_Id_Default, Notes, Track_For_News)
                        VALUES (%s, %s, (SELECT Categories_Id FROM Categories WHERE Categories_Id = %s), %s, %s)""",
                     (payee, row["payees_name"], row.get("categories_id_default"), row.get("notes"), row.get("track_for_news")))

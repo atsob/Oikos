@@ -13,6 +13,8 @@ import {
 } from '@/lib/api'
 import { LinkedEntries, TwinHint } from '@/components/RecurringLinked'
 import { MissingTab } from '@/components/MissingEntries'
+import { OwedTab } from '@/components/OwedToMe'
+import { useRole } from '@/lib/auth'
 import type { RecurringTwin } from '@/lib/api'
 import { PageHeader, Card, CardBody, Button, Badge, Input, Spinner, ColHeader, AccountOptions, AmountCalculator } from '@/components/ui'
 import { useSortTable, useEscapeKey } from '@/lib/uiHooks'
@@ -978,10 +980,12 @@ function FromTransactionModal({ onCreated, onClose }: { onCreated: (id: number) 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function Recurring() {
   const qc = useQueryClient()
-  type Tab = 'templates' | 'drafts' | 'subscriptions' | 'missing'
+  type Tab = 'templates' | 'drafts' | 'subscriptions' | 'missing' | 'owed'
   const [savedTab, setSavedTab] = usePersist<Tab>('recurring_tab', 'templates')
   const [params, setParams] = useSearchParams()
-  const tab: Tab = params.get('tab') === 'missing' ? 'missing' : savedTab       // ?tab=missing: from an alert
+  const { isAdmin } = useRole()
+  const asked = params.get('tab'), wanted: Tab = asked === 'missing' || asked === 'owed' ? asked : savedTab       // ?tab=missing: from an alert
+  const tab: Tab = wanted === 'owed' && !isAdmin ? 'templates' : wanted
   const setTab = (t: Tab) => { setSavedTab(t); if (params.has('tab')) setParams({}, { replace: true }) }
   const { data: missing = [] } = useQuery({ queryKey: ['missing-entries'], queryFn: getMissingEntries })
   const missingCount = missing.filter(m => !m.closed).length
@@ -1167,6 +1171,7 @@ export default function Recurring() {
               { k: 'drafts',    label: `Pending Drafts${(drafts as Row[]).length ? ` (${(drafts as Row[]).length})` : ''}` },
               { k: 'subscriptions', label: 'Subscriptions' },
               { k: 'missing', label: `Missing${missingCount ? ` (${missingCount})` : ''}` },
+              ...(isAdmin ? [{ k: 'owed', label: 'Owed to me' } as const] : []),
             ] as const).map(t => (
               <button key={t.k} onClick={() => setTab(t.k)}
                 className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === t.k ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
@@ -1190,7 +1195,7 @@ export default function Recurring() {
           </div>
         )}
 
-        {tab === 'missing' ? <MissingTab /> : tab === 'subscriptions' ? <Subscriptions onOpenTemplate={openTemplateById} /> : tab === 'drafts' ? <DraftsTab /> : (
+        {tab === 'owed' ? <OwedTab /> : tab === 'missing' ? <MissingTab /> : tab === 'subscriptions' ? <Subscriptions onOpenTemplate={openTemplateById} /> : tab === 'drafts' ? <DraftsTab /> : (
           isLoading ? (
             <div className="flex justify-center py-12"><Spinner /></div>
           ) : (templates as Row[]).length === 0 ? (

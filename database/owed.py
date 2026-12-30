@@ -1,0 +1,261 @@
+"""Owed to me: what others are to pay back, in one or several repayments, and what is still open (Recurring → Owed to me).
+
+A debt is entered by the user, usually from the purchase ("to be repaid by …, 10 × 45"). The repayments are found among the money that came in, each time it
+is read, and nothing is stored about them unless the user says so (Owed_Repayments: this one counts, or does not):
+
+  1. what the user linked or took off
+  2. from the same person, with the debt's title in the description, whatever the amount
+  3. from the same person, with the amount of one repayment, a debt still open, and a description that is not numbered (3/12) or is out of as many
+
+A transaction counts for one debt only. What is received is compared with the amounts due by date, so a larger or a smaller repayment is fine. It is a list to
+keep an eye on, not an account: it is not in Net Worth, and it changes no transaction. For admins only.
+"""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from database.connection import get_connection, get_db
+from database.instalments import GRACE_DAYS, NotPossible, _step, money, parse
+
+EVERY = {"Weekly": ("days", 7), "Every 2 weeks": ("days", 14), "Monthly": ("months", 1), "Every 2 months": ("months", 2),
+         "Quarterly": ("months", 3), "Every 6 months": ("months", 6), "Yearly": ("months", 12)}
+REASONS = ("paid_elsewhere", "paid_off", "offset", "gift", "cancelled", "other")       # also for a closed instalment series
+_CENT = 0.005
+
+
+def clean_settlement(reason, note) -> tuple[str | None, str | None]:
+    if reason and reason not in REASONS:
+        raise NotPossible("Unknown way of settling")
+    return reason or None, (str(note).strip()[:500] or None) if note else None
+
+
+def _ensure_tables(cur) -> None:
+    cur.execute("SELECT to_regclass('owed_to_me'), to_regclass('owed_repayments')")
+    if None not in cur.fetchone():
+        return
+    cur.execute("""CREATE TABLE IF NOT EXISTS Owed_To_Me (
+                       Owed_Id         SERIAL PRIMARY KEY,
+                       Title           VARCHAR(200) NOT NULL,
+                       Payees_Id       INTEGER NOT NULL REFERENCES Payees(Payees_Id),
+                       Transactions_Id INTEGER REFERENCES Transactions(Transactions_Id) ON DELETE SET NULL,
+                       Currencies_Id   INTEGER REFERENCES Currencies(Currencies_Id),
+                       Amount          NUMERIC(18,2) NOT NULL CHECK (Amount > 0),
+                       Repayments      INTEGER NOT NULL DEFAULT 1 CHECK (Repayments BETWEEN 1 AND 360),
+                       Every           VARCHAR(20) NOT NULL DEFAULT 'Monthly',
+                       First_Due       DATE NOT NULL,
+                       Note            VARCHAR(500),
+                       Settled_On      DATE,
+                       Settled_How     VARCHAR(20),
+                       Settled_Note    VARCHAR(500),
+                       Created_At      TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    cur.execute("""CREATE TABLE IF NOT EXISTS Owed_Repayments (
+                       Owed_Id         INTEGER NOT NULL REFERENCES Owed_To_Me(Owed_Id) ON DELETE CASCADE,
+                       Transactions_Id INTEGER NOT NULL REFERENCES Transactions(Transactions_Id) ON DELETE CASCADE,
+                       Counts          BOOLEAN NOT NULL,
+                       PRIMARY KEY (Owed_Id, Transactions_Id))""")
+
+
+def _dicts(cur) -> list[dict]:
+    names = [d[0] for d in cur.description]
+    return [dict(zip(names, r)) for r in cur.fetchall()]
+
+
+_INCOMING = """SELECT t.Transactions_Id AS id, t.Date AS date, t.Payees_Id AS payees_id, COALESCE(t.Description, '') AS description, t.Total_Amount::float AS amount,
+                      t.Accounts_Id AS accounts_id, a.Accounts_Name AS account, a.Currencies_Id AS currencies_id, p.Payees_Name AS payee
+               FROM Transactions t JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
+               WHERE t.Total_Amount > 0 AND NOT COALESCE(t.Is_Draft, FALSE)"""
+
+
+def _load(cur, today: date) -> list[dict]:
+    """The debts with their repayments (`received`, `planned`) and where they stand."""
+    cur.execute("SELECT to_regclass('owed_to_me')")
+    if cur.fetchone()[0] is None:
+        return []
+    cur.execute("""SELECT o.Owed_Id AS id, o.Title AS title, o.Payees_Id AS payees_id, p.Payees_Name AS payee, o.Transactions_Id AS transactions_id,
+                          t.Accounts_Id AS purchase_account, o.Currencies_Id AS currencies_id, COALESCE(c.Currencies_ShortName, 'EUR') AS currency, o.Amount::float AS amount,
+                          o.Repayments AS repayments, o.Every AS every, o.First_Due AS first_due, o.Note AS note, o.Settled_On AS settled_on,
+                          o.Settled_How AS settled_how, o.Settled_Note AS settled_note
+                   FROM Owed_To_Me o JOIN Payees p ON p.Payees_Id = o.Payees_Id LEFT JOIN Currencies c ON c.Currencies_Id = o.Currencies_Id
+                   LEFT JOIN Transactions t ON t.Transactions_Id = o.Transactions_Id ORDER BY o.First_Due, o.Owed_Id""")
+    debts = _dicts(cur)
+    if not debts:
+        return []
+    cur.execute("SELECT Owed_Id, Transactions_Id, Counts FROM Owed_Repayments")
+    said = {(o, t): counts for o, t, counts in cur.fetchall()}
+    linked = {t: o for (o, t), counts in said.items() if counts}
+    for d in debts:
+        d["entries"], d["total"] = [], round(d["amount"] * d["repayments"], 2)
+    by_id = {d["id"]: d for d in debts}
+    cur.execute(_INCOMING + """ AND (t.Transactions_Id = ANY(%s) OR (t.Transfers_Id IS NULL AND t.Payees_Id = ANY(%s) AND t.Date >= %s)) ORDER BY t.Date, t.Transactions_Id""",
+                (list(linked), sorted({d["payees_id"] for d in debts}), min(d["first_due"] for d in debts) - timedelta(days=31)))
+    rows = _dicts(cur)
+
+    def may(d, r):
+        return (d["payees_id"] == r["payees_id"] and d["currencies_id"] in (None, r["currencies_id"]) and r["date"] >= d["first_due"] - timedelta(days=31)
+                and said.get((d["id"], r["id"])) is not False and not (d["settled_on"] and r["date"] > d["settled_on"]))
+
+    left = []
+    for r in rows:
+        d = by_id.get(linked.get(r["id"]))
+        if d is None:
+            named = [x for x in debts if may(x, r) and len(x["title"]) >= 4 and x["title"].lower() in r["description"].lower()]
+            d = max(named, key=lambda x: len(x["title"])) if named else None
+        if d is None:
+            left.append(r)
+        else:
+            d["entries"].append(r)
+    for r in left:
+        numbered = parse(r["description"])
+        for d in debts:
+            if may(d, r) and (numbered is None or numbered[2] == d["repayments"]) and abs(r["amount"] - d["amount"]) <= 0.01 * d["amount"] and sum(e["amount"] for e in d["entries"]) < d["total"] - _CENT:
+                d["entries"].append(r)
+                break
+    for d in debts:
+        _stand(d, today)
+    return debts
+
+
+def _stand(d: dict, today: date) -> None:
+    d["entries"].sort(key=lambda e: e["date"])
+    received = round(sum(e["amount"] for e in d["entries"] if e["date"] <= today), 2)
+    step = EVERY.get(d["every"], EVERY["Monthly"])
+    dues = [_step(d["first_due"], step, i) for i in range(d["repayments"])]
+    covered = min(int((received + 0.01 * d["amount"]) / d["amount"]), d["repayments"])
+    late = sum(1 for x in dues[covered:] if x < today - timedelta(days=GRACE_DAYS))
+    d.update(received=received, left=max(round(d["total"] - received, 2), 0.0), covered=covered, late=late, planned=sum(1 for e in d["entries"] if e["date"] > today),
+             next_due=dues[covered] if covered < d["repayments"] else None)
+    d["status"] = "settled" if d["settled_on"] else "paid" if d["left"] <= max(_CENT, 0.01 * d["amount"]) else "open"
+
+
+def listing(today: date | None = None) -> list[dict]:
+    today = today or date.today()
+    with get_db() as conn:
+        return _load(conn.cursor(), today)
+
+
+def tracked_ids(cur, today: date) -> set[int]:
+    """The repayments that belong to a debt here: a numbered series of them raises no alert of its own."""
+    return {e["id"] for d in _load(cur, today) for e in d["entries"]}
+
+
+def candidates(owed_id: int, today: date | None = None) -> list[dict]:
+    """Money that came in and could be a repayment of this debt: for the user to choose from."""
+    today = today or date.today()
+    with get_db() as conn:
+        cur = conn.cursor()
+        debts = _load(cur, today)
+        d = next((x for x in debts if x["id"] == owed_id), None)
+        if d is None:
+            raise NotPossible("This debt does not exist any more. Refresh the page.")
+        taken = [e["id"] for x in debts for e in x["entries"]]
+        cur.execute(_INCOMING + """ AND t.Transactions_Id <> ALL(%s) AND t.Date BETWEEN %s AND %s AND (a.Currencies_Id = %s OR %s IS NULL) AND t.Total_Amount <= %s
+                     ORDER BY (t.Payees_Id IS NOT DISTINCT FROM %s) DESC, ABS(t.Total_Amount - %s), t.Date DESC LIMIT 40""",
+                    (taken, d["first_due"] - timedelta(days=62), today, d["currencies_id"], d["currencies_id"], d["left"] * 1.01 + 1, d["payees_id"], d["amount"]))
+        return _dicts(cur)
+
+
+# ── changes ──────────────────────────────────────────────────────────────────────────────────────
+
+def _write(fn):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            _ensure_tables(cur)
+            out = fn(cur)
+        conn.commit()
+        return out
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def save(data: dict, owed_id: int | None = None) -> int:
+    try:
+        title, payee = str(data.get("title") or "").strip()[:200], int(data.get("payees_id") or 0)
+        amount, count, first = round(float(data.get("amount") or 0), 2), int(data.get("repayments") or 1), date.fromisoformat(str(data.get("first_due") or ""))
+        tx = int(data["transactions_id"]) if data.get("transactions_id") else None
+    except (TypeError, ValueError):
+        raise NotPossible("Fill in what it is for, who owes it, the amount and the first date")
+    if not title or not payee:
+        raise NotPossible("Fill in what it is for and who owes it")
+    if not 0 < amount < 1e12 or not 1 <= count <= 360:
+        raise NotPossible("The amount must be above zero, with 1 to 360 repayments")
+    every = data.get("every") or "Monthly"
+    if every not in EVERY:
+        raise NotPossible("Unknown frequency")
+    note = str(data.get("note") or "").strip()[:500] or None
+
+    def do(cur):
+        cur.execute("SELECT 1 FROM Payees WHERE Payees_Id = %s", (payee,))
+        if cur.fetchone() is None:
+            raise NotPossible("That payee does not exist any more")
+        if owed_id is not None:
+            cur.execute("UPDATE Owed_To_Me SET Title = %s, Payees_Id = %s, Amount = %s, Repayments = %s, Every = %s, First_Due = %s, Note = %s WHERE Owed_Id = %s",
+                        (title, payee, amount, count, every, first, note, owed_id))
+            if cur.rowcount != 1:
+                raise NotPossible("This debt does not exist any more. Refresh the page.")
+            return owed_id
+        if tx is not None:
+            cur.execute("SELECT 1 FROM Transactions WHERE Transactions_Id = %s", (tx,))
+            if cur.fetchone() is None:
+                raise NotPossible("That purchase does not exist any more")
+        # in the currency of the purchase, or of the account a series arrives in; euro otherwise
+        cur.execute("""INSERT INTO Owed_To_Me (Title, Payees_Id, Transactions_Id, Currencies_Id, Amount, Repayments, Every, First_Due, Note)
+                       VALUES (%s, %s, %s, COALESCE((SELECT a.Currencies_Id FROM Transactions t JOIN Accounts a USING (Accounts_Id) WHERE t.Transactions_Id = %s),
+                                                    (SELECT Currencies_Id FROM Currencies WHERE Currencies_ShortName = 'EUR' LIMIT 1)), %s, %s, %s, %s, %s) RETURNING Owed_Id""",
+                    (title, payee, tx, data.get("currency_of") or tx, amount, count, every, first, note))
+        return cur.fetchone()[0]
+    return _write(do)
+
+
+def _one(cur, sql: str, params: tuple) -> None:
+    cur.execute(sql, params)
+    if cur.rowcount != 1:
+        raise NotPossible("This debt does not exist any more. Refresh the page.")
+
+
+def settle(owed_id: int, reason=None, note=None) -> None:
+    reason, note = clean_settlement(reason, note)
+    _write(lambda cur: _one(cur, "UPDATE Owed_To_Me SET Settled_On = CURRENT_DATE, Settled_How = %s, Settled_Note = %s WHERE Owed_Id = %s", (reason, note, owed_id)))
+
+
+def reopen(owed_id: int) -> None:
+    _write(lambda cur: _one(cur, "UPDATE Owed_To_Me SET Settled_On = NULL, Settled_How = NULL, Settled_Note = NULL WHERE Owed_Id = %s", (owed_id,)))
+
+
+def delete(owed_id: int) -> None:
+    _write(lambda cur: _one(cur, "DELETE FROM Owed_To_Me WHERE Owed_Id = %s", (owed_id,)))
+
+
+def set_repayment(owed_id: int, tx_id: int, counts: bool) -> None:
+    """This transaction is a repayment of this debt, or is not. It counts for one debt only."""
+    def do(cur):
+        cur.execute("SELECT 1 FROM Owed_To_Me WHERE Owed_Id = %s", (owed_id,))
+        debt = cur.fetchone()
+        cur.execute("SELECT 1 FROM Transactions WHERE Transactions_Id = %s AND Total_Amount > 0", (tx_id,))
+        if debt is None or cur.fetchone() is None:
+            raise NotPossible("This is not there any more. Refresh the page.")
+        if counts:
+            cur.execute("DELETE FROM Owed_Repayments WHERE Transactions_Id = %s AND Counts", (tx_id,))
+        cur.execute("""INSERT INTO Owed_Repayments (Owed_Id, Transactions_Id, Counts) VALUES (%s, %s, %s)
+                       ON CONFLICT (Owed_Id, Transactions_Id) DO UPDATE SET Counts = EXCLUDED.Counts""", (owed_id, tx_id, counts))
+    _write(do)
+
+
+# ── the Dashboard's alerts ───────────────────────────────────────────────────────────────────────
+
+def get_alerts(today: date | None = None) -> list[dict]:
+    from api.access import scope_now
+    if scope_now() is not None:
+        return []
+    out = []
+    for d in listing(today):
+        if d["status"] != "open" or not d["late"] or d["planned"]:
+            continue
+        due, of = d["next_due"], f" {d['covered'] + 1}/{d['repayments']}" if d["repayments"] > 1 else ""
+        late = f" {d['late']} are late by now." if d["late"] > 1 else ""
+        out.append({"level": "warning", "type": "owed_late", "key": f"owed:{d['id']}:{d['covered']}", "link": "/recurring?tab=owed",
+                    "message": f"🤝 **{d['title']}** — repayment{of} from {d['payee']} was due on {due.day} {due:%b %Y}.{late} Still owed: {money(d['left'], d['currency'])}."})
+    return out
