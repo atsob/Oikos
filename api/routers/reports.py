@@ -147,6 +147,55 @@ def _tiered_interest(schedule: dict, balance: float, period_days: int) -> float:
     return balance * ((1 + eay / 100) ** (period_days / 365) - 1)
 
 
+def _interest_per_day(schedule: dict, balance: float) -> float:
+    """One day's interest, a 365th of a year, as banks count it: nothing is earned on interest that has not been paid yet. The yearly rate is worked back from the
+    effective yield, not taken from the nominal rate: the yield may be entered after the tax the bank withholds, and that is what arrives."""
+    if balance <= 0:
+        return 0.0
+    n = 12 / _RATE_FREQ_MONTHS.get(schedule['frequency'], 1)
+
+    def rate(eay): return n * ((1 + eay / 100) ** (1 / n) - 1) if eay > 0 else 0.0
+    if schedule['method'] == 'Marginal':
+        year = sum(max(0.0, (balance if tmax is None else min(balance, tmax)) - tmin) * rate(eay) for tmin, tmax, eay in schedule['tiers'])
+    else:
+        year = balance * rate(next((eay for tmin, _tmax, eay in reversed(schedule['tiers']) if balance >= tmin), 0.0))
+    return year / 365
+
+
+def _accrued(schedules: list, balance: float, deltas: list, start, end) -> tuple:
+    """Interest from `start` up to, not including, `end`, and the balance then without it. Each stretch between two deposits, withdrawals or changes of
+    rate earns its own rate on its own balance; before the first rate nothing is earned."""
+    total, bal, cur = 0.0, balance, start
+    moves = sorted([(d, amount) for d, amount in deltas if start < d < end] + [(s['effective_from'], 0.0) for s in schedules if start < s['effective_from'] < end], key=lambda x: x[0])
+    for d, amount in moves + [(end, 0.0)]:
+        active = _schedule_for_date(schedules, cur)
+        if active:
+            total += _interest_per_day(active, bal) * (d - cur).days
+        bal, cur = bal + amount, d
+    return total, bal
+
+
+def _whole_months(days: int) -> int:
+    """How many months an interest period of so many days is (181 or 184: 6), or 0 when it is not a number of whole months."""
+    months = round(days / 30.4375)
+    return months if months >= 1 and abs(days - months * 30.4375) <= 4 else 0
+
+
+def _next_interest_date(d, days: int):
+    """The payment after the one on `d`, for an account whose last period had so many days. Banks pay on calendar dates, so whole months are stepped as months,
+    from month end to month end: 30 June, 31 December. Counted in days, 181 after 30 June is 28 December, and the payment on the 31st would be missed."""
+    months = _whole_months(days)
+    if not months:
+        return d + _dt.timedelta(days=days)
+    month_end = (d + _dt.timedelta(days=1)).day == 1
+    return d + relativedelta(months=months, day=31) if month_end else d + relativedelta(months=months)
+
+
+def _interest_every(days: int) -> str:
+    months = _whole_months(days)
+    return {0: f'Every {days} days', 1: 'Monthly', 3: 'Quarterly', 6: 'Semi-Annual', 12: 'Annual'}.get(months, f'Every {months} months')
+
+
 def _project_schedule_payments(schedules: list, balance: float, currency: str, fx: float,
                                 accounts_name: str, accounts_id: int, today, cutoff,
                                 real_last_date=None, real_cadence_days: Optional[int] = None,
@@ -163,9 +212,9 @@ def _project_schedule_payments(schedules: list, balance: float, currency: str, f
         return []
 
     if real_last_date is not None and real_cadence_days and real_cadence_days > 0:
-        def step(d): return d + _dt.timedelta(days=real_cadence_days)
+        def step(d): return _next_interest_date(d, real_cadence_days)
         anchor = real_last_date
-        freq_label = f'Every {real_cadence_days} days'
+        freq_label = _interest_every(real_cadence_days)
     else:
         freq_months = _RATE_FREQ_MONTHS.get(schedules[0]['frequency'], 1)
         def step(d): return d + relativedelta(months=freq_months)
@@ -181,20 +230,8 @@ def _project_schedule_payments(schedules: list, balance: float, currency: str, f
     rows: list = []
     running_balance = _balance_as_of(balance, deltas, period_start, today)
     while next_dt <= cutoff:
-        active = _schedule_for_date(schedules, next_dt)
-        if active is None:
-            # No schedule effective yet as of this date — no interest accrues before
-            # its Effective_From.
-            period_start = next_dt
-            next_dt = step(next_dt)
-            continue
-        # Clamp to the active schedule's own start: period_start can predate it (a
-        # handoff between vintages), and days before a rate took effect don't accrue.
-        accrual_start = max(period_start, active['effective_from'])
-        payment, running_balance = _compound_with_deltas(
-            running_balance, deltas, accrual_start, next_dt,
-            lambda b, d: _tiered_interest(active, b, d),
-        )
+        payment, running_balance = _accrued(schedules, running_balance, deltas, period_start, next_dt)
+        running_balance += payment
         if payment > 0:
             rows.append({
                 'date': next_dt.isoformat(),
@@ -4314,12 +4351,11 @@ def get_cash_flow_forecast_full(
             if balance <= 0 or apy <= 0 or cadence_days <= 0 or pd.isna(last_date):
                 continue
 
-            next_dt = pd.Timestamp(last_date).date()
+            next_dt = period_start = pd.Timestamp(last_date).date()
             while next_dt <= today:
-                next_dt += _dt.timedelta(days=cadence_days)
+                period_start, next_dt = next_dt, _next_interest_date(next_dt, cadence_days)
 
             deltas = account_balance_deltas.get(int(r['accounts_id']), [])
-            period_start = next_dt - _dt.timedelta(days=cadence_days)
             running_balance = _balance_as_of(balance, deltas, period_start, today)
             while next_dt <= cutoff:
                 payment, running_balance = _compound_with_deltas(
@@ -4332,10 +4368,9 @@ def get_cash_flow_forecast_full(
                     'accounts_id': int(r['accounts_id']),
                     'amount_eur': round(payment * fx, 2),
                     'currency': str(r['currency']),
-                    'frequency': f'Every {cadence_days} days',
+                    'frequency': _interest_every(cadence_days),
                 })
-                period_start = next_dt
-                next_dt += _dt.timedelta(days=cadence_days)
+                period_start, next_dt = next_dt, _next_interest_date(next_dt, cadence_days)
 
     interest_rows.sort(key=lambda x: x['date'])
 
@@ -6998,7 +7033,7 @@ def get_savings_forecast(period: str = Query("12m", pattern="^(eoy|6m|12m)$")):
     Forecast's "project from what you actually have," using APY (compounding) since
     savings accounts have no stated forward yield to fall back on."""
     import calendar as _cal
-    from datetime import date as _date, timedelta as _td
+    from datetime import date as _date
 
     today = _date.today()
 
@@ -7078,9 +7113,9 @@ def get_savings_forecast(period: str = Query("12m", pattern="^(eoy|6m|12m)$")):
         if balance <= 0 or apy <= 0 or cadence_days <= 0 or pd.isna(last_date):
             continue
 
-        next_date = pd.Timestamp(last_date).date()
+        next_date = period_start = pd.Timestamp(last_date).date()
         while next_date <= today:
-            next_date += _td(days=cadence_days)
+            period_start, next_date = next_date, _next_interest_date(next_date, cadence_days)
 
         # Compounding happens in the account's own currency (balance, APY%, and
         # cadence are all intrinsic to it) — only the resulting payments are
@@ -7094,7 +7129,6 @@ def get_savings_forecast(period: str = Query("12m", pattern="^(eoy|6m|12m)$")):
         deltas = account_balance_deltas.get(accounts_id, [])
         period_total = 0.0
         payments: list = []
-        period_start = next_date - _td(days=cadence_days)
         running_balance = _balance_as_of(balance, deltas, period_start, today)
         while next_date <= cutoff:
             payment, running_balance = _compound_with_deltas(
@@ -7103,8 +7137,7 @@ def get_savings_forecast(period: str = Query("12m", pattern="^(eoy|6m|12m)$")):
             )
             period_total += payment
             payments.append((next_date, payment))
-            period_start = next_date
-            next_date += _td(days=cadence_days)
+            period_start, next_date = next_date, _next_interest_date(next_date, cadence_days)
 
         if not payments:
             continue

@@ -1508,7 +1508,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           regardless of the selected period — both are always based on real transaction history, never a manual
           rate schedule. <b>Forecast</b> (Till EOY / Next 6 Months / Next 12 Months) projects each account's future
           interest: an account with a manually-defined rate schedule (Static Data → Accounts → %) uses that
-          balance-tiered rate, anchored to the account's own real posting cadence where one is known; otherwise it
+          balance-tiered rate, anchored to the account's own real posting cadence where one is known. When the bank changes its rate, <b>add</b> a new
+          schedule with the date it starts and keep the old one: each day earns the rate valid on that day, on that day's balance. Otherwise it
           compounds the current balance forward at the last real period's APY% and payment cadence — the same
           logic (and the same numbers) also feeds Cash Flow Forecast's Expected Interest Income.{' '}
           <b>Recommendations</b> ranks your savings accounts the same way — a manually-defined rate schedule's
