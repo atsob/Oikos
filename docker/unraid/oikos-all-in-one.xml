@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Oikos</Name>
+  <Repository>atsob/oikos:all-in-one</Repository>
+  <Registry>https://hub.docker.com/r/atsob/oikos</Registry>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/atsob/Oikos/issues</Support>
+  <Project>https://github.com/atsob/Oikos</Project>
+  <ReadMe>https://github.com/atsob/Oikos/blob/main/docs/install-nas.md</ReadMe>
+  <Overview>Oikos is a self-hosted personal finance app for one household. Bank and cash accounts, credit cards, loans, pensions and multi-currency investments (stocks, ETFs, bonds, crypto) in one place, with bank and broker imports, reconciliation, budgets, cash-flow forecasting, portfolio analysis and an optional AI assistant. Your data stays on your server: no cloud account and no telemetry. Everything runs in this one container, with its own database. Set the first admin password below, start it and open the WebUI. Oikos serves HTTPS with its own certificate, so the browser warns once.</Overview>
+  <Category>Productivity: Tools:Utilities</Category>
+  <ExtraSearchTerms>finance money budget budgeting bank investments portfolio stocks net worth accounting</ExtraSearchTerms>
+  <WebUI>https://[IP]:[PORT:8443]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/atsob/Oikos/main/docker/unraid/oikos-all-in-one.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/atsob/Oikos/main/frontend/public/icon-512.png</Icon>
+  <ExtraParams>--shm-size=256m --stop-timeout=60</ExtraParams>
+  <Config Name="WebUI port (HTTPS)" Target="8443" Default="8443" Mode="tcp" Description="Open Oikos at https://server:port. Change it if another app uses 8443." Type="Port" Display="always" Required="true" Mask="false">8443</Config>
+  <Config Name="Appdata" Target="/data" Default="/mnt/user/appdata/oikos" Mode="rw" Description="Everything Oikos keeps: its database, backups, logs, and the secrets folder with the key for two-factor sign-in. Keep a copy of backups and secrets somewhere else." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/oikos</Config>
+  <Config Name="First admin user" Target="ADMIN_USERNAME" Default="admin" Mode="" Description="The first sign-in, created once when the database is empty." Type="Variable" Display="always" Required="true" Mask="false">admin</Config>
+  <Config Name="First admin password" Target="ADMIN_PASSWORD" Default="" Mode="" Description="Needed for the first start: it creates the first admin. You can empty it after you have signed in." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Certificate names" Target="OIKOS_HOSTS" Default="" Mode="" Description="Optional: the server's names or addresses for the HTTPS certificate, separated by commas, e.g. tower.local,192.168.1.20. To use your own certificate, put cert.pem and key.pem in secrets/tls in the appdata folder." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Time zone" Target="DB_TIMEZONE" Default="" Mode="" Description="Optional: only to use another time zone than the server's, e.g. Europe/Berlin." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="EODHD API key" Target="EODHD_API_KEY" Default="" Mode="" Description="Optional: market data from eodhd.com." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="FRED API key" Target="FRED_API_KEY" Default="" Mode="" Description="Optional: interest-rate series from FRED." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Telegram bot token" Target="TELEGRAM_BOT_TOKEN" Default="" Mode="" Description="Optional: alerts to Telegram (see Help, Insights and Alerts)." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Telegram chat ID" Target="TELEGRAM_CHAT_ID" Default="" Mode="" Description="Optional: the chat for the alerts." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="AI provider" Target="AI_PROVIDER" Default="ollama|anthropic" Mode="" Description="Optional AI assistant: ollama (a local model) or anthropic (Claude, needs an API key)." Type="Variable" Display="advanced" Required="false" Mask="false">ollama</Config>
+  <Config Name="Ollama address" Target="OLLAMA_IP" Default="" Mode="" Description="Optional: the IP of an Ollama server, for the local AI assistant." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Anthropic API key" Target="ANTHROPIC_API_KEY" Default="" Mode="" Description="Optional: for the AI provider anthropic." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+</Container>

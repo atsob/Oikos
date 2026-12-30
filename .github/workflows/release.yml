@@ -2,7 +2,8 @@
 #   scripts/next_version.sh                 prints the next version, e.g. v2026-10-26.0
 #   git tag v2026-10-26.0 && git push origin v2026-10-26.0
 # Versions are vYYYY-MM-DD.HF — the date of the release and its hot fix number, 0 for the first release of a day, then 1, 2 …
-# Docker Hub tags produced: v2026-10-26.0 and latest. The version is built into the app (sidebar footer, /api/health).
+# Docker Hub tags produced: v2026-10-26.0 and latest, and the one-container version (Dockerfile target allinone) as v2026-10-26.0-all-in-one
+# and all-in-one. The version is built into the app (sidebar footer, /api/health).
 #
 # Each platform builds natively on its own runner (ubuntu-24.04 for amd64, ubuntu-24.04-arm for arm64), in parallel, with no QEMU emulation:
 #   1. check  — build each platform's image locally and run the forbidden-files check and both secret scans on it; nothing is pushed
@@ -76,6 +77,38 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,scope=${{ matrix.arch }},mode=max
 
+      # Only a few files on top of the image just built: PostgreSQL and its libraries. Started once for real, from an empty folder.
+      - name: Build the all-in-one copy for checking
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: allinone
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: oikos-scan:aio
+          build-args: |
+            GIT_HASH=${{ steps.info.outputs.hash }}
+            GIT_DATE=${{ steps.info.outputs.date }}
+            APP_VERSION=${{ github.ref_name }}
+          cache-from: |
+            type=gha,scope=${{ matrix.arch }}
+            type=gha,scope=aio-${{ matrix.arch }}
+          cache-to: type=gha,scope=aio-${{ matrix.arch }},mode=max
+
+      - name: Start the all-in-one copy
+        run: |
+          docker run -d --name aio --network none -v aio-data:/data oikos-scan:aio >/dev/null
+          for _ in $(seq 1 120); do
+            if docker logs aio 2>&1 | grep -q 'ready on port'; then ok=1; break; fi
+            [ "$(docker inspect -f '{{.State.Running}}' aio)" = true ] || break
+            sleep 1
+          done
+          if [ -z "${ok:-}" ]; then echo "::error::the all-in-one image did not start"; docker logs aio 2>&1 | tail -40; exit 1; fi
+          docker stop -t 60 aio >/dev/null
+          code=$(docker inspect -f '{{.State.ExitCode}}' aio)
+          docker rm -v aio >/dev/null
+          if [ "$code" != 0 ]; then echo "::error::the all-in-one image stopped with code $code"; exit 1; fi
+
       - name: Forbidden-files check
         run: |
           bad=$(docker run --rm --entrypoint sh oikos-scan:ci -c \
@@ -98,7 +131,7 @@ jobs:
       #  b) our own files (/app): fails on any finding at all, verified or not.
       - name: Secret scan of the whole image (TruffleHog, verified secrets only)
         run: |
-          docker save oikos-scan:ci -o "$RUNNER_TEMP/image.tar"
+          docker save oikos-scan:aio -o "$RUNNER_TEMP/image.tar"      # the all-in-one image contains every layer of the other one
           docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" "$TRUFFLEHOG_IMAGE" \
             docker --image file:///image.tar --results=verified --fail --no-update
 
@@ -172,6 +205,37 @@ jobs:
           mkdir -p "$RUNNER_TEMP/digests"
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
 
+      - name: Build and push the all-in-one ${{ matrix.arch }} by digest
+        id: aio
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: allinone
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            GIT_HASH=${{ steps.info.outputs.hash }}
+            GIT_DATE=${{ steps.info.outputs.date }}
+            APP_VERSION=${{ github.ref_name }}
+          cache-from: |
+            type=gha,scope=${{ matrix.arch }}
+            type=gha,scope=aio-${{ matrix.arch }}
+
+      - name: Save the all-in-one digest
+        env:
+          DIGEST: ${{ steps.aio.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests-aio"
+          touch "$RUNNER_TEMP/digests-aio/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aio-digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests-aio/*
+          if-no-files-found: error
+          retention-days: 1
+
       - uses: actions/upload-artifact@v4
         with:
           name: digest-${{ matrix.arch }}
@@ -189,6 +253,12 @@ jobs:
         with:
           path: ${{ runner.temp }}/digests
           pattern: digest-*
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests-aio
+          pattern: aio-digest-*
           merge-multiple: true
 
       - name: Image tags
@@ -220,8 +290,19 @@ jobs:
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf "$IMAGE@sha256:%s " *)
 
+      - name: Create the multi-platform all-in-one image and its tags
+        working-directory: ${{ runner.temp }}/digests-aio
+        run: |
+          n=$(find . -type f | wc -l)
+          if [ "$n" -ne 2 ]; then echo "::error::expected 2 all-in-one digests, found $n"; exit 1; fi
+          # shellcheck disable=SC2046
+          docker buildx imagetools create -t "$IMAGE:$GITHUB_REF_NAME-all-in-one" -t "$IMAGE:all-in-one" $(printf "$IMAGE@sha256:%s " *)
+
       - name: Show the published platforms
-        run: docker buildx imagetools inspect "$IMAGE:${{ github.ref_name }}" | grep 'Platform:' | grep -v unknown
+        run: |
+          for t in "$GITHUB_REF_NAME" "$GITHUB_REF_NAME-all-in-one"; do
+            echo "$t"; docker buildx imagetools inspect "$IMAGE:$t" | grep 'Platform:' | grep -v unknown
+          done
 
   # Publishes a GitHub Release for the tag once its image is on Docker Hub, with that day's CHANGELOG.md section as the notes
   # (scripts/release_notes.sh). A Release, not just the tag, is what directories such as awesome-selfhosted look for.

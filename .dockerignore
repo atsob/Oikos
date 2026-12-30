@@ -37,6 +37,7 @@ logs/
 **/*.pem
 **/*.crt
 **/*.p12
+**/*.bak
 **/tunnel.env
 
 # Launch videos, thumbnails and drafts: for GitHub and YouTube, not for the image

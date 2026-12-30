@@ -2,6 +2,11 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2026-12-31
+
+### Added
+- **Oikos in one container, for Unraid.** On Unraid you needed three containers and had to give them the same database password. Now there is one, with its database inside. Set the first admin password, start it and open it. For developers, it is the image `atsob/oikos:all-in-one`. The steps are in the guide for NAS systems.
+
 ## 2026-12-30
 
 ### Added

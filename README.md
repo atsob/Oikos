@@ -180,7 +180,7 @@ makes the HTTPS certificate, starts Oikos and prints the address to open. It ins
 nothing outside its own folder.
 
 **On a NAS?** OpenMediaVault, Unraid, Portainer, Synology and QNAP users can paste a ready compose file or add the
-Unraid templates instead, with HTTPS built in: see [docs/install-nas.md](docs/install-nas.md).
+Unraid template instead, with HTTPS built in: see [docs/install-nas.md](docs/install-nas.md).
 
 ### By hand
 

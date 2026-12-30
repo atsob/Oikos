@@ -1,5 +1,5 @@
 """Starts the Oikos web app over HTTPS by itself, for installs without the nginx proxy of docker-compose.yml:
-NAS and GUI compose tools (docker/nas/compose.yaml) and the Unraid templates (docker/unraid/).
+NAS and GUI compose tools (docker/nas/compose.yaml) and the all-in-one image (all_in_one.py).
 
     python serve_https.py            # in the container, instead of `uvicorn api.main:app ...`
 

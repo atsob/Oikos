@@ -7,9 +7,9 @@ command line beyond pasting:
 | Your system | Use |
 |---|---|
 | OpenMediaVault (compose plugin), Portainer, Dockge, Synology / QNAP Container Manager | [`docker/nas/compose.yaml`](../docker/nas/compose.yaml) |
-| Unraid | the three templates in [`docker/unraid/`](../docker/unraid/) |
+| Unraid | the template [`docker/unraid/oikos-all-in-one.xml`](../docker/unraid/oikos-all-in-one.xml) |
 
-Both run the same three containers:
+The compose file runs three containers (on Unraid they are one):
 
 - **Oikos-DB**: Oikos's own PostgreSQL 16 with pgvector;
 - **Oikos**: the web app;
@@ -57,28 +57,23 @@ literally named `CHANGE_TO_COMPOSE_DATA_PATH`. Updating: pull the images and red
 
 ## Unraid
 
-The templates aren't in Community Applications yet. Add them by hand once, from the Unraid terminal:
+On Unraid, Oikos is **one container** with its own database inside (`atsob/oikos:all-in-one`). It isn't in Community Applications
+yet. Add the template by hand once, from the Unraid terminal:
 
 ```bash
-cd /boot/config/plugins/dockerMan/templates-user
-for t in oikos-db oikos oikos-scheduler; do
-  wget -q -O "my-$t.xml" "https://raw.githubusercontent.com/atsob/Oikos/main/docker/unraid/$t.xml"
-done
+wget -O /boot/config/plugins/dockerMan/templates-user/my-Oikos.xml https://raw.githubusercontent.com/atsob/Oikos/main/docker/unraid/oikos-all-in-one.xml
 ```
 
-Then, under **Docker → Add Container**, pick each template from **Template**, in this order:
+Then **Docker → Add Container**, choose **Oikos** under **Template**, set **First admin password** and press **Apply**.
+Open Oikos from its WebUI link (`https://<server>:8443`). The browser warns once about the certificate. After signing in,
+you can empty **First admin password** in the container's settings.
 
-1. **Oikos-DB**: set **Database password** to a long random password. Its port is 5433, to avoid another PostgreSQL
-   on 5432.
-2. **Oikos**: **Database host** = the Unraid server's IP, **Database port** = 5433, **Database password** = the same
-   password; set **Time zone**, **First admin password** and **Certificate names** (the server's name and IP).
-3. **Oikos-Scheduler**: the same database settings and time zone.
-
-Open Oikos from its WebUI link (`https://<server>:8443`). After signing in, clear **First admin password** in the Oikos
-container's settings and apply.
-
-All three keep their data under `/mnt/user/appdata/oikos/`. **Updating:** Docker → **Check for Updates**, then update
-Oikos and Oikos-Scheduler together.
+- **Your data** is in `/mnt/user/appdata/oikos/`: `postgres/` (the database), `backups/`, `logs/` and `secrets/`. Keep the appdata
+  share on an SSD pool if you have one. Copy `backups/` and `secrets/` to another place as well.
+- **Don't copy `postgres/` while Oikos runs**: such a copy may not work. An appdata backup plugin that stops the container first is
+  fine, and Oikos's own backups are always safe to copy.
+- **Time zone:** Oikos uses the server's.
+- **Updating:** Docker → **Check for Updates**. Settings and data stay.
 
 ---
 

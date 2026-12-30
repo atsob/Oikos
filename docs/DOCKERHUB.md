@@ -99,6 +99,7 @@ Every integration is optional: leave a key empty and that feature simply stays e
 
 - `vYYYY-MM-DD.HF` — one tag per release: the date of the release and its hot-fix number, `0` for the first release of a day, then `1`, `2` … (for example `v2026-10-26.0`). The version is shown in the app's sidebar footer, next to the release date, and reported by `/api/health`.
 - `latest` — the most recent release.
+- `all-in-one` and `vYYYY-MM-DD.HF-all-in-one` — the same release with its own PostgreSQL inside, for systems where one app is one container, such as Unraid. Mount one folder at `/data`, publish **8443** (HTTPS) and set `ADMIN_PASSWORD` for the first start. Set nothing else to get going.
 - Set `IMAGE_NAME` in `.env` to pin a version (for example `atsob/oikos:v2026-10-26.0`) or to use your own build; to roll back, point it at an older tag.
 
 ## Data and privacy
