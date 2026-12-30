@@ -453,8 +453,14 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           These are looked up in your data, not written by an AI.
         </Note>
         <Note>
+          <b>Owed to me.</b> When others pay you back for something you bought, open the purchase and choose <b>Owed to me</b>: one person or several, each with their share.
+          Oikos finds their repayments and says what is still owed; see Recurring → Owed to me.
+        </Note>
+        <Note>
           The <b>search box in the top-right header</b> (separate from the account-scoped search below the
-          filters) searches every account at once, and shows each transaction's labels. Clicking a result jumps to that account and transaction
+          filters) searches every account at once, in the payee, description, memo, category, labels and the names of attached files. Every word
+          has to be found, in any order: <i>nordic sofa</i>. Type an amount, as <i>45.50</i> or <i>45,50</i>, to find that exact payment, in or out. Capitals and Greek accents make no difference. When the
+          text is in a memo or a file name, the result shows it. The search within one account works the same way. Clicking a result jumps to that account and transaction
           directly — the date range narrows automatically to make sure the transaction is actually on screen,
           and it's scrolled to and highlighted. Above the results, a summary shows the count and
           income/expense/net total for what matched, grouped by currency (each account's own, not converted) —
@@ -734,13 +740,38 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>It went through</b> marks a Pending entry cleared; <b>Ignore</b> stops the alert. Those two show the amount that is left and, if you like, keep how it was settled (paid another way, set off, given away, cancelled) with a note. What you closed stays at the bottom of the
           tab, where <b>Watch it again</b> brings it back.
         </Note>
+        <H3>Owed to me</H3>
+        <P>
+          What others are to pay you back, in one or several repayments, and what each person still owes. For admins only. It is a list to keep an eye on: it is not counted in Net
+          Worth or the forecasts, and it never changes a transaction.
+        </P>
         <Note>
-          The <b>Owed to me</b> tab (admins only) keeps what others are to pay you back, in one or several repayments, and what is still owed, per person too. Open a
-          purchase in the Cash Register and choose <b>Owed to me</b>: say who, how many repayments and when the first is due; a purchase numbered <i>01/10</i> fills in
-          ten. <b>Add</b> enters one without a purchase. The repayments are found by themselves among the money that came in from that person: those with the same words
-          in the description, or of the same amount. If one is wrong choose <b>Not this</b>; if one is not found, <b>Add a repayment</b>. A larger or smaller repayment
-          counts for what it is. A repayment more than 10 days late is an alert, also when none ever came. <b>Settle</b> closes a debt that will not be paid in full
-          and keeps how. The list is not counted in Net Worth or the forecasts, and it never changes a transaction.
+          <b>Enter it from the purchase.</b> Open the purchase in the Cash Register and choose <b>Owed to me</b> at the top of its window. Say who pays you back and how:{' '}
+          <b>In equal repayments</b>, with their number, amount and first date, or <b>As they like</b>, an amount in all by one date, paid in as many parts of any size as
+          they want. A purchase numbered <i>Glasses - 01/10</i> fills in ten equal repayments by itself, and you can switch. For money you lent, or anything without a
+          purchase, use <b>Add</b> in Recurring → Owed to me.
+        </Note>
+        <Note>
+          <b>Several people.</b> For tickets, a dinner or a gift you paid for everyone, choose <b>Add a person</b> for each one and type their shares, or press{' '}
+          <b>Split equally</b>; tick <i>with a share for me</i> when a part is your own. A line below shows how much is to be paid back and what your own part is. Each person gets
+          a line of their own in the list, with their own repayments and alert. Opening the same purchase again shows who is already there and what they still owe, with <b>Edit</b> to
+          change a share, a date or the person: the button carries their number, as in <i>Owed to me (2)</i>.
+        </Note>
+        <Note>
+          <b>Example.</b> You pay 300 in 6 instalments of 50, for two friends: one owes you 200, the other 100, and they pay when they can. Open one of the instalments, choose{' '}
+          <b>As they like</b>, set the date by which you want it all, and enter 200 and 100. When the first pays 120, the list shows 80 still owed; the alert comes only when
+          the date has passed and something is still missing.
+        </Note>
+        <Note>
+          <b>How repayments are linked.</b> By themselves, both the ones already in Oikos and the ones to come: money that came in from that person (the same payee), from a
+          month before the purchase on, with the text of <i>What for</i> in its description, whatever the amount, or with exactly the amount expected. So for parts of any size write the same words in the description, or add them by hand. A transaction counts
+          for one debt only. Click the line <i>… received</i> to see them: <b>Not this</b> takes a wrong one off, and <b>Add a repayment</b> lets you pick one that was not found,
+          for instance when somebody else paid for them.
+        </Note>
+        <Note>
+          <b>Late, paid back, settled.</b> A repayment more than 10 days late is an alert on the Dashboard, under Upcoming Events, also when none ever came; it stays quiet while
+          a Pending one is entered ahead. A larger or smaller repayment counts for what it is, and when all has arrived the debt shows <i>Paid back</i>. <b>Settle</b> closes one
+          that will not be paid in full and keeps how (paid another way, set off, given away, cancelled) with a note. <b>Delete</b> only takes it off the list.
         </Note>
         <Note>
           The Templates tab has a search box, filtering by template name, account, payee, or frequency.

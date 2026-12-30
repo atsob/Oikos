@@ -4,7 +4,7 @@ from typing import Optional, Any
 from pydantic import BaseModel
 import pandas as pd
 from database.connection import get_db, get_connection
-from database import attachments, crud, labels, reassign
+from database import attachments, crud, labels, reassign, tx_search
 from api.routers.files import delete_file, send_file, take_file
 from database.margin import ensure_schema as _margin_schema, managed_sql, refuse_managed, refuse_financing_account
 from api.access import in_scope_sql, EXTERNAL_ACCOUNT   # a transfer to an account that is not the user's shows as an external account
@@ -30,27 +30,6 @@ def _refresh_balance(cur, *account_ids: int) -> None:
     corrupt their balance — see CHANGELOG 2026-09-09).
     """
     crud.refresh_account_balance(cur, *[a for a in account_ids if a is not None])
-
-
-# What a search text is looked for in: the payee, the description, and the category of any split line.
-_MATCHES = """(t.description ILIKE %(search)s OR p.payees_name ILIKE %(search)s
-               OR t.transactions_id IN (SELECT ms.transactions_id FROM Splits ms WHERE ms.categories_id = ANY(%(search_cats)s::int[])))"""
-
-
-def _search_params(text: str) -> dict:
-    """The parameters of _MATCHES. A category matches on its full path, as shown in the list: a parent's name finds its subcategories too."""
-    like = f"%{text}%"
-    with get_db() as conn, conn.cursor() as cur:
-        cur.execute("""
-            WITH RECURSIVE cat_tree AS (
-                SELECT categories_id, categories_name::TEXT AS full_path FROM Categories WHERE categories_id_parent IS NULL
-                UNION ALL
-                SELECT c.categories_id, ct.full_path || ' : ' || c.categories_name
-                FROM Categories c JOIN cat_tree ct ON c.categories_id_parent = ct.categories_id
-            )
-            SELECT categories_id FROM cat_tree WHERE full_path ILIKE %s
-        """, (like,))
-        return {"search": like, "search_cats": [row[0] for row in cur.fetchall()]}
 
 
 # Whitelisted so sort_by can never be interpolated as raw SQL — maps the grid's
@@ -89,8 +68,8 @@ def get_transactions(
     search_clause = ""
     search_params = {}
     if search:
-        search_clause = f"AND {_MATCHES}"
-        search_params = _search_params(search)
+        found, search_params = tx_search.where(search)
+        search_clause = f"AND {found}"
     label_clause = f"AND {labels.HAS_LABEL}" if label_id else ""
 
     _margin_schema()          # the tables the `managed` flag looks at (database/margin.py)
@@ -244,8 +223,9 @@ def get_transaction_ids(
     params = {"account_id": account_id, "from_date": from_date, "to_date": to_date, "label_id": label_id}
     label_clause = f"AND {labels.HAS_LABEL}" if label_id else ""
     if search:
-        search_clause = f"AND {_MATCHES}"
-        params.update(_search_params(search))
+        found, search_params = tx_search.where(search)
+        search_clause = f"AND {found}"
+        params.update(search_params)
 
     query = f"""
         SELECT t.transactions_id
@@ -893,9 +873,11 @@ def search_all_transactions(
     q: str = Query(..., min_length=2),
     limit: int = Query(50, ge=0),
 ):
-    """Full-text search across all accounts and transactions, newest first. limit=0 returns every match;
-    `matches` on each row is how many there are in all, also when the list is cut."""
-    return _found(_MATCHES, _search_params(q), limit)
+    """Search across all accounts and transactions (database/tx_search.py), newest first. limit=0 returns every match;
+    `matches` on each row is how many there are in all, also when the list is cut; `why` is the memo or file that has the text, when the row does not show it."""
+    rows = _found(*tx_search.where(q), limit)
+    because = tx_search.why(rows, q)
+    return [{**r, "why": because.get(int(r["id"]), [])} for r in rows]
 
 
 # Search in your own words (ai/word_search.py): the first call turns the sentence into filters, the second finds what they match

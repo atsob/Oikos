@@ -1855,7 +1855,8 @@ export type Owed = {
   repayments: number; every: string; first_due: string; note: string | null; settled_on: string | null; settled_how: string | null; settled_note: string | null
   entries: OwedEntry[]; total: number; received: number; left: number; late: number; next_due: string | null; status: 'open' | 'paid' | 'settled'
 }
-export type OwedInput = { title: string; payees_id: string; amount: string; repayments: string; every: string; first_due: string; note: string; transactions_id?: number; currency_of?: number }
+export type OwedPerson = { payees_id: string; amount: string }
+export type OwedInput = { title: string; people: OwedPerson[]; repayments: string; every: string; first_due: string; note: string; transactions_id?: number; currency_of?: number }
 export const getOwed = (): Promise<Owed[]> => api.get('/recurring/owed').then(r => r.data)
 export const saveOwed = (data: OwedInput, id?: number) => (id ? api.put(`/recurring/owed/${id}`, data) : api.post('/recurring/owed', data)).then(r => r.data)
 export const deleteOwed = (id: number) => api.delete(`/recurring/owed/${id}`).then(r => r.data)

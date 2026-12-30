@@ -44,6 +44,10 @@ This page is the fast path.
   feeding the forecast and the upcoming bills. An entry already imported or
   typed before its template comes due is linked to the template instead of
   being entered twice.
+- **Missing payments**: an alert when a numbered instalment or repayment series
+  stops early, or a pending entry never went through.
+- **Owed to me**: split a purchase among the people who pay you back. Their
+  repayments are found by themselves, and an alert says when one is late.
 - **Plan**: a dated to-do list for money moves (rebalancing, tax-year steps),
   with a daily Telegram reminder.
 

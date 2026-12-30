@@ -137,7 +137,7 @@ export function MissingTab() {
         </button>
       )}
       {showClosed && closed.map(card)}
-      {owed && <OwedModal currency={owed.currency} onClose={() => setOwed(null)} start={{ title: owed.name, payees_id: String(owed.payees_id), amount: String(Math.abs(owed.amount)),
+      {owed && <OwedModal currency={owed.currency} onClose={() => setOwed(null)} start={{ title: owed.name, people: [{ payees_id: String(owed.payees_id), amount: String(Math.abs(owed.amount)) }],
         repayments: String(owed.total), first_due: owed.first_date, every: EVERY[(owed.every ?? []).join(' ')] ?? 'Monthly', currency_of: owed.last_id }} />}
     </div>
   )

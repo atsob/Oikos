@@ -1,13 +1,13 @@
 """Owed to me: what others are to pay back, in one or several repayments, and what is still open (Recurring → Owed to me).
 
-A debt is entered by the user, usually from the purchase ("to be repaid by …, 10 × 45"). The repayments are found among the money that came in, each time it
+A debt is one person's, entered by the user, usually from the purchase ("to be repaid by …, 10 × 45"); a purchase several people share gives one each. The repayments are found among the money that came in, each time it
 is read, and nothing is stored about them unless the user says so (Owed_Repayments: this one counts, or does not):
 
   1. what the user linked or took off
   2. from the same person, with the debt's title in the description, whatever the amount
   3. from the same person, with the amount of one repayment, a debt still open, and a description that is not numbered (3/12) or is out of as many
 
-A transaction counts for one debt only. What is received is compared with the amounts due by date, so a larger or a smaller repayment is fine. It is a list to
+They are looked for from a month before the purchase, the first date or the day the debt was entered, whichever came first. A transaction counts for one debt only. What is received is compared with the amounts due by date, so a larger or a smaller repayment is fine. It is a list to
 keep an eye on, not an account: it is not in Net Worth, and it changes no transaction. For admins only.
 """
 from __future__ import annotations
@@ -72,7 +72,7 @@ def _load(cur, today: date) -> list[dict]:
     if cur.fetchone()[0] is None:
         return []
     cur.execute("""SELECT o.Owed_Id AS id, o.Title AS title, o.Payees_Id AS payees_id, p.Payees_Name AS payee, o.Transactions_Id AS transactions_id,
-                          t.Accounts_Id AS purchase_account, o.Currencies_Id AS currencies_id, COALESCE(c.Currencies_ShortName, 'EUR') AS currency, o.Amount::float AS amount,
+                          t.Accounts_Id AS purchase_account, LEAST(o.First_Due, t.Date, o.Created_At::date) - 31 AS since, o.Currencies_Id AS currencies_id, COALESCE(c.Currencies_ShortName, 'EUR') AS currency, o.Amount::float AS amount,
                           o.Repayments AS repayments, o.Every AS every, o.First_Due AS first_due, o.Note AS note, o.Settled_On AS settled_on,
                           o.Settled_How AS settled_how, o.Settled_Note AS settled_note
                    FROM Owed_To_Me o JOIN Payees p ON p.Payees_Id = o.Payees_Id LEFT JOIN Currencies c ON c.Currencies_Id = o.Currencies_Id
@@ -87,11 +87,11 @@ def _load(cur, today: date) -> list[dict]:
         d["entries"], d["total"] = [], round(d["amount"] * d["repayments"], 2)
     by_id = {d["id"]: d for d in debts}
     cur.execute(_INCOMING + """ AND (t.Transactions_Id = ANY(%s) OR (t.Transfers_Id IS NULL AND t.Payees_Id = ANY(%s) AND t.Date >= %s)) ORDER BY t.Date, t.Transactions_Id""",
-                (list(linked), sorted({d["payees_id"] for d in debts}), min(d["first_due"] for d in debts) - timedelta(days=31)))
+                (list(linked), sorted({d["payees_id"] for d in debts}), min(d["since"] for d in debts)))
     rows = _dicts(cur)
 
     def may(d, r):
-        return (d["payees_id"] == r["payees_id"] and d["currencies_id"] in (None, r["currencies_id"]) and r["date"] >= d["first_due"] - timedelta(days=31)
+        return (d["payees_id"] == r["payees_id"] and d["currencies_id"] in (None, r["currencies_id"]) and r["date"] >= d["since"]
                 and said.get((d["id"], r["id"])) is not False and not (d["settled_on"] and r["date"] > d["settled_on"]))
 
     left = []
@@ -150,7 +150,7 @@ def candidates(owed_id: int, today: date | None = None) -> list[dict]:
         taken = [e["id"] for x in debts for e in x["entries"]]
         cur.execute(_INCOMING + """ AND t.Transactions_Id <> ALL(%s) AND t.Date BETWEEN %s AND %s AND (a.Currencies_Id = %s OR %s IS NULL) AND t.Total_Amount <= %s
                      ORDER BY (t.Payees_Id IS NOT DISTINCT FROM %s) DESC, ABS(t.Total_Amount - %s), t.Date DESC LIMIT 40""",
-                    (taken, d["first_due"] - timedelta(days=62), today, d["currencies_id"], d["currencies_id"], d["left"] * 1.01 + 1, d["payees_id"], d["amount"]))
+                    (taken, d["since"] - timedelta(days=31), today, d["currencies_id"], d["currencies_id"], d["left"] * 1.01 + 1, d["payees_id"], d["amount"]))
         return _dicts(cur)
 
 
@@ -171,42 +171,60 @@ def _write(fn):
         conn.close()
 
 
-def save(data: dict, owed_id: int | None = None) -> int:
+def save(data: dict, owed_id: int | None = None) -> list[int]:
+    """Enter a debt, or one for each of the `people` who share it ({payees_id, amount of one repayment}), or change the debt `owed_id` (one person)."""
     try:
-        title, payee = str(data.get("title") or "").strip()[:200], int(data.get("payees_id") or 0)
-        amount, count, first = round(float(data.get("amount") or 0), 2), int(data.get("repayments") or 1), date.fromisoformat(str(data.get("first_due") or ""))
+        title = str(data.get("title") or "").strip()[:200]
+        people = [(int(p.get("payees_id") or 0), round(float(p.get("amount") or 0), 2)) for p in data.get("people") or []]
+        count, first = int(data.get("repayments") or 1), date.fromisoformat(str(data.get("first_due") or ""))
         tx = int(data["transactions_id"]) if data.get("transactions_id") else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, AttributeError):
         raise NotPossible("Fill in what it is for, who owes it, the amount and the first date")
-    if not title or not payee:
+    if not title or not people or not all(p for p, _a in people):
         raise NotPossible("Fill in what it is for and who owes it")
-    if not 0 < amount < 1e12 or not 1 <= count <= 360:
-        raise NotPossible("The amount must be above zero, with 1 to 360 repayments")
+    if not all(0 < a < 1e12 for _p, a in people) or not 1 <= count <= 360:
+        raise NotPossible("Each amount must be above zero, with 1 to 360 repayments")
+    ids = [p for p, _a in people]
+    if len(ids) > 50 or len(set(ids)) < len(ids):
+        raise NotPossible("The same person is there twice")
+    if owed_id is not None and len(ids) != 1:
+        raise NotPossible("Change one person at a time")
     every = data.get("every") or "Monthly"
     if every not in EVERY:
         raise NotPossible("Unknown frequency")
     note = str(data.get("note") or "").strip()[:500] or None
 
     def do(cur):
-        cur.execute("SELECT 1 FROM Payees WHERE Payees_Id = %s", (payee,))
-        if cur.fetchone() is None:
+        cur.execute("SELECT Payees_Id FROM Payees WHERE Payees_Id = ANY(%s)", (ids,))
+        if len(cur.fetchall()) < len(ids):
             raise NotPossible("That payee does not exist any more")
         if owed_id is not None:
+            cur.execute("""SELECT 1 FROM Owed_To_Me o JOIN Owed_To_Me me ON me.Transactions_Id = o.Transactions_Id AND me.Owed_Id <> o.Owed_Id
+                           WHERE me.Owed_Id = %s AND o.Payees_Id = %s""", (owed_id, ids[0]))
+            if cur.fetchone():
+                raise NotPossible("This person is already there for this purchase")
             cur.execute("UPDATE Owed_To_Me SET Title = %s, Payees_Id = %s, Amount = %s, Repayments = %s, Every = %s, First_Due = %s, Note = %s WHERE Owed_Id = %s",
-                        (title, payee, amount, count, every, first, note, owed_id))
+                        (title, *people[0], count, every, first, note, owed_id))
             if cur.rowcount != 1:
                 raise NotPossible("This debt does not exist any more. Refresh the page.")
-            return owed_id
+            return [owed_id]
         if tx is not None:
-            cur.execute("SELECT 1 FROM Transactions WHERE Transactions_Id = %s", (tx,))
+            cur.execute("SELECT 1 FROM Transactions WHERE Transactions_Id = %s FOR UPDATE", (tx,))        # two clicks must not enter it twice
             if cur.fetchone() is None:
                 raise NotPossible("That purchase does not exist any more")
-        # in the currency of the purchase, or of the account a series arrives in; euro otherwise
-        cur.execute("""INSERT INTO Owed_To_Me (Title, Payees_Id, Transactions_Id, Currencies_Id, Amount, Repayments, Every, First_Due, Note)
-                       VALUES (%s, %s, %s, COALESCE((SELECT a.Currencies_Id FROM Transactions t JOIN Accounts a USING (Accounts_Id) WHERE t.Transactions_Id = %s),
-                                                    (SELECT Currencies_Id FROM Currencies WHERE Currencies_ShortName = 'EUR' LIMIT 1)), %s, %s, %s, %s, %s) RETURNING Owed_Id""",
-                    (title, payee, tx, data.get("currency_of") or tx, amount, count, every, first, note))
-        return cur.fetchone()[0]
+            cur.execute("SELECT p.Payees_Name FROM Owed_To_Me o JOIN Payees p USING (Payees_Id) WHERE o.Transactions_Id = %s AND o.Payees_Id = ANY(%s)", (tx, ids))
+            there = [r[0] for r in cur.fetchall()]
+            if there:
+                raise NotPossible(f"Already there for this purchase: {', '.join(there)}. Change it in Recurring → Owed to me.")
+        out = []
+        for payee, amount in people:
+            # in the currency of the purchase, or of the account a series arrives in; euro otherwise
+            cur.execute("""INSERT INTO Owed_To_Me (Title, Payees_Id, Transactions_Id, Currencies_Id, Amount, Repayments, Every, First_Due, Note)
+                           VALUES (%s, %s, %s, COALESCE((SELECT a.Currencies_Id FROM Transactions t JOIN Accounts a USING (Accounts_Id) WHERE t.Transactions_Id = %s),
+                                                        (SELECT Currencies_Id FROM Currencies WHERE Currencies_ShortName = 'EUR' LIMIT 1)), %s, %s, %s, %s, %s) RETURNING Owed_Id""",
+                        (title, payee, tx, data.get("currency_of") or tx, amount, count, every, first, note))
+            out.append(cur.fetchone()[0])
+        return out
     return _write(do)
 
 

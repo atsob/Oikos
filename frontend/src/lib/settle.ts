@@ -30,3 +30,9 @@ export function monthsBefore(iso: string, months: number): string {
   const day = Math.min(d, new Date(year, month + 1, 0).getDate())
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
+
+/** `total` in `people` equal parts, in whole cents; the cents left over go one each to the first ones. */
+export function equalShares(total: number, people: number): string[] {
+  const cents = Math.max(0, Math.round(total * 100)), each = Math.floor(cents / people), over = cents - each * people
+  return Array.from({ length: people }, (_, i) => ((each + (i < over ? 1 : 0)) / 100).toFixed(2))
+}

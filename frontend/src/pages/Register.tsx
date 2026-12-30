@@ -488,8 +488,10 @@ export default function Register() {
     // Another number of results keeps the current ones on screen until the new list is there.
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === settledQ ? prev : undefined),
   })
-  const globalLoading = globalSearchQuery.isLoading || globalQ !== settledQ
-  const globalResults = (globalSearchQuery.data as Record<string, unknown>[] | undefined) ?? []
+  const globalLoading = globalQ.length >= 2 && (globalSearchQuery.isLoading || globalQ !== settledQ)
+  // the text of the last search is selected when the window opens: typing replaces it
+  const searchBox = useCallback((el: HTMLInputElement | null) => { el?.focus(); el?.select() }, [])
+  const globalResults = useMemo(() => globalQ.length < 2 ? [] : (globalSearchQuery.data as Record<string, unknown>[] | undefined) ?? [], [globalQ, globalSearchQuery.data])
   const globalMatches = Number(globalResults[0]?.matches ?? 0)
   // Only the rows scrolled to are drawn, so "All" stays quick with thousands of matches.
   const [globalShown, setGlobalShown] = useState(100)
@@ -681,22 +683,11 @@ export default function Register() {
           </Select>
         )}
         <div className="flex items-center gap-2 sm:ml-auto">
-          <div className="relative">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              className="pl-8 pr-3 py-1.5 text-sm rounded-md border border-slate-300 w-36 sm:w-56 focus:outline-none focus:ring-1 focus:ring-blue-500"
-              placeholder="Payee, description, category…"
-              value={globalSearch}
-              onChange={e => setGlobalSearch(e.target.value)}
-              onFocus={() => globalSearch.trim().length >= 2 && setGlobalOpen(true)}
-              onKeyDown={e => e.key === 'Enter' && globalSearch.trim().length >= 2 && setGlobalOpen(true)}
-            />
-          </div>
-          <button
-            className="p-1.5 rounded border border-slate-300 text-slate-500 hover:bg-slate-50"
-            onClick={() => { if (globalSearch.trim().length >= 2) setGlobalOpen(true) }}
-          >
-            <Search size={14} />
+          {/* only opens the search window, where the text is typed: two boxes for one text made it hard to change */}
+          <button type="button" aria-label="Search all accounts" title="Search all accounts" onClick={() => setGlobalOpen(true)}
+            className="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md border border-slate-300 w-40 sm:w-64 text-left hover:bg-slate-50 focus:outline-none focus:ring-1 focus:ring-blue-500">
+            <Search size={14} className="shrink-0 text-slate-400" />
+            <span className={`truncate ${globalQ ? 'text-slate-900' : 'text-slate-400'}`}>{globalQ || 'Payee, memo, label, amount…'}</span>
           </button>
         </div>
       </div>
@@ -899,22 +890,24 @@ export default function Register() {
       )}
 
       {/* Global Search Overlay */}
-      {globalOpen && globalQ.length >= 2 && (
+      {globalOpen && (
         <div className="fixed inset-0 bg-black/30 z-50 flex items-start justify-center pt-20 px-4" onClick={() => setGlobalOpen(false)}>
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[70dvh] flex flex-col" onClick={e => e.stopPropagation()}>
             <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-200">
               <Search size={16} className="text-slate-400 shrink-0" />
               <input
-                autoFocus
-                className="flex-1 text-sm outline-none"
-                placeholder="Payee, description, category…"
+                ref={searchBox}
+                aria-label="Search text"
+                className="flex-1 min-w-0 text-sm outline-none placeholder:text-ellipsis"
+                placeholder="Payee, description, memo, category, label, amount…"
                 value={globalSearch}
                 onChange={e => setGlobalSearch(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && ask()}
               />
-              {!words && <Button size="sm" variant="secondary" disabled={understand.isPending} onClick={ask} title="Such as: restaurants last summer over €50">
-                {understand.isPending ? <Spinner size={13} /> : <Sparkles size={13} />} In your own words</Button>}
-              <button onClick={() => setGlobalOpen(false)} className="text-slate-400 hover:text-slate-600"><X size={16} /></button>
+              {globalSearch && <button type="button" className="shrink-0 text-xs text-slate-500 hover:text-slate-700 underline" onClick={e => { setGlobalSearch(''); (e.currentTarget.parentElement?.querySelector('input'))?.focus() }}>Clear</button>}
+              {!words && <Button size="sm" variant="secondary" disabled={understand.isPending || globalQ.length < 2} onClick={ask} aria-label="In your own words" title="In your own words, such as: restaurants last summer over €50">
+                {understand.isPending ? <Spinner size={13} /> : <Sparkles size={13} />} <span className="hidden sm:inline">In your own words</span></Button>}
+              <button onClick={() => setGlobalOpen(false)} aria-label="Close" className="text-slate-400 hover:text-slate-600"><X size={16} /></button>
             </div>
             {words && <WordFilterChips filters={words} onChange={setWords} />}
             {wordsError && <p className="px-4 py-2 text-sm text-red-600">{wordsError}</p>}
@@ -948,7 +941,7 @@ export default function Register() {
             )}
             <div
               key={`${settledQ}|${globalLimit}`}
-              className={`overflow-y-auto ${globalSearchQuery.isPlaceholderData ? 'opacity-50' : ''}`}
+              className={`overflow-y-auto ${globalSearchQuery.isPlaceholderData || globalQ !== settledQ ? 'opacity-50' : ''}`}
               onScroll={e => {
                 const el = e.currentTarget
                 if (globalShown < globalResults.length && el.scrollHeight - el.scrollTop - el.clientHeight < 1500) setGlobalShown(globalShown + 200)
@@ -956,7 +949,7 @@ export default function Register() {
             >
               {globalLoading && !globalResults.length && <div className="flex justify-center py-8"><Spinner /></div>}
               {!globalLoading && !globalResults.length && (
-                <div className="text-center text-sm text-slate-400 py-10">{words && !filtersSet ? 'Oikos found nothing to look for in these words.' : words ? 'Nothing fits all of this. Remove one of the filters above.' : <>No results for "{globalQ}". Press Enter to search in your own words.</>}</div>
+                <div className="text-center text-sm text-slate-400 py-10">{globalQ.length < 2 ? 'Type at least two letters to search all your accounts.' : words && !filtersSet ? 'Oikos found nothing to look for in these words.' : words ? 'Nothing fits all of this. Remove one of the filters above.' : <>No results for "{globalQ}". Press Enter to search in your own words.</>}</div>
               )}
               {globalResults.slice(0, globalShown).map((row, i) => (
                 <button
@@ -979,6 +972,8 @@ export default function Register() {
                       {Boolean(row.category) && <span className="text-xs text-slate-400 truncate">· {String(row.category)}</span>}
                       <LabelsCell data={row} />
                     </div>
+                    {((row.why ?? []) as { kind: string; text: string }[]).map((w, k) => (
+                      <p key={k} className="text-xs text-slate-500 truncate mt-0.5" title={w.text}>{w.kind === 'memo' ? 'Memo' : w.kind === 'file' ? 'File' : 'Also in'}: {w.text}</p>))}
                   </div>
                   <span className={`text-sm font-semibold tabular-nums shrink-0 ${Number(row.amount) < 0 ? 'text-red-600' : 'text-green-700'}`}>
                     {fmtCur(Number(row.amount), row.currency as string)}

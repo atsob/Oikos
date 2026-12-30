@@ -526,13 +526,13 @@ def get_owed():
 @router.post("/owed")
 def add_owed(data: dict):
     from database.owed import save
-    return {"id": _choice(lambda: save(data))}
+    return {"ids": _choice(lambda: save(data))}
 
 
 @router.put("/owed/{owed_id}")
 def change_owed(owed_id: int, data: dict):
     from database.owed import save
-    return {"id": _choice(lambda: save(data, owed_id))}
+    return {"ids": _choice(lambda: save(data, owed_id))}
 
 
 @router.delete("/owed/{owed_id}")
