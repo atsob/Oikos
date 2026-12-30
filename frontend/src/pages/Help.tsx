@@ -284,7 +284,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <Note>
           Triggered alerts are shown in <b>groups</b>, each with its own header, count, collapse state and{' '}
           <b>Dismiss</b> / <b>Dismiss all N</b> button that leaves the other groups alone, by default in this order: <b>Price Alerts</b>,{' '}
-          <b>Upcoming Events</b> (bond maturities/coupons, dividend and loan payments), <b>Imports</b> (a bank account or broker with transactions to import, update or reconcile, see Importers → Background Checks), <b>Action</b> (a held security's Action verdict moving between Reduce / Sell, Hold and Add), <b>Signals</b> (Signal Change, Golden/Death Cross, Trailing Stop,
+          <b>Upcoming Events</b> (bond maturities/coupons, dividend and loan payments, instalments and repayments that did not arrive, see Recurring → Missing), <b>Imports</b> (a bank account or broker with transactions to import, update or reconcile, see Importers → Background Checks), <b>Action</b> (a held security's Action verdict moving between Reduce / Sell, Hold and Add), <b>Signals</b> (Signal Change, Golden/Death Cross, Trailing Stop,
           Financial Health Change), <b>Support / Resistance</b>, <b>Portfolio</b> (allocation drift), <b>Corporate Actions &amp; Data</b> (stock splits, split
           mismatches, credit rating news and reminders, what the checks in Tools → Database find) and <b>System</b> (a scheduled task that failed, database replication to a standby that stopped or fell behind). To put them in your own order, use the arrows in
           Tools → System → App Settings → <b>Dashboard Alerts</b>, then save; the Alerts page and Telegram follow it. Within a group the most
@@ -722,6 +722,17 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           time. Set the number and frequency, and say whether the amount shown is <i>each installment</i> or <i>the total, to
           split</i>; a line below tells what confirming will add. When you switch a series off, the amount is still that of one
           installment: a link puts in the total of all of them. Save keeps the choice for later. Not available for transfers.
+        </Note>
+        <Note>
+          The <b>Missing</b> tab lists what should have arrived and did not. A series counts when its entries are numbered at the end of the
+          description, such as <i>Sofa - 03/12</i> or <i>Loan to a friend (3/10)</i>, with the same payee and text; it can be payments or
+          repayments to you. Oikos learns the rhythm from the entries and says so 10 days after the next one was due. A payment of the same
+          payee and amount near that date counts as the missing one even without a number. A Pending entry whose date passed more than 10
+          days ago is listed too, once later entries of that account were cleared. Only the last 12 months are checked. Each is also an
+          alert on the Dashboard, under Upcoming Events, with the same choices: <b>Add as Pending</b> enters what is left on future dates,
+          copied from the latest entry, so today's balance does not change; <b>Finished early</b> when nothing more is to come;{' '}
+          <b>It went through</b> marks a Pending entry cleared; <b>Ignore</b> stops the alert. What you closed stays at the bottom of the
+          tab, where <b>Watch it again</b> brings it back.
         </Note>
         <Note>
           The Templates tab has a search box, filtering by template name, account, payee, or frequency.

@@ -2,6 +2,8 @@ import React from 'react'
 import { AlertCircle, AlertTriangle, Info } from 'lucide-react'
 import { useRole } from '@/lib/auth'
 import { alertTarget } from '@/lib/alerts'
+import { MissingActions } from '@/components/MissingEntries'
+import type { MissingRef } from '@/lib/api'
 
 // What the Dashboard's alert panel and the Alerts page share: the groups, the way an alert row looks, and the
 // triggered-alerts query with its instant (optimistic) dismissals.
@@ -36,7 +38,8 @@ export function AlertItem({ a, onOpen, onDismiss }: { a: AlertRow; onOpen: (to: 
       onClick={to ? () => onOpen(to) : undefined}
       title={to ? (a.currencies_id != null ? 'View currency details' : a.securities_id != null ? 'View security details' : 'Open') : undefined}>
       {levelIcon(level)}
-      <p className="text-sm text-slate-700 flex-1">
+      <div className="flex-1 min-w-0 space-y-2">
+      <p className="text-sm text-slate-700">
         {a.scope != null && (
           <span className="mr-1.5 text-[10px] uppercase tracking-wide font-semibold text-slate-500 bg-white/70 border border-slate-200 rounded px-1 py-px">
             {SCOPE_LABEL[String(a.scope)] ?? String(a.scope)}
@@ -44,6 +47,8 @@ export function AlertItem({ a, onOpen, onDismiss }: { a: AlertRow; onOpen: (to: 
         )}
         <AlertText text={String(a.message ?? '')} />
       </p>
+      {a.missing != null && <MissingActions m={a.missing as MissingRef} />}
+      </div>
       {isAdmin && (
         <button
           className="shrink-0 text-xs text-slate-400 hover:text-slate-600 underline self-start"

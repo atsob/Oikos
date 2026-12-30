@@ -1125,6 +1125,15 @@ CREATE TABLE IF NOT EXISTS Recurring_Matches (
     UNIQUE (Templates_Id, Transactions_Id)
 );
 
+-- Recurring → Missing: an instalment series (by its first transaction) or a Pending entry the user closed, as finished or ignored (database/instalments.py).
+CREATE TABLE IF NOT EXISTS Instalment_Closed (
+    Transactions_Id  INTEGER NOT NULL REFERENCES Transactions(Transactions_Id) ON DELETE CASCADE,
+    Kind             VARCHAR(10) NOT NULL,        -- stopped, skipped, pending
+    Status           VARCHAR(10) NOT NULL,        -- finished, ignored
+    Closed_At        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (Transactions_Id, Kind)
+);
+
 -- Reports → Credit Cards: an interest charge you have looked into, with a note; it leaves the warning (database/card_interest.py).
 CREATE TABLE IF NOT EXISTS Card_Interest_Checks (
     Transactions_Id  INTEGER PRIMARY KEY REFERENCES Transactions(Transactions_Id) ON DELETE CASCADE,

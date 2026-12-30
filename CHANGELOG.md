@@ -5,6 +5,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-30
 
 ### Added
+- **Missing instalments and repayments raise an alert.** When a series numbered in its description, such as *Sofa - 03/12*, stops before the last one, Oikos tells you 10 days after the next was due. It works for what you pay and for what others pay back to you. A Pending entry whose date has passed is raised too. On the alert, choose *Add as Pending*, *Finished early* or *Ignore*. The new *Missing* tab in Recurring lists them all.
 - **Labels report: what you paid for a car or a home, and what it is worth now.** Buying one is a transfer, so the net of its label left out the price and looked too low. Two new columns, *Paid with purchase* and *Worth now*, show the rest. They appear when a label is on a car, a home or another asset.
 
 ### Fixed

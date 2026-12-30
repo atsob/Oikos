@@ -463,6 +463,58 @@ def reject_linked(match_id: int):
         conn.close()
 
 
+# ── Missing: instalments and repayments that did not arrive, Pending entries whose date has passed (database/instalments.py) ──
+
+@router.get("/missing")
+def get_missing():
+    from database.instalments import listing
+    return listing()
+
+
+def _choice(fn):
+    from database.instalments import NotPossible
+    try:
+        return fn()
+    except NotPossible as e:
+        raise HTTPException(400, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+
+
+@router.post("/missing/{tx_id}/close")
+def close_missing(tx_id: int, data: dict):
+    """Finished early, or to be ignored: it raises no alert any more."""
+    from database.instalments import close
+    _choice(lambda: close(tx_id, str(data.get("kind")), str(data.get("status"))))
+    return {"ok": tx_id}
+
+
+@router.post("/missing/{tx_id}/reopen")
+def reopen_missing(tx_id: int, data: dict):
+    from database.instalments import reopen
+    _choice(lambda: reopen(tx_id, str(data.get("kind"))))
+    return {"ok": tx_id}
+
+
+@router.post("/missing/{tx_id}/arrived")
+def arrived_missing(tx_id: int):
+    """A Pending entry that did go through: mark it cleared."""
+    from database.instalments import arrived
+    _choice(lambda: arrived(tx_id))
+    return {"ok": tx_id}
+
+
+@router.post("/missing/{tx_id}/add-pending")
+def add_missing_pending(tx_id: int, data: dict):
+    """Enter what is left of the series as Pending entries, from the given date on."""
+    from database.instalments import add_pending
+    try:
+        first = date.fromisoformat(data["first"]) if data.get("first") else None
+    except (TypeError, ValueError):
+        raise HTTPException(400, "That is not a date")
+    return _choice(lambda: add_pending(tx_id, first))
+
+
 @router.post("/generate-drafts")
 def generate_drafts():
     """Generate draft transactions for all templates due today or earlier."""

@@ -1833,3 +1833,15 @@ export const acknowledgeRecurringLink = (id: number) => api.post(`/recurring/lin
 export const rejectRecurringLink = (id: number) => api.post(`/recurring/linked/${id}/reject`).then(r => r.data)
 export const applyExistingForDraft = (draftId: number, transactionId: number) =>
   api.post(`/recurring/drafts/${draftId}/use-existing`, { transaction_id: transactionId }).then(r => r.data)
+
+// ── Recurring → Missing: instalments and repayments that did not arrive, Pending entries whose date has passed (database/instalments.py) ──
+export type MissingRef = { id: number; kind: 'stopped' | 'skipped' | 'pending'; left: number; can_add: boolean; next_date: string | null }
+export type MissingEntry = MissingRef & {
+  closed: 'finished' | 'ignored' | null; name: string; payee: string | null; account: string; accounts_id: number; last_id: number; last_date: string
+  due: string; number: number | null; total: number | null; late: number; amount: number; currency: string
+}
+export const getMissingEntries = (): Promise<MissingEntry[]> => api.get('/recurring/missing').then(r => r.data)
+export const closeMissing = (id: number, kind: string, status: 'finished' | 'ignored') => api.post(`/recurring/missing/${id}/close`, { kind, status }).then(r => r.data)
+export const reopenMissing = (id: number, kind: string) => api.post(`/recurring/missing/${id}/reopen`, { kind }).then(r => r.data)
+export const arrivedMissing = (id: number) => api.post(`/recurring/missing/${id}/arrived`).then(r => r.data)
+export const addMissingPending = (id: number, first: string) => api.post(`/recurring/missing/${id}/add-pending`, { first }).then(r => r.data)

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { usePersist } from '@/lib/hooks'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -8,9 +9,10 @@ import {
   confirmRecurringDraft, deleteRecurringDraft,
   getAccounts, getPayees, getCategories, getSplits, getPayeeTopCategories,
   getRecentTransactionsForTemplate, createTemplateFromTransaction,
-  getCardPaymentPreview,
+  getCardPaymentPreview, getMissingEntries,
 } from '@/lib/api'
 import { LinkedEntries, TwinHint } from '@/components/RecurringLinked'
+import { MissingTab } from '@/components/MissingEntries'
 import type { RecurringTwin } from '@/lib/api'
 import { PageHeader, Card, CardBody, Button, Badge, Input, Spinner, ColHeader, AccountOptions, AmountCalculator } from '@/components/ui'
 import { useSortTable, useEscapeKey } from '@/lib/uiHooks'
@@ -976,7 +978,13 @@ function FromTransactionModal({ onCreated, onClose }: { onCreated: (id: number) 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function Recurring() {
   const qc = useQueryClient()
-  const [tab, setTab] = usePersist<'templates' | 'drafts' | 'subscriptions'>('recurring_tab', 'templates')
+  type Tab = 'templates' | 'drafts' | 'subscriptions' | 'missing'
+  const [savedTab, setSavedTab] = usePersist<Tab>('recurring_tab', 'templates')
+  const [params, setParams] = useSearchParams()
+  const tab: Tab = params.get('tab') === 'missing' ? 'missing' : savedTab       // ?tab=missing: from an alert
+  const setTab = (t: Tab) => { setSavedTab(t); if (params.has('tab')) setParams({}, { replace: true }) }
+  const { data: missing = [] } = useQuery({ queryKey: ['missing-entries'], queryFn: getMissingEntries })
+  const missingCount = missing.filter(m => !m.closed).length
   const [modalOpen, setModalOpen] = useState(false)
   const [fromTxOpen, setFromTxOpen] = useState(false)
   const [editId, setEditId] = useState<number | null>(null)
@@ -1158,6 +1166,7 @@ export default function Recurring() {
               { k: 'templates', label: 'Templates' },
               { k: 'drafts',    label: `Pending Drafts${(drafts as Row[]).length ? ` (${(drafts as Row[]).length})` : ''}` },
               { k: 'subscriptions', label: 'Subscriptions' },
+              { k: 'missing', label: `Missing${missingCount ? ` (${missingCount})` : ''}` },
             ] as const).map(t => (
               <button key={t.k} onClick={() => setTab(t.k)}
                 className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === t.k ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
@@ -1181,7 +1190,7 @@ export default function Recurring() {
           </div>
         )}
 
-        {tab === 'subscriptions' ? <Subscriptions onOpenTemplate={openTemplateById} /> : tab === 'drafts' ? <DraftsTab /> : (
+        {tab === 'missing' ? <MissingTab /> : tab === 'subscriptions' ? <Subscriptions onOpenTemplate={openTemplateById} /> : tab === 'drafts' ? <DraftsTab /> : (
           isLoading ? (
             <div className="flex justify-center py-12"><Spinner /></div>
           ) : (templates as Row[]).length === 0 ? (

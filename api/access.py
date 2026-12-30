@@ -120,6 +120,8 @@ RULES: list[Rule] = [
     _r("PUT", r"^/api/recurring/drafts/(?P<id>\d+)$", write=True, body_accounts=True, rows="tx_path"),
     _r("POST", r"^/api/recurring/drafts/(?P<id>\d+)/confirm$", write=True, rows="tx_path"),
     _r("DELETE", r"^/api/recurring/drafts/(?P<id>\d+)$", write=True, rows="tx_path"),
+    _r("GET", r"^/api/recurring/missing$"),
+    _r("POST", r"^/api/recurring/missing/(?P<id>\d+)/(close|reopen|arrived|add-pending)$", write=True, rows="tx_path"),
     # Reports. Each reads through the user's own accounts (the views, and the endpoints' own narrowing); the ones that change something shared are not listed.
     _r("GET", r"^/api/reports/(income-expense|top-categories|costs-by-broker|savings-rate|portfolio-summary|net-worth-report|pnl|pnl-period|income-expense-detail|dividends"
               r"|dividend-recommendations|capital-gains|budget-vs-actual|debts|annual-income|ytd-expense-transactions|cash-flow-forecast|category-breakdown|net-worth-by-account|credit-rating"

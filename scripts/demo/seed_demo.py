@@ -172,7 +172,7 @@ C = {n: category(path, k) for n, path, k in [
     ("Water", "Bills : Water & Sewer", "Expense"), ("Groceries", "Groceries", "Expense"), ("Restaurants", "Food : Dining Out", "Expense"),
     ("Fuel", "Automobile : Gasoline", "Expense"), ("Pharmacy", "Healthcare : Prescriptions", "Expense"), ("Clothing", "Clothing", "Expense"),
     ("Holidays", "Vacation : Travel", "Expense"), ("Gym", "Leisure : Gym", "Expense"), ("Streaming", "Leisure : Streaming", "Expense"),
-    ("Pension", "Insurance : Pension", "Expense"), ("Depreciation", "Automobile : Depreciation", "Expense"),
+    ("Furniture", "Household : Furnishings", "Expense"), ("Pension", "Insurance : Pension", "Expense"), ("Depreciation", "Automobile : Depreciation", "Expense"),
     # Type Transfer: kept out of income and spending, and the opening balances are no longer "uncategorized" on the Dashboard.
     ("Opening Balance", "Opening Balance", "Transfer")]}
 
@@ -232,6 +232,11 @@ for m in month_iter():
         card(random.randint(1, 28), "Travel Booking", round(random.uniform(350, 900), 2), "Holidays", "Summer holiday")
     if m.month == 1 and m > START:
         tx(CAR, on(m, 15), None, -2100, "Depreciation", "Yearly depreciation")
+# A sofa in 12 instalments that stopped after the sixth: Recurring → Missing, and its alert on the Dashboard
+sofa = (TODAY.replace(day=10) - dt.timedelta(days=31 * 8)).replace(day=10)
+for k in range(1, 7):
+    tx(CHK, sofa, "Nordic Sofas", -60, "Furniture", f"Corner sofa - {k:02d}/12")
+    sofa = (sofa.replace(day=1) + dt.timedelta(days=32)).replace(day=10)
 for (y, mo), amt in card_month.items():
     pay = (dt.date(y, mo, 1) + dt.timedelta(days=32)).replace(day=5)
     if pay <= TODAY:
