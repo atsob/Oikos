@@ -6,6 +6,7 @@ import { useTheme } from '@/lib/themeContext'
 import { usePersist } from '@/lib/hooks'
 import { fmtDate, fmtEur, fmtNum, plotLayout } from '@/lib/utils'
 import { createTemplateFromSubscription, dismissSubscription, getSubscriptions, setSubscriptionKind, type Subscription } from '@/lib/api'
+import { useRole } from '@/lib/auth'
 import { Check, EyeOff, Eye, Plus, Search, TrendingUp, TrendingDown } from 'lucide-react'
 
 // Subscriptions and regular bills found in the spending history (server side: find_subscriptions in api/routers/recurring.py).
@@ -46,6 +47,7 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
   const { isDark } = useTheme()
   const qc = useQueryClient()
   const { data = [], isLoading, error } = useQuery({ queryKey: ['subscriptions'], queryFn: getSubscriptions })
+  const { isAdmin } = useRole()   // the type, the template and hiding are the household's: others only look
   const [kind, setKind] = usePersist<'all' | 'subscription' | 'bill'>('subs_kind', 'all')
   const [showStopped, setShowStopped] = usePersist('subs_show_stopped', false)
   const [showHidden, setShowHidden] = usePersist('subs_show_hidden', false)
@@ -193,13 +195,14 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{money(s.yearly, s.currency)}</td>
                       <td className="px-2 py-1.5">
+                        {!isAdmin ? <span className="text-xs text-slate-600">{s.kind === 'bill' ? 'Regular bill' : 'Subscription'}</span> :
                         <select className="text-xs border border-slate-200 rounded px-1 py-0.5 bg-transparent" disabled={saveKind.isPending}
                           value={s.kind_set ? s.kind : 'auto'} title={s.kind_set ? 'Set by you' : `Oikos's choice: ${s.kind === 'bill' ? 'regular bill' : 'subscription'}`}
                           onChange={e => saveKind.mutate({ key: s.key, kind: e.target.value === 'auto' ? null : e.target.value as 'subscription' | 'bill' })}>
                           <option value="auto">Auto ({s.kind_set ? '…' : s.kind === 'bill' ? 'bill' : 'subscription'})</option>
                           <option value="subscription">Subscription</option>
                           <option value="bill">Regular bill</option>
-                        </select>
+                        </select>}
                       </td>
                       <td className="px-2 py-1.5">
                         {s.template ? (
@@ -207,7 +210,7 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
                             title={`${s.template.name} · ${s.template.periodicity} · next ${fmtDate(s.template.next_date)}`}>
                             <Check size={12} /> {s.template.periodicity}
                           </button>
-                        ) : (
+                        ) : isAdmin && (
                           <Button size="sm" variant="secondary" disabled={makeTemplate.isPending} onClick={() => makeTemplate.mutate(s)}
                             title="Create a recurring template from the latest charge, with this rhythm and the next date shown">
                             <Plus size={12} /> Template
@@ -215,10 +218,10 @@ export default function Subscriptions({ onOpenTemplate }: { onOpenTemplate?: (id
                         )}
                       </td>
                       <td className="px-2 py-1.5 text-right">
-                        <button className="text-slate-400 hover:text-slate-700" title={s.dismissed ? 'Show again' : 'Hide: not really a recurring payment'}
+                        {isAdmin && <button className="text-slate-400 hover:text-slate-700" title={s.dismissed ? 'Show again' : 'Hide: not really a recurring payment'}
                           onClick={() => dismiss.mutate({ key: s.key, dismissed: !s.dismissed })}>
                           {s.dismissed ? <Eye size={14} /> : <EyeOff size={14} />}
-                        </button>
+                        </button>}
                       </td>
                     </tr>
                   ))}

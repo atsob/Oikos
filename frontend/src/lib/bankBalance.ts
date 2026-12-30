@@ -3,10 +3,12 @@
 // the Cash Register, with ✓ when the two agree or the difference when they don't.
 import { useQuery } from '@tanstack/react-query'
 import { ebBalances, type EbStoredBalance } from '@/lib/api'
+import { useRole } from '@/lib/auth'
 import { fmtCur, fmtDate } from '@/lib/utils'
 
 export function useBankBalances() {
-  return useQuery({ queryKey: ['eb-balances'], queryFn: ebBalances, staleTime: 5 * 60_000 }).data ?? {}
+  const { isAdmin } = useRole()
+  return useQuery({ queryKey: ['eb-balances'], queryFn: ebBalances, enabled: isAdmin, staleTime: 5 * 60_000 }).data ?? {}
 }
 
 /** "Bank €1,234.56 · 14/11/2026 ✓" (or "· differs by +€12.30") — null when the account has no bank balance. */

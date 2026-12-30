@@ -3,6 +3,7 @@ import { Check, Link2, Undo2 } from 'lucide-react'
 import { fmtDate, fmtEur } from '@/lib/utils'
 import { acknowledgeRecurringLink, rejectRecurringLink, applyExistingForDraft, type RecurringTwin } from '@/lib/api'
 import { useRecurringLinked } from '@/lib/useRecurringLinked'
+import { useRole } from '@/lib/auth'
 
 // Recurring entries already in Oikos (imported from the bank, or typed before the template came due): linked to the
 // template instead of a draft copy being made. Shown in Dashboard → Pending Drafts and Recurring → Pending Drafts.
@@ -20,6 +21,7 @@ function useRefresh() {
 /** The links made on their own, until acknowledged (OK) or undone (Not the same: unlinked, and the draft is made). */
 export function LinkedEntries({ compact }: { compact?: boolean }) {
   const { data: links = [] } = useRecurringLinked()
+  const { isAdmin } = useRole()
   const refresh = useRefresh()
   const ok = useMutation({ mutationFn: acknowledgeRecurringLink, onSuccess: refresh })
   const undo = useMutation({ mutationFn: rejectRecurringLink, onSuccess: refresh })
@@ -36,7 +38,7 @@ export function LinkedEntries({ compact }: { compact?: boolean }) {
               {' '}· {l.account} — no draft made for {fmtDate(l.due_date)}
             </p>
           </div>
-          <div className="flex items-center gap-1 shrink-0">
+          {isAdmin && <div className="flex items-center gap-1 shrink-0">
             <button className="text-green-700 hover:text-green-800 p-0.5" title="OK, that is the entry" onClick={() => ok.mutate(l.id)}>
               <Check size={15} />
             </button>
@@ -44,7 +46,7 @@ export function LinkedEntries({ compact }: { compact?: boolean }) {
               onClick={() => undo.mutate(l.id)}>
               <Undo2 size={14} />
             </button>
-          </div>
+          </div>}
         </div>
       ))}
     </div>

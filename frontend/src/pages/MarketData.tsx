@@ -534,7 +534,7 @@ function BrokerPriceCheck() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { isAdmin } = useRole()
-  const { data, isLoading } = useQuery({ queryKey: ['price-mismatches'], queryFn: getPriceMismatches })
+  const { data, isLoading } = useQuery({ queryKey: ['price-mismatches'], queryFn: getPriceMismatches, enabled: isAdmin })
   const [note, setNote] = useState('')
   const refresh = useMutation({
     mutationFn: refreshBrokerPrices,

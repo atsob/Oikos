@@ -75,7 +75,7 @@ RULES: list[Rule] = [
     _r("GET", r"^/api/market-data/(currencies|fx-rates|securities|search-ticker|lookup-ticker|price-history|prices-freshness|price-anomalies|price-feed-problems|watchlist|alerts|shiller-cape|shiller-cape/summary"
               r"|rates|rates/summary|rates/series|rates/tracking|rates/fund-durations|country-cape|technical/levels)$"),
     _r("GET", r"^/api/market-data/currencies/\d+/(history|fx-effect|detail)$"),
-    _r("GET", r"^/api/securities/\d+/(transactions|holdings|fund-composition|fund-membership|dividends|corporate-actions|price-anomalies)$"),
+    _r("GET", r"^/api/securities/\d+/(transactions|holdings|fund-composition|fund-membership|dividends|dividend-stats|corporate-actions|price-anomalies)$"),
     _r("GET", r"^/api/news(/search)?$"),
     _r("GET", r"^/api/(market-watch|local-watch)(/(summary|events|playbook|backtest|backtest/history))?$"),
     _r("GET", r"^/api/local-watch/exposure$", query_accounts=("account_ids",)),
@@ -108,7 +108,7 @@ RULES: list[Rule] = [
     _r("POST", r"^/api/reports/budgets(/carry-over)?$", write=True),
     _r("DELETE", r"^/api/reports/budgets/\d+$", write=True),
     # Recurring
-    _r("GET", r"^/api/recurring/(templates|drafts|recent-transactions)$"),
+    _r("GET", r"^/api/recurring/(templates|drafts|recent-transactions|linked|subscriptions)$"),
     _r("GET", r"^/api/recurring/templates/\d+/splits$"),
     _r("GET", r"^/api/recurring/card-payment-preview$", query_account="card_id"),
     _r("POST", r"^/api/recurring/templates$", write=True, body_accounts=True),
@@ -127,14 +127,16 @@ RULES: list[Rule] = [
               r"|dividend-recommendations|capital-gains|budget-vs-actual|debts|annual-income|ytd-expense-transactions|cash-flow-forecast|category-breakdown|net-worth-by-account|credit-rating"
               r"|spending-by-payee|spending-trends|savings-rate-detail|benchmark-candidates|tax-loss-harvesting|tax-loss-harvesting/summary|price-changes|savings-accounts"
               r"|savings-forecast|savings-recommendations|correlation|portfolio-signals|action-signals|action-history|fundamental-scores|income-expense-full"
-              r"|custom-report-presets|custom-report-filter-data|portfolio-presets|xray/asset-allocation-targets)$"),
+              r"|custom-report-presets|custom-report-filter-data|portfolio-presets|funds-flow|stress/assumptions|xray/asset-allocation-targets)$"),
     # holdings-snapshot and dividends-forecast narrow Investments / Holdings themselves (_parse_account_ids -> _acct_clause) and join Accounts by id; with the views
     # on top, the planner turns them into nested loops that take twenty seconds instead of one, so they run without.
     _r("GET", r"^/api/reports/(holdings-snapshot|dividends-forecast)$", query_accounts=("account_ids",), views=False),
     _r("GET", r"^/api/reports/(pnl-summary|dividends-tracker|crypto-tax|tax-return|cash-flow-forecast-full|investment-positions-history"
-              r"|xray/(sector-weighting|asset-allocation|style-box|bond-quality|stock-overlap|expense-ratio)|twr|risk-metrics|dividend-income-tax|bank-interest-tax|bond-schedule"
+              r"|xray/(sector-weighting|asset-allocation|style-box|bond-quality|stock-overlap|expense-ratio)|twr|risk-metrics|dividend-income-tax|bank-interest-tax|bond-schedule|bond-income"
               r"|benchmark|monte-carlo)$", query_accounts=("account_ids", "compare_account_ids", "exclude_account_ids"), query_account="account_id"),
     _r("POST", r"^/api/reports/custom-report/(run|drill-down|investment-drill-down)$", reads=True),
+    _r("POST", r"^/api/reports/stress/(rate-shock|replay)$", reads=True),
+    _r("POST", r"^/api/reports/export-xlsx$", reads=True),                             # writes the tables the browser sends it into a workbook: no data of its own
     _r("GET", r"^/api/reports/(day-extremes)(/years)?$"),
     _r("GET", r"^/api/reports/country-exposure(/countries|/funds/\d+(/source)?)?$", query_accounts=("account_ids",)),
     _r("GET", r"^/api/reports/currency-exposure(/funds/\d+)?$", query_accounts=("account_ids",)),

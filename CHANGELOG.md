@@ -7,6 +7,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ### Added
 - **Oikos in one container, for Unraid.** On Unraid you needed three containers and had to give them the same database password. Now there is one, with its database inside. Set the first admin password, start it and open it. For developers, it is the image `atsob/oikos:all-in-one`. The steps are in the guide for NAS systems.
 
+### Fixed
+- **Limited and Read-only users, and the public demo: some reports did not open.** Funds Flow, Bond Income, the Stress Test and Subscriptions showed an error or stayed empty, and *Export to Excel* did not work. They now open, with only the user's own accounts. Buttons that only an admin can use are hidden there.
+
 ## 2026-12-30
 
 ### Added
