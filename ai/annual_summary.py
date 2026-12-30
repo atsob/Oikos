@@ -392,6 +392,21 @@ def _signed(v) -> str:
     return f"{'+' if v >= 0 else '−'}€{abs(v):,.0f}"
 
 
+def main_reason(nw: dict) -> tuple[str, float] | None:
+    """What moved net worth most in the direction it went: (what, EUR). Worked out here because a small model picks the first figure it reads."""
+    change = _f(nw.get("change"))
+    if abs(change) < 1 or nw.get("saved") is None:           # figures stored before "saved" was kept
+        return None
+    saved = _f(nw["saved"])
+    parts = [("what was saved out of income, after spending and tax" if saved >= 0 else "spending and tax were more than income and interest", saved),
+             ("the investment result", _f(nw.get("investment_result"))),
+             ("the pension (growth and employer contributions, less tax and fees taken off a payout)", _f(nw.get("pension_result"))),
+             ("the change in value of property and other assets", _f(nw.get("assets_result"))),
+             ("money moved " + ("in from" if _f(nw.get("moved_in")) > 0 else "out to") + " accounts outside this set", _f(nw.get("moved_in"))),
+             ("other movements (currency moves on cash, entries that are neither income nor spending)", _f(nw.get("rest")))]
+    return max(parts, key=lambda x: x[1] if change > 0 else -x[1])
+
+
 def data_block(fig: dict) -> str:
     """The figures as the plain DATA block the model is given — every number it may use."""
     y, p = fig["year"], fig.get("prev")
@@ -404,13 +419,16 @@ def data_block(fig: dict) -> str:
                   f"NET WORTH CHANGE OVER THE YEAR: {_signed(nw['change'])}",
                   f"  of which investment result: {_signed(nw.get('investment_result'))}",
                   f"  of which everything else (money saved or spent, asset values, debts): {_signed(nw.get('other_change'))}"]
-        for key, what in (("pension_result", "pension (growth and employer contributions, less tax and fees taken off a payout)"), ("assets_result", "change in value of property and other assets"),
+        for key, what in (("saved", "saved (income + interest − spending − tax)"), ("pension_result", "pension (growth and employer contributions, less tax and fees taken off a payout)"), ("assets_result", "change in value of property and other assets"),
                           ("moved_in", "moved in from or out to accounts outside this set")):
             if abs(_f(nw.get(key))) >= 1:
                 lines.append(f"    in it, {what}: {_signed(nw[key])}")
                 if key == "pension_result" and _f(nw.get("pension_withheld")) >= 1:
                     lines += [f"      of which tax or fees withheld from the pension payout of {_eur(nw['pension_paid_out'])}: {_signed(-nw['pension_withheld'])}",
                               f"      of which the pension's own growth: {_signed(nw['pension_growth'])}", f"      of which contributions: {_signed(nw['pension_added'])}"]
+        reason = main_reason(nw)
+        if reason:
+            lines.append(f"MAIN REASON NET WORTH {'ROSE' if _f(nw['change']) > 0 else 'FELL'}: {reason[0]}, {_signed(reason[1])}")
         ep = nw.get("end_parts") or {}
         lines.append("NET WORTH AT END BY PART: " + ", ".join(f"{k.title()} {_eur(v)}" for k, v in ep.items() if abs(_f(v)) >= 1))
     money_in, money_out = cf["income"] + cf["interest"], cf["expense"] + cf["tax"]
@@ -467,7 +485,8 @@ SYSTEM_PROMPT = textwrap.dedent("""\
     asterisks or bullet points) — the text is shown as it is.
 
     Write exactly 5 short paragraphs:
-    1. The year in two sentences: how net worth changed and the single most important reason.
+    1. The year in two sentences: how net worth changed and the single most important reason,
+       which is the one on the MAIN REASON line, with its amount.
     2. Money in and out: income, spending, tax, what was saved and the savings rate, compared with
        the year before when that year's figures are given.
     3. Investments: the investment result and the income from investments, the best and worst
@@ -482,6 +501,7 @@ SYSTEM_PROMPT = textwrap.dedent("""\
     - Only if the YEAR line says "still running", say once that the figures are to date. A complete year is over: never call it running.
     - Say that the savings rate rose or fell exactly as the DATA says. If it rose, never call it declining.
     - If an ACCOUNTS line is given, say once, in the first paragraph, which set of accounts the review covers.
+    - Never compare tax with spending: do not say which of the two is larger.
     - Tax is not spending. Say that spending was more than income only if the DATA says so.
     - Say nothing about years that are not in the DATA block (no "first time in years").
     - Never give investment advice to buy or sell a particular security.

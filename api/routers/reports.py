@@ -3773,6 +3773,7 @@ def get_cash_flow_forecast_full(
     seasonal: bool = Query(False),
     most_months: bool = Query(False),
     from_date: Optional[str] = Query(None),
+    owed: bool = Query(False),
 ):
     """
     Full cash-flow forecast replicating the Streamlit view, plus recurring templates:
@@ -3789,10 +3790,12 @@ def get_cash_flow_forecast_full(
     most_months: a payee + category counts as recurring when it misses at most one month of a 3-4
       month window, or a quarter of a longer one (not every one), and its interval is the median gap, so one missed month
       neither drops a regular bill nor stretches its interval.
+    owed: add what others are still to pay back (Recurring → Owed to me) on its due dates; repayments whose date has passed are given
+      but not counted, since nobody knows when they come. The account alerts do not count on any of it. For admins.
     min_balance / with_alerts control the account-level alerts (api/routers/cash_alerts.py):
     min_balance is the floor a cash account should not fall below; with_alerts=False skips them
     (the Dashboard only needs the totals).
-    Returns: { scheduled, templates, recurring, metrics, account_alerts }
+    Returns: { scheduled, templates, recurring, owed, metrics, account_alerts }
     """
     import datetime as _dt
     from dateutil.relativedelta import relativedelta
@@ -3803,6 +3806,7 @@ def get_cash_flow_forecast_full(
     with_alerts = with_alerts if isinstance(with_alerts, bool) else True
     seasonal = seasonal if isinstance(seasonal, bool) else False
     most_months = most_months if isinstance(most_months, bool) else False
+    owed = owed if isinstance(owed, bool) else False
     # from_date (YYYY-MM-DD) limits the rows and totals returned to [from_date, cutoff], such as next
     # calendar year. Everything is still projected from today, and the account alerts still cover
     # today → cutoff, since a balance on from_date depends on what happens before it.
@@ -3824,6 +3828,13 @@ def get_cash_flow_forecast_full(
     min_months = max(2, min(mb - 1, _math.ceil(mb * 0.75))) if most_months else mb
     acct_ids = _parse_account_ids(account_ids)
     acct_clause_a = _acct_clause(acct_ids, 'a.Accounts_Id')
+    owed_to_me = None
+    not_owed = ''       # repayments of a debt are projected from the debt, so they make no pattern of their own
+    if owed:
+        from database.owed import outlook
+        owed_to_me = outlook(acct_ids)
+        if owed_to_me['tracked']:
+            not_owed = f"AND t.Transactions_Id NOT IN ({','.join(str(int(x)) for x in owed_to_me['tracked'])})"
 
     with get_db() as conn:
         df_future = pd.read_sql(f"""
@@ -3936,6 +3947,7 @@ def get_cash_flow_forecast_full(
                   AND t.Payees_Id IS NOT NULL
                   AND t.Transfers_Id IS NULL
                   AND NOT COALESCE(cat.Exclude_From_Forecast, FALSE)
+                  {not_owed}
                   {acct_clause_a}
                 GROUP BY t.Payees_Id, p.Payees_Name, s.Categories_Id, cat.Categories_Name,
                          t.Date, DATE_TRUNC('month', t.Date)::date, a.Currencies_Id
@@ -4048,6 +4060,7 @@ def get_cash_flow_forecast_full(
               AND t.Payees_Id IS NOT NULL
               AND t.Transfers_Id IS NULL
               AND NOT COALESCE(cat.Exclude_From_Forecast, FALSE)
+              {not_owed}
               {acct_clause_a}
             GROUP BY t.Payees_Id, s.Categories_Id, a.Currencies_Id, t.Accounts_Id
         """, conn)
@@ -4233,6 +4246,18 @@ def get_cash_flow_forecast_full(
         _cat = df_recurring['category'].fillna('').astype(str)
         _keep = [not (p in tmpl_payees or (p, c) in tmpl_pairs) for p, c in zip(_pn, _cat)]
         df_recurring = df_recurring[_keep].copy()
+
+    owed_rows, owed_late = [], []
+    if owed_to_me:
+        # a template that brings in the same repayments already projects them
+        templ_in = [(_norm(_r.payees_name), float(_r.amount or 0)) for _r in df_templates.itertuples(index=False)] if not df_templates.empty else []
+        for r in owed_to_me['rows']:
+            if any(p == _norm(r['payees_name']) and a > 0 and abs(a - r['amount']) <= 0.01 * r['amount'] for p, a in templ_in):
+                continue
+            if r['overdue']:
+                owed_late.append(r)
+            elif r['date'] <= cutoff.isoformat():
+                owed_rows.append(r)
 
     # Project recurring patterns as concrete future occurrences
     recur_rows = []
@@ -4480,6 +4505,7 @@ def get_cash_flow_forecast_full(
         _in = lambda rows: [r for r in rows if str(r.get('date', ''))[:10] >= from_date]
         scheduled, template_rows, recur_rows, seasonal_rows = _in(scheduled), _in(template_rows), _in(recur_rows), _in(seasonal_rows)
         dividend_rows, interest_rows, bond_rows = _in(dividend_rows), _in(interest_rows), _in(bond_rows)
+        owed_rows = _in(owed_rows)
 
     sched_in  = sum(r['amount_eur'] for r in scheduled if r['amount_eur'] > 0)
     sched_out = sum(r['amount_eur'] for r in scheduled if r['amount_eur'] < 0)
@@ -4492,7 +4518,7 @@ def get_cash_flow_forecast_full(
     div_in    = sum(r['amount_eur'] for r in dividend_rows)
     int_in    = sum(r['amount_eur'] for r in interest_rows)
     bond_in   = sum(r['amount_eur'] for r in bond_rows)
-
+    owed_in   = sum(r['amount_eur'] for r in owed_rows)
 
     return {
         'account_alerts': account_alerts,
@@ -4503,6 +4529,8 @@ def get_cash_flow_forecast_full(
         'dividends': dividend_rows,
         'interest': interest_rows,
         'bonds': bond_rows,
+        'owed': owed_rows,
+        'owed_late': owed_late,
         'metrics': {
             'sched_in':  round(sched_in,  2),
             'sched_out': round(sched_out, 2),
@@ -4515,7 +4543,8 @@ def get_cash_flow_forecast_full(
             'div_in':    round(div_in,    2),
             'int_in':    round(int_in,    2),
             'bond_in':   round(bond_in,   2),
-            'net_total': round(sched_in + sched_out + tmpl_in + tmpl_out + recur_in + recur_out + seas_in + seas_out + div_in + int_in + bond_in, 2),
+            'owed_in':   round(owed_in,   2),
+            'net_total': round(sched_in + sched_out + tmpl_in + tmpl_out + recur_in + recur_out + seas_in + seas_out + div_in + int_in + bond_in + owed_in, 2),
         },
     }
 

@@ -523,6 +523,14 @@ def get_owed():
     return listing()
 
 
+@router.get("/owed/total")
+def get_owed_total(account_ids: str | None = None):
+    """What is owed in all, for the line beside the net worth; account_ids is an Account Preset."""
+    from database.owed import outlook
+    out = outlook([int(x) for x in account_ids.split(",") if x.strip()] if account_ids else None)
+    return {k: out[k] for k in ("total", "people", "overdue")}
+
+
 @router.post("/owed")
 def add_owed(data: dict):
     from database.owed import save

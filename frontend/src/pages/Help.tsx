@@ -743,7 +743,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         <H3>Owed to me</H3>
         <P>
           What others are to pay you back, in one or several repayments, and what each person still owes. For admins only. It is a list to keep an eye on: it is not counted in Net
-          Worth or the forecasts, and it never changes a transaction.
+          Worth, and it never changes a transaction.
         </P>
         <Note>
           <b>Enter it from the purchase.</b> Open the purchase in the Cash Register and choose <b>Owed to me</b> at the top of its window. Say who pays you back and how:{' '}
@@ -767,6 +767,13 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           month before the purchase on, with the text of <i>What for</i> in its description, whatever the amount, or with exactly the amount expected. So for parts of any size write the same words in the description, or add them by hand. A transaction counts
           for one debt only. Click the line <i>… received</i> to see them: <b>Not this</b> takes a wrong one off, and <b>Add a repayment</b> lets you pick one that was not found,
           for instance when somebody else paid for them.
+        </Note>
+        <Note>
+          <b>In Reports.</b> <b>Net Worth</b> → Overview shows what you are owed today on a line of its own under the cards, outside every total; untick <i>Show Owed to me</i> to hide it.{' '}
+          <b>Cash Flow Forecast</b> adds the repayments still to come on their due dates, unless you untick <i>Owed to me</i>. One already entered as a scheduled transaction or by a
+          template counts once, and one whose date has passed is mentioned but not counted. The account alerts do not count on repayments. With an account preset, a debt is
+          included when you paid from one of its accounts or are being repaid into one; one with no purchase is always included. The purchase itself is spending in full on the
+          day you paid. Give the repayments <b>the same category</b>, and that category's spending comes down to your own share as they arrive.
         </Note>
         <Note>
           <b>Late, paid back, settled.</b> A repayment more than 10 days late is an alert on the Dashboard, under Upcoming Events, also when none ever came; it stays quiet while
@@ -956,7 +963,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
 
         <H3>🔄 Cash Flow Forecast</H3>
         <P>
-          Projects future cash flow from six sources, shown separately: <b>explicitly scheduled</b> future
+          Projects future cash flow from several sources, shown separately: <b>explicitly scheduled</b> future
           transactions already entered, <b>active Recurring Templates</b> (see Recurring) projected forward from
           each template's own due date and frequency, <b>statistically-detected patterns</b> — payee/category
           combinations seen in every one of the last few complete months (or, with <b>Most months</b> ticked, in all
@@ -973,7 +980,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Date and stepped back by the Coupon Frequency (there's no separate issue date to anchor forward from).
           Zero-coupon instruments (Coupon Frequency = "At Maturity", e.g. T-Bills) only contribute their face
           value at maturity, matching Inv. Performance → Bond Schedule — the return is embedded in the discount
-          purchase price rather than paid as a separate coupon.
+          purchase price rather than paid as a separate coupon. For an admin, <b>Owed to me</b> adds what others are still to pay back, on its due dates.
         </P>
         <Note>
           At the top, <b>Account cash-flow alerts</b> look at each checking, savings and credit-card account on its

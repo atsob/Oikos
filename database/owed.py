@@ -8,7 +8,8 @@ is read, and nothing is stored about them unless the user says so (Owed_Repaymen
   3. from the same person, with the amount of one repayment, a debt still open, and a description that is not numbered (3/12) or is out of as many
 
 They are looked for from a month before the purchase, the first date or the day the debt was entered, whichever came first. A transaction counts for one debt only. What is received is compared with the amounts due by date, so a larger or a smaller repayment is fine. It is a list to
-keep an eye on, not an account: it is not in Net Worth, and it changes no transaction. For admins only.
+keep an eye on, not an account: it is not in Net Worth, and it changes no transaction. Reports show it beside the net worth and, as expected income, in the Cash Flow
+Forecast (`outlook`). For admins only.
 """
 from __future__ import annotations
 
@@ -136,6 +137,56 @@ def listing(today: date | None = None) -> list[dict]:
 def tracked_ids(cur, today: date) -> set[int]:
     """The repayments that belong to a debt here: a numbered series of them raises no alert of its own."""
     return {e["id"] for d in _load(cur, today) for e in d["entries"]}
+
+
+def expected(d: dict, today: date) -> list[dict]:
+    """What is still to come of an open debt, by due date ({date, no, amount}): what was received, and what is already entered ahead, comes off the first ones."""
+    if d["status"] != "open":
+        return []
+    credit = d["received"] + sum(e["amount"] for e in d["entries"] if e["date"] > today)
+    out, step = [], EVERY.get(d["every"], EVERY["Monthly"])
+    for i in range(d["repayments"]):
+        left = round(min(d["amount"], (i + 1) * d["amount"] - credit), 2)
+        if left > max(_CENT, 0.01 * d["amount"]):
+            out.append({"date": _step(d["first_due"], step, i), "no": i + 1, "amount": left})
+    return out
+
+
+def outlook(account_ids: list[int] | None = None, today: date | None = None) -> dict:
+    """The open debts for the reports, in EUR at the latest rate: the total, who owes it, and every repayment still to come (`rows`), with those whose date has come already
+    (`overdue`: nobody knows when they will arrive). With `account_ids` (an Account Preset), a debt counts when it was paid from one of them or is being repaid into one; one with
+    neither, such as money lent in cash, always counts. Nothing for a user limited to some accounts."""
+    from api.access import scope_now
+    today = today or date.today()
+    out = {"total": 0.0, "people": [], "rows": [], "overdue": 0.0, "tracked": []}
+    if scope_now() is not None:
+        return out
+    with get_db() as conn:
+        cur = conn.cursor()
+        debts = _load(cur, today)
+        cur.execute("""SELECT c.Currencies_Id, (SELECT h.FX_Rate FROM Historical_FX h WHERE h.Currencies_Id_1 = c.Currencies_Id ORDER BY h.Date DESC LIMIT 1)::float
+                       FROM Currencies c WHERE c.Currencies_ShortName <> 'EUR'""")
+        fx = {cid: rate for cid, rate in cur.fetchall() if rate}
+    out["tracked"] = sorted({e["id"] for d in debts for e in d["entries"]})
+    people: dict[str, float] = {}
+    for d in debts:
+        if d["status"] != "open":
+            continue
+        used = {d["purchase_account"], *(e["accounts_id"] for e in d["entries"])} - {None}
+        if account_ids and used and not used & set(account_ids):
+            continue
+        rate = fx.get(d["currencies_id"], 1.0)
+        people[d["payee"]] = people.get(d["payee"], 0.0) + d["left"] * rate
+        for x in expected(d, today):
+            late = x["date"] <= today
+            if late:
+                out["overdue"] += x["amount"] * rate
+            out["rows"].append({"date": x["date"].isoformat(), "payees_name": d["payee"], "title": d["title"], "amount_eur": round(x["amount"] * rate, 2), "amount": x["amount"],
+                                "currency": d["currency"], "no": x["no"], "of": d["repayments"], "overdue": late, "owed_id": d["id"]})
+    out["rows"].sort(key=lambda r: r["date"])
+    out["people"] = [{"payee": p, "amount": round(v, 2)} for p, v in sorted(people.items(), key=lambda x: -x[1])]
+    out["total"], out["overdue"] = round(sum(people.values()), 2), round(out["overdue"], 2)
+    return out
 
 
 def candidates(owed_id: int, today: date | None = None) -> list[dict]:

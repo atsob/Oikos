@@ -441,8 +441,8 @@ export const saveBudget = (data: { year: number; categories_id: number; budget_a
 export const getCashFlowForecast = (monthsAhead = 6) =>
   api.get('/reports/cash-flow-forecast', { params: { months_ahead: monthsAhead } }).then(r => r.data)
 
-export const getCashFlowForecastFull = (days = 60, monthsBack = 2, accountIds?: number[], minBalance = 0, seasonal = false, mostMonths = false, fromDate?: string) =>
-  api.get('/reports/cash-flow-forecast-full', { params: { days, months_back: monthsBack, account_ids: accountIds?.join(',') || undefined, min_balance: minBalance, seasonal, most_months: mostMonths, from_date: fromDate } }).then(r => r.data)
+export const getCashFlowForecastFull = (days = 60, monthsBack = 2, accountIds?: number[], minBalance = 0, seasonal = false, mostMonths = false, fromDate?: string, owed = false) =>
+  api.get('/reports/cash-flow-forecast-full', { params: { days, months_back: monthsBack, account_ids: accountIds?.join(',') || undefined, min_balance: minBalance, seasonal, most_months: mostMonths, from_date: fromDate, owed: owed || undefined } }).then(r => r.data)
 
 export const exportReportXlsx = (payload: unknown): Promise<Blob> =>
   api.post('/reports/export-xlsx', payload, { responseType: 'blob' }).then(r => r.data)
@@ -1858,6 +1858,9 @@ export type Owed = {
 export type OwedPerson = { payees_id: string; amount: string }
 export type OwedInput = { title: string; people: OwedPerson[]; repayments: string; every: string; first_due: string; note: string; transactions_id?: number; currency_of?: number }
 export const getOwed = (): Promise<Owed[]> => api.get('/recurring/owed').then(r => r.data)
+export type OwedTotal = { total: number; people: { payee: string; amount: number }[]; overdue: number }
+export const getOwedTotal = (accountIds?: number[]): Promise<OwedTotal> =>
+  api.get('/recurring/owed/total', { params: { account_ids: accountIds?.join(',') || undefined } }).then(r => r.data)
 export const saveOwed = (data: OwedInput, id?: number) => (id ? api.put(`/recurring/owed/${id}`, data) : api.post('/recurring/owed', data)).then(r => r.data)
 export const deleteOwed = (id: number) => api.delete(`/recurring/owed/${id}`).then(r => r.data)
 export const settleOwed = (id: number, settled: { reason: string | null; note: string | null }) => api.post(`/recurring/owed/${id}/settle`, settled).then(r => r.data)

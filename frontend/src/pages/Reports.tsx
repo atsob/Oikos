@@ -2,7 +2,7 @@ import React, { useState, useMemo, useCallback, useEffect, useContext, createCon
 import type { CountryExposureCountry, TaxReturnLine, TaxReturnResult } from '@/lib/api'
 import { getPref, setPref } from '@/lib/preferences'
 import { usePersist, useLiveRefetchInterval, useGridColumnState, useGridApi, useGridFilterState, useGridScrollState, useScrollRestore, useMainScrollRestore, useSettings } from '@/lib/hooks'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
 import RetirementPlanner from '@/components/RetirementPlanner'
@@ -23,7 +23,7 @@ import {
   getHoldingsSnapshot,
   getCapitalGains,
   getBudgetVsActual, setBudgetCarryOver, getAnnualIncome, getYtdExpenseTransactions, saveBudget,
-  getCashFlowForecastFull, getPnl, getPnlPeriod,
+  getCashFlowForecastFull, getOwedTotal, getPnl, getPnlPeriod,
   getNetWorthByAccount, getInvestmentPositionsHistory,
   getXraySectorWeighting, getXrayAssetAllocation, getXrayAssetAllocationTargets, saveXrayAssetAllocationTargets, getXrayStyleBox, getXrayBondQuality, getXrayStockOverlap, getXrayExpenseRatio, getCountryExposure, getCurrencyExposure,
   getSpendingTrends, getSavingsRateDetail,
@@ -361,7 +361,22 @@ function NwLiquidity({ rows, allPeriods, grouping }: { rows: Row[]; allPeriods: 
   )
 }
 
-function NwOverview({ rows, baselineRows, allPeriods, grouping }: { rows: Row[]; baselineRows: Row[]; allPeriods: string[]; grouping: string }) {
+// What others still owe the user (Recurring → Owed to me), beside the net worth: it may never come, so it is in no total.
+function OwedLine({ accountIds }: { accountIds?: number[] }) {
+  const { data } = useQuery({ queryKey: ['owed', 'total', accountIds], queryFn: () => getOwedTotal(accountIds) })
+  if (!data || data.total < 0.005) return null
+  const people = data.people
+  return (
+    <p className="text-xs text-slate-500">
+      🤝 <Link to="/recurring?tab=owed" className="text-blue-600 hover:underline">Owed to me</Link> today:{' '}
+      <b className="tabular-nums text-slate-700">{fmtEur(data.total)}</b>, not counted in Net Worth.{' '}
+      {people.length === 1 ? `From ${people[0].payee}.`
+        : `${people.slice(0, 4).map(p => `${p.payee} ${fmtEur(p.amount)}`).join(', ')}${people.length > 4 ? ` and ${people.length - 4} more` : ''}.`}
+    </p>
+  )
+}
+
+function NwOverview({ rows, baselineRows, allPeriods, grouping, note }: { rows: Row[]; baselineRows: Row[]; allPeriods: string[]; grouping: string; note?: React.ReactNode }) {
   const { isDark } = useTheme()
   const byPeriod: Record<string, Record<string, number>> = {}
   for (const r of rows) {
@@ -429,6 +444,7 @@ function NwOverview({ rows, baselineRows, allPeriods, grouping }: { rows: Row[];
         <KpiCard label="Liabilities" value={fmtEur(totalLiab)} color={totalLiab < 0 ? 'text-red-600' : ''}
           subtitleNode={sinceStart(totalLiab, NW_LIAB_GROUPS.reduce((s, g) => s + (base?.[g] ?? 0), 0))} compact />
       </div>
+      {note}
       <Plot
         data={[
           ...NW_ASSET_GROUPS.map(g => ({ x: xs, y: allPeriods.map(p => byPeriod[p]?.[g] ?? 0), name: g, type: 'bar' as const, marker: { color: NW_GROUP_COLORS[g] } })),
@@ -795,6 +811,8 @@ function NetWorthSection() {
   // balances in the past, so excluding them by default would silently understate history.
   const [showInactive, setShowInactive] = usePersist('nw_showInactive', true)
   const [ytdMode, setYtdMode] = usePersist('nw_ytdMode', false)
+  const { isAdmin } = useRole()
+  const [showOwed, setShowOwed] = usePersist('nw_showOwed', true)
 
 //  const ytdStart = `${today.slice(0, 4)}-01-01`
   const ytdStart = `${parseInt(today.slice(0, 4)) - 1}-12-31`;
@@ -896,6 +914,7 @@ function NetWorthSection() {
         </div>
         <ChkBox label="Show zero-balance accounts" checked={showZeroBalance} onChange={setShowZeroBalance} />
         <ChkBox label="Show inactive accounts" checked={showInactive} onChange={setShowInactive} />
+        {isAdmin && tab === 'Overview' && <ChkBox label="Show Owed to me" checked={showOwed} onChange={setShowOwed} />}
         {allPeriods.length > 0 && <ExplainNetWorth start={effStart} end={effEnd < today ? effEnd : today} accounts={presetAccountIds} />}
       </div>
 
@@ -923,7 +942,8 @@ function NetWorthSection() {
       {isLoading
         ? <div className="flex justify-center py-12"><Spinner /></div>
         : <>
-            {tab === 'Overview'          && <NwOverview rows={filteredRows} baselineRows={filteredBaselineRows} allPeriods={allPeriods} grouping={effGrouping} />}
+            {tab === 'Overview'          && <NwOverview rows={filteredRows} baselineRows={filteredBaselineRows} allPeriods={allPeriods} grouping={effGrouping}
+              note={isAdmin && showOwed ? <OwedLine accountIds={presetAccountIds} /> : undefined} />}
             {tab === 'Account Balances'  && <NwAccountBalances rows={filteredRows} allPeriods={allPeriods} accountMeta={Object.fromEntries(Object.entries(accountMeta).filter(([n]) => filteredRows.some(r => String(r.accounts_name) === n)))} grouping={effGrouping} />}
             {tab === 'Summary per Type'  && <NwSummaryByType rows={filteredRows} allPeriods={allPeriods} grouping={effGrouping} />}
             {tab === 'Liquid / Illiquid' && <NwLiquidity rows={filteredRows} allPeriods={allPeriods} grouping={effGrouping} />}
@@ -7913,6 +7933,7 @@ const CF_COLOR_MAP: Record<string, string> = {
   'Income · Dividends (est.)':    '#9B59B6',
   'Income · Interest (est.)':     '#1ABC9C',
   'Income · Bonds (est.)':        '#B7950B',
+  'Income · Owed to me (exp.)':   '#F472B6',
 }
 
 type CfAlert = {
@@ -8121,6 +8142,7 @@ const CF_COLS = {
   SEASONAL: [cfDate('Month'), cfName('Usual payees', 43), cfText('Category', 17), { label: 'Est. (€)', width: 30, as: 'amount', gap: 'md:mr-[calc(63.333%+15.2px)]' }],      // skips Frequency and Currency (19 of 30)
   DIVIDENDS: [cfDate('Pay date'), cfName('Security', 60), cfAmount(), cfText('Frequency', 19)],
   INTEREST: [cfDate('Pay date'), cfName('Account', 60), cfAmount(), cfText('Frequency', 19)],
+  OWED: [cfDate('Due date'), cfName('From'), cfText('For', 22), cfText('Repayment', 17), cfAmount(), CF_CURRENCY_ALONE],
   BONDS: [cfDate('Date'), cfName('Security'), cfText('Account', 22), cfText('Type', 17), cfAmount(), CF_CURRENCY_ALONE],
 } satisfies Record<string, CfCol[]>
 const CF_CELL = { date: 'tabular-nums text-slate-600', name: 'font-medium', text: 'text-slate-500', amount: 'text-right tabular-nums' }
@@ -8173,6 +8195,9 @@ function CashFlowSection() {
   const [includeBonds, setIncludeBonds] = usePersist<boolean>('cf_include_bonds', false)
   const [seasonal, setSeasonal] = usePersist<boolean>('cf_seasonal', true)
   const [mostMonths, setMostMonths] = usePersist<boolean>('cf_most_months', true)
+  const { isAdmin } = useRole()
+  const [owedOn, setOwedOn] = usePersist<boolean>('cf_owed', true)
+  const withOwed = isAdmin && owedOn
   const [whatIf, setWhatIf] = usePersist<WhatIfItem[]>('cf_what_if', [])
   const [highlighted, setHighlighted] = useState<string | null>(null)
   const [presetAccountIds, setPresetAccountIds] = useState<number[] | undefined>(undefined)
@@ -8193,8 +8218,8 @@ function CashFlowSection() {
   const effectiveMonthsBack = ytdRecurring ? ytdMonthsBack() : monthsBack
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['cash-flow-forecast-full', effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance, seasonal, mostMonths, fromDate],
-    queryFn: () => getCashFlowForecastFull(effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance, seasonal, mostMonths, fromDate),
+    queryKey: ['cash-flow-forecast-full', effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance, seasonal, mostMonths, fromDate, withOwed],
+    queryFn: () => getCashFlowForecastFull(effectiveDays, effectiveMonthsBack, presetAccountIds, minBalance, seasonal, mostMonths, fromDate, withOwed),
     enabled: presetReady,
     placeholderData: keepPreviousData,   // keep the page on screen while a changed horizon/preset reloads
     staleTime: 120_000,
@@ -8209,7 +8234,9 @@ function CashFlowSection() {
     dividends: Row[]
     interest: Row[]
     bonds: Row[]
-    metrics: { sched_in: number; sched_out: number; tmpl_in: number; tmpl_out: number; recur_in: number; recur_out: number; seas_in?: number; seas_out?: number; div_in: number; int_in: number; bond_in: number; net_total: number }
+    owed?: Row[]
+    owed_late?: Row[]
+    metrics: { owed_in?: number; sched_in: number; sched_out: number; tmpl_in: number; tmpl_out: number; recur_in: number; recur_out: number; seas_in?: number; seas_out?: number; div_in: number; int_in: number; bond_in: number; net_total: number }
   } | undefined
 
   const whatIfRows = useMemo(() => whatIfFlows(whatIf, fromDate ?? todayLocal(), effectiveDays), [whatIf, fromDate, effectiveDays])
@@ -8233,6 +8260,7 @@ function CashFlowSection() {
     for (const r of result.dividends ?? []) addRow(String(r.date), Number(r.amount_eur), 'Dividends (est.)')
     for (const r of result.interest ?? []) addRow(String(r.date), Number(r.amount_eur), 'Interest (est.)')
     if (includeBonds) for (const r of result.bonds ?? []) addRow(String(r.date), Number(r.amount_eur), 'Bonds (est.)')
+    for (const r of result.owed ?? []) addRow(String(r.date), Number(r.amount_eur), 'Owed to me (exp.)')
     for (const w of whatIfRows) addRow(w.date, w.amount, 'What-if')
 
     const allMonths = [...new Set([
@@ -8267,6 +8295,8 @@ function CashFlowSection() {
   const dividends = result?.dividends ?? []
   const interest = result?.interest ?? []
   const bonds = includeBonds ? (result?.bonds ?? []) : []
+  const owedRows = result?.owed ?? []
+  const owedLate = result?.owed_late ?? []
   const effectiveBondIn = includeBonds ? (m?.bond_in ?? 0) : 0
   const effectiveNetTotal = m ? (includeBonds ? m.net_total : m.net_total - m.bond_in) + whatIfTotal : 0
 
@@ -8281,6 +8311,7 @@ function CashFlowSection() {
     { label: 'Dividend Income', value: fmtEur(m.div_in),  color: 'text-purple-700', tip: 'Projected dividend income from currently-held securities within the horizon (Dividend Rate > Fwd Yield > Trailing 12m actual income).', target: 'cf-dividends' },
     { label: 'Interest Income', value: fmtEur(m.int_in),  color: 'text-teal-700', tip: "Projected interest within the horizon. Uses each account's manually-defined rate schedule (Static Data → Accounts → Interest Rates) where one exists, otherwise falls back to compounding the current balance forward at its last real interest period's APY% and payment cadence — same basis as the Savings tab's own Forecast view.", target: 'cf-interest' },
     { label: 'Bond Cash Flow', value: fmtEur(effectiveBondIn), color: 'text-amber-700', tip: includeBonds ? "Coupon payments and face-value maturity redemptions for currently-held bonds falling within the horizon. Zero-coupon instruments (e.g. T-Bills, Coupon Frequency = 'At Maturity') only contribute their face value at maturity — their return is embedded in the discount purchase price, not paid as a separate coupon." : "Excluded — enable 'Include Bonds' above to project bond coupon payments and maturity redemptions within the horizon.", target: 'cf-bonds' },
+    ...(withOwed && (owedRows.length || owedLate.length) ? [{ label: 'Owed to me', value: fmtEur(m.owed_in ?? 0), color: 'text-pink-700', tip: 'What others are still to pay you back within the horizon (Recurring → Owed to me), on its due dates. Expected, not certain: the account alerts do not count on it.', target: 'cf-owed' }] : []),
     ...(whatIfRows.length ? [{ label: 'What-if', value: fmtEur(whatIfTotal), color: 'text-violet-700', tip: 'The possible purchases and income you are trying in “What if…” within the horizon. Included in Total Net and in the chart while they are ticked.', target: 'cf-whatif' }] : []),
     { label: 'Total Net',     value: fmtEur(effectiveNetTotal), color: effectiveNetTotal >= 0 ? 'text-green-700' : 'text-red-600', tip: `Net cash flow: sum of all scheduled, template, recurring, seasonal, dividend, and interest in/out amounts within the horizon${includeBonds ? ', plus bonds' : ' (bonds excluded — enable \'Include Bonds\' above)'}.`, target: 'cf-chart' },
   ] : []
@@ -8357,6 +8388,13 @@ function CashFlowSection() {
               Include Bonds
             </label>
           </Tooltip>
+          {isAdmin && <Tooltip text="Add what others are still to pay you back (Recurring → Owed to me), on its due dates. A repayment already entered as scheduled counts once, and one whose date has passed is listed but not counted.">
+            <label className="flex items-center gap-1.5 text-sm text-slate-500 cursor-pointer">
+              <input type="checkbox" checked={owedOn} onChange={e => setOwedOn(e.target.checked)}
+                className="accent-blue-600" />
+              Owed to me
+            </label>
+          </Tooltip>}
         </div>
         <div className="flex items-center gap-2">
           <Tooltip text="Account alerts flag a checking or savings account whose projected balance falls below this amount (0 = overdrawn). Credit cards are checked against their own credit limit instead.">
@@ -8489,6 +8527,27 @@ function CashFlowSection() {
             `${[...r.payees].slice(0, exporting ? undefined : 3).join(', ')}${!exporting && r.payees.size > 3 ? ` +${r.payees.size - 3}` : ''}`, r.category, <CfAmount v={r.amount} />])} />
         )}
       </div>
+
+      {/* Owed to me */}
+      {withOwed && (owedRows.length > 0 || owedLate.length > 0) && (
+        <div id="cf-owed" className={highlighted === 'cf-owed' ? 'ring-2 ring-blue-400 rounded-lg p-2 -m-2 transition-shadow' : 'p-2 -m-2 transition-shadow'}>
+          <h3 className="text-sm font-semibold text-slate-700 mb-1">🤝 Expected Repayments</h3>
+          <p className="text-xs text-slate-400 mb-2">
+            What others are still to pay you back within this horizon, from <Link to="/recurring?tab=owed" className="text-blue-600 hover:underline">Owed to me</Link>, on
+            its due dates. Expected, not certain. Repayments already entered as scheduled are in the first table instead.
+          </p>
+          {owedLate.length > 0 && (
+            <p className="text-xs text-amber-700 mb-2">
+              {fmtEur(owedLate.reduce((t, r) => t + Number(r.amount_eur), 0))} was due by today and has not arrived ({[...new Set(owedLate.map(r => String(r.payees_name)))].join(', ')}). It is not
+              counted here, as there is no telling when it will come.
+            </p>
+          )}
+          {owedRows.length > 0 && (
+            <CfTable cols={CF_COLS.OWED} scrollKey="cashflow-8" rows={owedRows.map(r => [fmtDateOrMonth(String(r.date)), String(r.payees_name || '—'), String(r.title || '—'),
+              Number(r.of) > 1 ? `${r.no} of ${r.of}` : 'In all', <CfAmount v={r.amount_eur} color="text-pink-700" />, <CurrencyLink code={r.currency || 'EUR'} />])} />
+          )}
+        </div>
+      )}
 
       {/* Dividend Income */}
       <div id="cf-dividends" className={highlighted === 'cf-dividends' ? 'ring-2 ring-blue-400 rounded-lg p-2 -m-2 transition-shadow' : 'p-2 -m-2 transition-shadow'}>
