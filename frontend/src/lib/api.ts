@@ -251,7 +251,7 @@ export const batchReassign = (d: { ids: number[]; splits: number[]; payees_id: n
 
 // ── Labels ────────────────────────────────────────────────────────────────────
 export interface Label { id: number; name: string; notes: string | null; is_active: boolean; transactions: number }
-export interface LabelTotal extends Omit<Label, 'transactions'> { out_eur: number; in_eur: number; net_eur: number; scheduled_eur: number; transactions: number; transfers: number; first_date: string | null; last_date: string | null }
+export interface LabelTotal extends Omit<Label, 'transactions'> { out_eur: number; in_eur: number; net_eur: number; scheduled_eur: number; transactions: number; transfers: number; first_date: string | null; last_date: string | null; paid_eur: number | null; value_eur: number | null; value_missing: number | null }
 export interface LabelLine { id: number; date: string; description: string | null; payee: string | null; accounts_id: number; account: string; account_type: string; category: string | null; memo: string | null; amount: number; currency: string; amount_eur: number; transfer: boolean; scheduled: boolean }
 type LabelIn = { name: string; notes?: string | null; is_active?: boolean }
 

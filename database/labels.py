@@ -4,6 +4,7 @@ A label's id is kept in `Labels_Ids` (an integer array, NULL for none) on the tr
 Being columns of those rows, they are recorded by the change history (database/change_log.py) and come back with an undo or a recovery like any other field.
 The report counts each split once per label: its own labels and its transaction's. Transfers move money rather than spend it, so they are listed but not
 added up. Amounts are in EUR at the latest rate, as in the other spending reports.
+A label on something you own (a car, a home) also shows what was paid with its purchase, which is a transfer into its account, and what it is worth now.
 """
 from __future__ import annotations
 
@@ -161,7 +162,7 @@ _LINES = """
                a.Accounts_Name AS account, a.Accounts_Type::text AS account_type, cat.path AS category, s.Memo AS memo,
                COALESCE(s.Amount, t.Total_Amount) AS amount, cu.Currencies_ShortName AS currency,
                COALESCE(s.Amount, t.Total_Amount) * CASE WHEN cu.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE(fx.FX_Rate, 1) END AS amount_eur,
-               (t.Accounts_Id_Target IS NOT NULL OR t.Transfers_Id IS NOT NULL) AS transfer,
+               (t.Accounts_Id_Target IS NOT NULL OR t.Transfers_Id IS NOT NULL) AS transfer, t.Transfers_Id AS transfers_id,
                ARRAY(SELECT DISTINCT unnest(COALESCE(t.Labels_Ids, '{}') || COALESCE(s.Labels_Ids, '{}'))) AS labels
         FROM Transactions t
         JOIN Accounts a ON a.Accounts_Id = t.Accounts_Id
@@ -175,13 +176,40 @@ _LINES = """
           AND (%(from)s::date IS NULL OR t.Date >= %(from)s) AND (%(to)s::date IS NULL OR t.Date <= %(to)s))"""
 
 
+# Per label that touches an account of something owned: what was put into it (`moved`: purchases less sales), its other entries (`changes`: opening balance,
+# depreciation, a new valuation) and the net of the label's lines elsewhere. A transfer counts once, whether one of its sides has the label or both.
+_OWNED = _LINES + """,
+    tagged AS (SELECT unnest(x.labels) AS label, x.* FROM lines x WHERE x.date <= CURRENT_DATE),
+    owned AS (SELECT a.Accounts_Id, CASE WHEN cu.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE(fx.FX_Rate, 1) END AS rate
+              FROM Accounts a JOIN Currencies cu ON cu.Currencies_Id = a.Currencies_Id LEFT JOIN fx ON fx.Currencies_Id_1 = a.Currencies_Id
+              WHERE a.Accounts_Type IN ('Real Estate', 'Vehicle', 'Asset')),
+    legs AS (SELECT DISTINCT x.label, o.Transactions_Id AS id, o.Accounts_Id AS accounts_id, o.Total_Amount * w.rate AS amount_eur
+             FROM tagged x JOIN Transactions o ON o.Transactions_Id = x.id OR o.Transfers_Id = x.transfers_id
+             JOIN owned w ON w.Accounts_Id = o.Accounts_Id
+             WHERE x.transfer AND NOT COALESCE(o.Is_Draft, FALSE)),
+    entries AS (SELECT x.label, x.id, x.accounts_id, x.amount_eur FROM tagged x JOIN owned w ON w.Accounts_Id = x.accounts_id WHERE NOT x.transfer),
+    touched AS (SELECT label, accounts_id FROM legs UNION SELECT label, accounts_id FROM entries)
+    SELECT l.label AS id,
+           COALESCE((SELECT SUM(amount_eur) FROM legs WHERE label = l.label), 0) AS moved,
+           COALESCE((SELECT SUM(amount_eur) FROM entries WHERE label = l.label), 0) AS changes,
+           COALESCE((SELECT SUM(x.amount_eur) FROM tagged x WHERE x.label = l.label AND NOT x.transfer
+                     AND NOT EXISTS (SELECT 1 FROM owned w WHERE w.Accounts_Id = x.accounts_id)), 0) AS elsewhere,
+           (SELECT COUNT(*) FROM Transactions t JOIN touched c ON c.accounts_id = t.Accounts_Id AND c.label = l.label
+             WHERE NOT COALESCE(t.Is_Draft, FALSE) AND t.Date <= CURRENT_DATE
+               AND NOT EXISTS (SELECT 1 FROM legs g WHERE g.label = l.label AND g.id = t.Transactions_Id)
+               AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.label = l.label AND e.id = t.Transactions_Id)) AS unlabelled
+    FROM (SELECT DISTINCT label FROM touched) l"""
+
+
 def _rows(cur) -> list[dict]:
     cols = [c[0] for c in cur.description]
     return [{k: (v.isoformat() if isinstance(v, date) else float(v) if hasattr(v, "as_tuple") else v) for k, v in zip(cols, r)} for r in cur.fetchall()]
 
 
 def report(date_from: str | None = None, date_to: str | None = None) -> list[dict]:
-    """Per label: money out, money in and the net up to today, what is dated later, how many transactions, and the first and last date."""
+    """Per label: money out, money in and the net up to today, what is dated later, how many transactions, and the first and last date.
+    For something owned also `paid_eur`, the money that went out in these dates with its purchase (less a sale), and `value_eur`, its worth today whatever the
+    dates: over all dates the two add up to the net. `value_missing` is how many entries of its account lack the label. All three are None for other labels."""
     with db.get_db() as conn, conn.cursor() as cur:
         cur.execute(_LINES + """
             SELECT l.Labels_Id AS id, l.Labels_Name AS name, l.Notes AS notes, l.Is_Active AS is_active,
@@ -193,7 +221,21 @@ def report(date_from: str | None = None, date_to: str | None = None) -> list[dic
                    MIN(x.date) AS first_date, MAX(x.date) AS last_date
             FROM Labels l LEFT JOIN lines x ON l.Labels_Id = ANY(x.labels)
             GROUP BY l.Labels_Id ORDER BY l.Is_Active DESC, LOWER(l.Labels_Name)""", {"from": date_from or None, "to": date_to or None})
-        return _rows(cur)
+        out = _rows(cur)
+        cur.execute("SET LOCAL jit = off")      # compiling this query takes a second, running it a few hundredths
+        cur.execute(_OWNED, {"from": None, "to": None})
+        ever = {r["id"]: r for r in _rows(cur)}
+        within = ever
+        if ever and (date_from or date_to):
+            cur.execute(_OWNED, {"from": date_from or None, "to": date_to or None})
+            within = {r["id"]: r for r in _rows(cur)}
+        for r in out:
+            own, now = ever.get(r["id"]), within.get(r["id"])
+            r["value_eur"] = round(own["moved"] + own["changes"], 2) if own else None
+            r["value_missing"] = own["unlabelled"] if own else None
+            # in dates in which nothing touched its account, what was paid is the net
+            r["paid_eur"] = (round(now["elsewhere"] - now["moved"], 2) if now else r["net_eur"]) if own else None
+        return out
 
 
 def lines(label_id: int, date_from: str | None = None, date_to: str | None = None) -> list[dict]:
@@ -203,4 +245,5 @@ def lines(label_id: int, date_from: str | None = None, date_to: str | None = Non
         rows = _rows(cur)
         for r in rows:
             r.pop("labels", None)
+            r.pop("transfers_id", None)
         return rows

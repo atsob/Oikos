@@ -4,6 +4,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ## 2026-12-30
 
+### Added
+- **Labels report: what you paid for a car or a home, and what it is worth now.** Buying one is a transfer, so the net of its label left out the price and looked too low. Two new columns, *Paid with purchase* and *Worth now*, show the rest. They appear when a label is on a car, a home or another asset.
+
 ### Fixed
 - **Support / Resistance: one alert for a level just broken.** When a price had closed below a support but was still close to it, the Dashboard showed "Support broken" and also "Near resistance" for the same level. Now only the break is shown, as it already says the level has become resistance. The same goes for a broken resistance and "Near support".
 - **Dashboard on a tablet: the net worth cards fit the screen.** The five cards at the top stayed in one row, ran off the right edge and made the whole page scroll sideways. They now go two to a row when there is not enough room for five, and their figures wrap instead of being cut off.

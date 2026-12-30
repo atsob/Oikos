@@ -191,6 +191,7 @@ export default function LabelsReport() {
   const { data = [], isLoading } = useQuery({ queryKey: ['labels-report', from, to], queryFn: () => getLabelsReport(from, to), placeholderData: p => p })
   const rows = data.filter(l => archived || l.is_active)
   const chosen = rows.find(l => l.id === open) ?? null
+  const owns = rows.some(l => l.value_eur !== null)     // a label on a car, a home or another asset: two more columns
 
   const remove = async (l: LabelTotal) => {
     if (!window.confirm(`Delete the label “${l.name}”? It is taken off every transaction that has it; the transactions themselves stay. To keep it on them, edit it and untick “In use” instead.`)) return
@@ -219,6 +220,10 @@ export default function LabelsReport() {
             <table data-cards className="w-full text-sm">
               <thead className={HEAD}><tr>
                 <th className={TH}>Label</th><th className={THR}>Spent (€)</th><th className={THR}>Received (€)</th><th className={THR}>Net (€)</th>
+                {owns && <>
+                  <th className={THR}><Tooltip text="For a car, a home or another asset: all you paid, with its purchase, less what you got back, such as from a sale">Paid with purchase (€)</Tooltip></th>
+                  <th className={THR}><Tooltip text="What the asset is worth today in Oikos, whatever the dates above. Over all dates, this and what you paid add up to the net.">Worth now (€)</Tooltip></th>
+                </>}
                 <th className={THR}><Tooltip text="Transactions dated after today, not in the other figures">Scheduled (€)</Tooltip></th>
                 <th className={THR}>Transactions</th><th className={TH}>First</th><th className={TH}>Last</th>{isAdmin && !exporting && <th />}
               </tr></thead>
@@ -229,6 +234,10 @@ export default function LabelsReport() {
                     <td className={`${TDR} ${tone(l.out_eur)}`}>{fmtEur(l.out_eur)}</td>
                     <td className={`${TDR} ${tone(l.in_eur)}`}>{fmtEur(l.in_eur)}</td>
                     <td className={`${TDR} font-semibold ${tone(l.net_eur)}`}>{fmtEur(l.net_eur)}</td>
+                    {owns && <>
+                      <td className={`${TDR} ${tone(l.paid_eur ?? 0)}`}>{l.paid_eur === null ? '—' : fmtEur(l.paid_eur)}</td>
+                      <td className={TDR} title={l.value_missing ? `${l.value_missing} other ${l.value_missing === 1 ? 'entry' : 'entries'} of the asset's account without this label, not in this figure` : undefined}>{l.value_eur === null ? '—' : fmtEur(l.value_eur)}{l.value_missing ? ' *' : ''}</td>
+                    </>}
                     <td className={`${TDR} text-slate-500`}>{l.scheduled_eur ? fmtEur(l.scheduled_eur) : '—'}</td>
                     <td className={TDR} title={l.transfers ? `and ${l.transfers} transfer${l.transfers === 1 ? '' : 's'}, not counted in the totals` : undefined}>{l.transactions}</td>
                     <td className={`${TD} whitespace-nowrap`}>{l.first_date ? fmtDate(l.first_date) : '—'}</td>
@@ -242,7 +251,7 @@ export default function LabelsReport() {
               </tbody>
             </table>
           </div>
-          <p className="text-xs text-slate-400 mt-2">Amounts in EUR at the latest rate. A transaction with two labels counts in both, so labels do not add up to a total. Transfers are listed but not counted: they move money, they do not spend it.</p>
+          <p className="text-xs text-slate-400 mt-2">Amounts in EUR at the latest rate. A transaction with two labels counts in both, so labels do not add up to a total. Transfers are listed but not counted: they move money, they do not spend it.{owns && ' Buying a car or a home is such a transfer: the net counts only the value it lost or gained, and Paid with purchase counts what you paid for it.'}{rows.some(l => l.value_missing) && ' * Some entries of the asset’s account do not have the label, so its worth here differs from the account’s balance.'}</p>
         </CardBody></Card>
       )}
       {chosen && <Card><CardBody><h3 className="text-sm font-semibold text-slate-800 mb-3">{chosen.name}</h3><LabelDetail key={chosen.id} label={chosen} from={from} to={to} /></CardBody></Card>}

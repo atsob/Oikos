@@ -881,7 +881,9 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           To take the label off several, tick them, or tick all with the box in the table's header, and choose <b>Remove label</b>: only transactions on screen are changed, so choose a category, account or year first to narrow them down. <b>Undo</b> brings the labels back. A split label counts its own part only.
         </P>
         <Note>
-          Transfers are listed but not counted, since they move money rather than spend it. A transaction with two labels counts in both, so the labels do not add up to a total. Amounts are in EUR at the latest rate.
+          Transfers are listed but not counted, since they move money rather than spend it. So for a label on a car, a home or another asset, <b>Net</b> leaves out its price and counts only the value it lost or gained.
+          Two more columns show the rest: <b>Paid with purchase</b> is all you paid, its price included, less what you got back, such as from a sale; <b>Worth now</b> is its value today. Over all dates, the two add up to the net.
+          For this, put the label on the entries of the asset's own account too (its opening balance and depreciation); a * marks a label where some lack it. A transaction with two labels counts in both, so the labels do not add up to a total. Amounts are in EUR at the latest rate.
           An admin creates, renames and deletes labels here. Untick <b>In use</b> to archive one: it keeps its transactions but is no longer offered, and is listed only with <b>Show archived</b>. Other users can put the existing labels on their own transactions, and their totals cover their own accounts.
         </Note>
 
