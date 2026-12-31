@@ -10,7 +10,7 @@ import {
   clearAccount, reconcileAccount, searchAllTransactions,
   syncBalances, batchDeleteTransactions, batchMoveTransactions, batchSetCleared,
 } from '@/lib/api'
-import { PageHeader, Select, Input, Button, Spinner, Card, SyncBalancesButton, ColumnsMenu, CopyToExcelButton, AccountOptions, BatchAccountPicker } from '@/components/ui'
+import { PageHeader, Select, Input, Button, Spinner, Card, SyncBalancesButton, ColumnsMenu, GridToolbar, CopyToExcelButton, AccountOptions, BatchAccountPicker } from '@/components/ui'
 import { useEscapeKey } from '@/lib/uiHooks'
 import { fmtCur, fmtDate, toLocalISODate, transferLabel, transferTooltip } from '@/lib/utils'
 import { confirmDelete } from '@/lib/changes'
@@ -781,33 +781,30 @@ export default function Register() {
                 <button onClick={() => setBatchMsg(null)} className="text-slate-400 hover:text-slate-600 shrink-0"><X size={14} /></button>
               </div>
             )}
-            <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-slate-100 bg-slate-50 flex-wrap">
-              <div className="flex items-center gap-3 flex-wrap">
+            <GridToolbar
+              selected={selectedIds.length > 0 && (allFilteredSelected ? `All ${selectedIds.length} selected` : `${selectedIds.length} selected`)}
+              onClear={() => { gridRef.current?.api.deselectAll(); setSelectedIds([]) }}
+              actions={!readOnly && <>
+                <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(true)}>Mark Cleared</Button>
+                <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(false)} title="Also removes Reconciled">Mark Uncleared</Button>
+                <Button variant="secondary" size="sm" onClick={() => setBatchLabelsOpen(true)}>Labels…</Button>
+                <Button variant="secondary" size="sm" onClick={() => setReassignIds(selectedIds)}>Payee or Category…</Button>
+                <Button variant="secondary" size="sm" onClick={() => setBatchMoveOpen(true)}>Move to Account…</Button>
+                <Button variant="destructive" size="sm" disabled={batchSaving} onClick={handleBatchDelete}>Delete Selected</Button>
+              </>}
+              left={<>
                 <div className="relative">
                   <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <Input className="pl-8 w-56" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
                 </div>
                 <span className="text-xs text-slate-400 whitespace-nowrap">{countLabel}</span>
-              </div>
-              <div className="flex items-center gap-2">
+              </>}
+              right={<>
                 {selectAllLoading && <span className="text-xs text-slate-400 whitespace-nowrap">Selecting…</span>}
-                {selectedIds.length > 0 && (
-                  <>
-                    <span className="text-xs text-slate-500 whitespace-nowrap">
-                      {allFilteredSelected ? `All ${selectedIds.length} selected` : `${selectedIds.length} selected`}
-                    </span>
-                    {!readOnly && <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(true)}>Mark Cleared</Button>}
-                    {!readOnly && <Button variant="secondary" size="sm" disabled={batchSaving} onClick={() => handleBatchCleared(false)} title="Also removes Reconciled">Mark Uncleared</Button>}
-                    {!readOnly && <Button variant="secondary" size="sm" onClick={() => setBatchLabelsOpen(true)}>Labels…</Button>}
-                    {!readOnly && <Button variant="secondary" size="sm" onClick={() => setReassignIds(selectedIds)}>Payee or Category…</Button>}
-                    {!readOnly && <Button variant="secondary" size="sm" onClick={() => setBatchMoveOpen(true)}>Move to Account…</Button>}
-                    {!readOnly && <Button variant="destructive" size="sm" disabled={batchSaving} onClick={handleBatchDelete}>Delete Selected</Button>}
-                  </>
-                )}
                 <ColumnsMenu columns={gridCols.columns} onToggle={gridCols.toggleColumn} />
                 <CopyToExcelButton gridApi={gridApi} />
-              </div>
-            </div>
+              </>}
+            />
             {/* Infinite row model: rows stream in as you scroll instead of clicking through
                 numbered pages — see the `datasource` above for how blocks are fetched. Copy to
                 Excel only copies whichever rows have scrolled into view and loaded so far. */}

@@ -5,9 +5,12 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ## 2026-12-31
 
 ### Added
+- **Alpha Finance importer: trades on foreign exchanges.** Importers → Brokerage → Alpha Finance now also reads the PDF confirmation of a trade outside Athens, for example in US dollars, with its commission, clearing costs, tax and exchange fee. The trade is taken in its own currency, not in the euro amounts printed next to it. A trade you already typed in is recognised and can be corrected instead of being added again.
+- **Alpha Finance importer: Oikos suggests the account.** Upload the PDF first. Oikos sees whether it is for Athens or a foreign exchange and in which currency, and suggests the account you used last for that kind. You can change it above the trades. Only accounts in the right currency are offered.
 - **Oikos in one container, for Unraid.** On Unraid you needed three containers and had to give them the same database password. Now there is one, with its database inside. Set the first admin password, start it and open it. For developers, it is the image `atsob/oikos:all-in-one`. The steps are in the guide for NAS systems.
 
 ### Fixed
+- **Ticking a row no longer moves the table.** In the Cash Register and in Investments, the buttons for ticked rows made the bar above the table taller, so all rows moved down and the second click of a double-click could open the wrong one. The buttons now take the place of the search box while something is ticked, and the ✕ next to them unticks everything. The dividends table of a security no longer moves either.
 - **Limited and Read-only users, and the public demo: some reports did not open.** Funds Flow, Bond Income, the Stress Test and Subscriptions showed an error or stayed empty, and *Export to Excel* did not work. They now open, with only the user's own accounts. Buttons that only an admin can use are hidden there.
 - **Market Data Refresh: one website that is down no longer marks the whole refresh as failed.** When the site with the Greek bond prices did not answer, the task showed as failed and raised an alert, although all other prices and the exchange rates were up to date. Now it says that the bond prices were not updated and that the last ones are kept. It counts as failed only after a full day without new bond prices. Oikos also asks for that list once an hour instead of every few minutes, as it changes once a day, and not at all when you have no Greek bonds. *Run now* no longer skips the exchange rates when that site is down.
 

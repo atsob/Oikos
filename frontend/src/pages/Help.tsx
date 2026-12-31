@@ -517,7 +517,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         </Note>
         <Note>
           On a phone, tap <b>Select</b> above the list, tick the transactions, and the same actions appear at the bottom
-          of the screen. On a larger screen, select multiple rows with the checkbox column to batch-apply <b>Mark Cleared</b>, <b>Mark Uncleared</b> (which also
+          of the screen. On a larger screen, select multiple rows with the checkbox column (the actions take the place of the search box; ✕ unticks all) to batch-apply <b>Mark Cleared</b>, <b>Mark Uncleared</b> (which also
           removes Reconciled; a transfer's other leg keeps its own flags), <b>Payee or Category…</b> (see Static Data), <b>Move to Account…</b> or{' '}
           <b>Delete Selected</b> instead of doing each one individually — including <b>Transfers</b>: deleting
           either leg of a transfer removes both, and moving one leg keeps the other leg's "Transfer" account pointing
@@ -2374,7 +2374,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           </li>
           <li>
             <b>Brokerage</b> — Interactive Brokers (Flex), Revolut Trading, Saxo Bank, Coinbase, Crypto.com,
-            Capital.com, FXPro, Alpha Finance (ATHEX order confirmations).
+            Capital.com, FXPro, Alpha Finance (order confirmations, Athens and foreign exchanges).
           </li>
           <li><b>QIF</b> — bulk import from a Quicken/QIF file, plus a Transfer Issues tool for fixing unmatched transfer pairs.</li>
         </Ul>
@@ -2528,7 +2528,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           to help tell these apart.
         </Note>
         <Note>
-          <b>Alpha Finance</b> reads the order confirmation sent after each trading day in Athens (<i>Συγκεντρωτική Επιβεβαίωση
+          <b>Alpha Finance</b> reads the order confirmation sent after each trading day, in Athens or on a foreign exchange (<i>Συγκεντρωτική Επιβεβαίωση
           Εκτέλεσης Εντολών</i>, PDF). The confirmation gives the charges once for all the buys, or all the sales, of the day: exchange
           (Έξοδα Χρηματιστηρίου), clearing and transfer (Έξοδα Εκκαθαρίσεως/Μεταβιβαστικά), commission (Προμήθεια) and tax on sales
           (Φόρος). Each is split over those trades in proportion to their value, to the cent, and the parts add up to the confirmation.
@@ -2536,6 +2536,10 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           recognised (same day, quantity and security or price) and <b>Link &amp; correct</b> gives it the charges and the exact price
           instead of adding it again. The PDF names securities without a ticker or ISIN: Oikos finds them by your entry of that day or by
           name (<i>please check</i>), or you choose one, and it remembers the choice. A PDF whose own totals do not add up is refused.
+          <br /><b>Which account?</b> Upload the PDF first: Oikos reads whether the trades are from Athens or from a foreign exchange, and in
+          which currency, and suggests the account you used last for that kind. The first time you choose it yourself, and you can always
+          change it above the trades. Only accounts in the currency of the trades are offered, as a foreign trade is taken in its own
+          currency and not in the euro amounts printed next to it. The cash goes to the cash account linked to the brokerage account.
         </Note>
         <Note>
           <b>Security Mapping</b>: on Interactive Brokers, Coinbase, Saxo Bank, Revolut Trading, Capital.com, and

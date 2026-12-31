@@ -445,7 +445,7 @@ function PricesTab({ secId }: { secId: number }) {
         />
       )}
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 min-h-8">
         <Search size={14} className="text-slate-400" />
         <Input className="w-56 h-7 text-xs" placeholder="Search…" value={priceSearch} onChange={e => setPriceSearch(e.target.value)} />
         {selectedDates.length > 0 && (
@@ -1391,12 +1391,11 @@ function DividendsTab({ secId, security }: { secId: number; security: Record<str
             <Button size="sm" disabled={!newExDate || !newAmount || createMut.isPending} onClick={handleAdd}>
               <Plus size={13} /> Add
             </Button>
-            {selectedIds.length > 0 && (
-              <Button size="sm" variant="destructive" disabled={bulkDeleteMut.isPending}
-                onClick={() => { if (confirm(`Delete ${selectedIds.length} selected record(s)?`)) bulkDeleteMut.mutate(selectedIds) }}>
-                <Trash2 size={13} /> Delete {selectedIds.length} selected
-              </Button>
-            )}
+            {/* Always there, so that ticking a row doesn't move the table. */}
+            <Button size="sm" variant="destructive" disabled={selectedIds.length === 0 || bulkDeleteMut.isPending}
+              onClick={() => { if (confirm(`Delete ${selectedIds.length} selected record(s)?`)) bulkDeleteMut.mutate(selectedIds) }}>
+              <Trash2 size={13} /> Delete selected
+            </Button>
             {msg && <span className="text-xs text-slate-500">{msg}</span>}
           </div>
           <p className="text-xs text-slate-400">Select rows with the checkboxes to bulk-delete, or click the pencil to edit a single record. Amounts should be per-share, in the security's own currency. A row with a ✓ is booked as a Dividend on the Corporate Actions tab — editing its ex-date, pay date or amount updates that action and its transactions too.</p>

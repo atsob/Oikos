@@ -63,7 +63,7 @@ This page is the fast path.
   there is something to import, update or reconcile. Nothing is imported by itself.
 - **Brokers and exchanges**: Interactive Brokers (Flex), Saxo Bank, Revolut
   (Personal, Savings, Trading), Coinbase, Crypto.com, Capital.com, FXPro,
-  Alpha Finance (Athens order confirmations, PDF).
+  Alpha Finance (order confirmations, PDF).
 - **QIF** import from Quicken and similar apps.
 
 **Investments**

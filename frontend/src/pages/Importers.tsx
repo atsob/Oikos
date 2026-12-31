@@ -2796,12 +2796,17 @@ const AF_MATCH: Record<string, [string, string]> = {
   name: ['found by its name: please check', 'text-amber-700'],
 }
 
-/** Alpha Finance's order confirmation (PDF, ATHEX): its trades, each with its share of the charges. A trade already typed
- *  into Oikos is corrected by the review instead of being imported again. */
+/** The brokerage account remembered for each kind of confirmation (athens:EUR, foreign:USD). Before there were kinds, one account was kept: Athens'. */
+const afAccounts = (s: Record<string, unknown>): Record<string, number> =>
+  ({ ...(s.account_id ? { 'athens:EUR': Number(s.account_id) } : {}), ...((s.accounts ?? {}) as Record<string, number>) })
+
+/** Alpha Finance's order confirmation (PDF), for Athens or a foreign exchange: its trades, each with its share of the charges. The PDF says
+ *  which kind it is, and the account used last for that kind is suggested. A trade already typed into Oikos is corrected by the review instead
+ *  of being imported again. */
 function AlphaFinanceTab() {
   const [file, setFile] = useState<File | null>(null)
-  const [accountId, setAccountId] = useState<number | null>(null)
-  const saveSettings = useImporterSettings('alphafinance', s => { if (s.account_id) setAccountId(s.account_id as number) })
+  const [accounts, setAccounts] = useState<Record<string, number>>({})   // kind of confirmation → account
+  const saveSettings = useImporterSettings('alphafinance', s => setAccounts(afAccounts(s)))
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [chosen, setChosen] = useState<Record<string, number>>({})      // broker's name → security, where changed here
   const [done, setDone] = useState<Rec | null>(null)
@@ -2811,8 +2816,8 @@ function AlphaFinanceTab() {
   const brokerAccounts = (allAccounts as Rec[]).filter(a => ['Brokerage', 'Margin', 'Other Investment', 'Pension'].includes(a.type as string))
 
   const parseMut = useMutation({
-    mutationFn: () => alphaFinanceParse(file!, accountId!),
-    onSuccess: d => { setSelected(defaultSelection((d.inv_records as Rec[]) ?? [])); saveSettings({ account_id: accountId }) },
+    mutationFn: (accs: Record<string, number>) => alphaFinanceParse(file!, accs),
+    onSuccess: d => setSelected(defaultSelection((d.inv_records as Rec[]) ?? [])),
   })
   const reset = () => { parseMut.reset(); setDone(null); setChosen({}) }
   const secOf = (r: Rec) => chosen[String(r.name)] ?? (r.securities_id as number | null) ?? null
@@ -2822,32 +2827,36 @@ function AlphaFinanceTab() {
     return { ...r, isin: s ? s.isin ?? '' : r.isin, symbol: s ? s.ticker || r.name : r.symbol } as Rec
   })
   const docs = (parseMut.data?.confirmations as Rec[]) ?? []
-  const review = useBrokerReview({ broker: 'alpha', records, invAccountIds: accountId ? [accountId] : [] })
-  const toImport = records.filter(r => r.status === 'new' && selected.has(String(r.desc)) && !review.byRecord.has(String(r.desc)))
+  const kinds = [...new Map(docs.map(d => [String(d.key), d])).values()]
+  const noAccount = kinds.some(d => !d.account_id)
+  const booked = records.filter(r => r.account_id)
+  const review = useBrokerReview({ broker: 'alpha', records: booked, invAccountIds: [...new Set(booked.map(r => Number(r.account_id)))] })
+  const chooseAccount = (key: string, id: number) => {
+    const next = { ...accounts }
+    if (id) next[key] = id
+    else delete next[key]
+    setAccounts(next); setDone(null); setChosen({})
+    if (id) saveSettings({ account_id: null, accounts: next })
+    parseMut.mutate(next)
+  }
+  const toImport = booked.filter(r => r.status === 'new' && selected.has(String(r.desc)) && !review.byRecord.has(String(r.desc)))
   const missing = toImport.filter(r => !secOf(r))
   const importMut = useMutation({
-    mutationFn: () => alphaFinanceImport(file!, accountId!, toImport.map(r => String(r.desc)),
+    mutationFn: () => alphaFinanceImport(file!, accounts, toImport.map(r => String(r.desc)),
       Object.fromEntries(toImport.map(r => [String(r.name), secOf(r)!]))),
-    onSuccess: d => { setDone(d); parseMut.mutate() },
+    onSuccess: d => { setDone(d); parseMut.mutate(accounts) },
   })
   const runImport = useOnce(importMut)
 
   return (
     <div className="space-y-6">
       <InfoBox>
-        The order confirmation Alpha Finance sends after each trading day (<i>Συγκεντρωτική Επιβεβαίωση Εκτέλεσης Εντολών</i>, PDF). It gives the charges once
+        The order confirmation Alpha Finance sends after each trading day (<i>Συγκεντρωτική Επιβεβαίωση Εκτέλεσης Εντολών</i>, PDF), for Athens or for a foreign exchange. It gives the charges once
         for all the trades of a side: exchange, clearing and transfer, commission, and the tax on sales. Each is split over those trades in proportion to their
-        value, to the cent, and goes into the trade's commission, so the total is what you paid or received.
+        value, to the cent, and goes into the trade's commission, so the total is what you paid or received. A foreign trade is taken in its own currency, so it goes into a brokerage account in that currency.
       </InfoBox>
       <Card>
         <CardBody className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Import into account</label>
-            <Select value={accountId ?? ''} onChange={e => { setAccountId(Number(e.target.value) || null); reset() }}>
-              <option value="">— select account —</option>
-              <AccountOptions accounts={brokerAccounts} />
-            </Select>
-          </div>
           {file ? (
             <div className="flex items-center gap-3 p-3 bg-slate-50 rounded border border-slate-200">
               <CheckCircle size={16} className="text-green-500" />
@@ -2855,7 +2864,7 @@ function AlphaFinanceTab() {
               <button className="ml-auto text-xs text-red-500" onClick={() => { setFile(null); reset() }}>Remove</button>
             </div>
           ) : <FileDropZone accept=".pdf" onChange={f => { setFile(f); reset() }} label="Upload Alpha Finance order confirmation (PDF)" />}
-          <Button onClick={() => { setDone(null); parseMut.mutate() }} disabled={!file || !accountId || parseMut.isPending}>
+          <Button onClick={() => { setDone(null); parseMut.mutate(accounts) }} disabled={!file || parseMut.isPending}>
             {parseMut.isPending ? <><Spinner size={14} /> Reading…</> : <>🔍 Read & Preview</>}
           </Button>
           {parseMut.isError && <ErrorBox msg={apiErrorMsg(parseMut.error)} />}
@@ -2864,13 +2873,34 @@ function AlphaFinanceTab() {
 
       {parseMut.data && (
         <div className="space-y-4">
+          <Card>
+            <CardHeader><CardTitle>Import into account</CardTitle></CardHeader>
+            <CardBody className="space-y-3">
+              {kinds.map(d => {
+                const key = String(d.key), cur = String(d.currency)
+                const fitting = brokerAccounts.filter(a => a.currency === cur && (a.is_active !== false || a.id === d.account_id))
+                return (
+                  <div key={key}>
+                    <label htmlFor={`af-${key}`} className="block text-xs font-medium text-slate-600 mb-1">{d.kind === 'foreign' ? 'Foreign' : 'Athens'} trades in {cur}</label>
+                    <Select id={`af-${key}`} className={d.account_id ? '' : 'border-amber-500'} value={(d.account_id as number | null) ?? ''} disabled={parseMut.isPending}
+                      onChange={e => chooseAccount(key, Number(e.target.value))}>
+                      <option value="">— choose the account —</option>
+                      <AccountOptions accounts={fitting} />
+                    </Select>
+                    {fitting.length === 0 && <div className="text-[11px] text-amber-700 mt-1">You have no brokerage account in {cur}. Add one in Static Data → Accounts.</div>}
+                  </div>
+                )
+              })}
+              <p className="text-xs text-slate-500">Remembered for the next confirmation of the same kind. The cash goes to the cash account linked to it.</p>
+            </CardBody>
+          </Card>
           {docs.map(d => {
             const mine = records.filter(r => r.confirmation === d.no)
             const total = (d.charges ?? {}) as Record<string, number>
             const num = 'py-1 px-2 text-right font-mono whitespace-nowrap'
             return (
               <Card key={String(d.no)}>
-                <CardHeader><CardTitle>{d.action === 'Buy' ? 'Buys' : 'Sales'} of {String(d.date)} — confirmation {String(d.no)}</CardTitle></CardHeader>
+                <CardHeader><CardTitle>{d.action === 'Buy' ? 'Buys' : 'Sales'} of {String(d.date)} — confirmation {String(d.no)}, in {String(d.currency)}</CardTitle></CardHeader>
                 <CardBody>
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
@@ -2897,7 +2927,7 @@ function AlphaFinanceTab() {
                               <td className="py-1 px-2"><ReviewStatus review={review} rec={r}><StatusBadge status={String(r.status)} reconciled={r.reconciled as boolean | null | undefined} /></ReviewStatus></td>
                               <td className="py-1 px-2">{String(r.name)}</td>
                               <td className="py-1 px-2">
-                                {r.status === 'exists' ? <span>{String(r.security_name ?? '')}</span> : (
+                                {r.status === 'exists' || !r.account_id ? <span>{String(r.security_name ?? '—')}</span> : (
                                   <Select className={`min-w-44 ${sec ? '' : 'border-amber-500'}`} aria-label={`Security for ${String(r.name)}`} value={sec ?? ''}
                                     onChange={e => setChosen(prev => ({ ...prev, [String(r.name)]: Number(e.target.value) }))}>
                                     <option value="">— choose the security —</option>
@@ -2929,9 +2959,10 @@ function AlphaFinanceTab() {
             )
           })}
           <BrokerReconcilePanel review={review} shownDescs={new Set(records.map(r => String(r.desc)))} />
+          {noAccount && <WarnBox msg="Choose the account above. Trades without one are only shown, not imported." />}
           {missing.length > 0
             ? <WarnBox msg={`Choose the security for ${[...new Set(missing.map(r => String(r.name)))].join(', ')}, or untick it. A security Oikos does not have yet is added in Static Data → Securities.`} />
-            : <ApplyBar review={review} importCount={toImport.length} importing={importMut.isPending || parseMut.isPending} onImport={runImport} onDone={() => parseMut.mutate()} />}
+            : <ApplyBar review={review} importCount={toImport.length} importing={importMut.isPending || parseMut.isPending} onImport={runImport} onDone={() => parseMut.mutate(accounts)} />}
           {importMut.isError && <ErrorBox msg={apiErrorMsg(importMut.error)} />}
           {done && <SuccessBox msg={`Import complete: ${String(done.investments ?? 0)} investment transaction(s) added.`} />}
         </div>
@@ -5076,7 +5107,7 @@ async function findImporter(qc: ReturnType<typeof useQueryClient>, accountId: nu
   if (uses(cdc, 'account_id', 'cash_account_id')) return { section: 'brokerage', tab: BROKERAGE_TABS[4] }
   if (uses(capcom, 'account_id')) return { section: 'brokerage', tab: BROKERAGE_TABS[5] }
   if (uses(fxpro, 'account_id')) return { section: 'brokerage', tab: BROKERAGE_TABS[6] }
-  if (uses(alphaFin, 'account_id')) return { section: 'brokerage', tab: BROKERAGE_TABS[7] }
+  if (Object.values(afAccounts(alphaFin)).some(v => Number(v) === accountId)) return { section: 'brokerage', tab: BROKERAGE_TABS[7] }
   return kind === 'cash' ? { section: 'bank', tab: BANK_TABS[0], reconcile: true } : null
 }
 

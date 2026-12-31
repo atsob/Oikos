@@ -1091,14 +1091,14 @@ export const revtImport = (file: File, accountId: number, replaceMode: boolean, 
   }).then(r => r.data)
 }
 
-export const alphaFinanceParse = (file: File, accountId: number) => {
+export const alphaFinanceParse = (file: File, accounts: Record<string, number>) => {
   const fd = new FormData(); fd.append('file', file)
-  return api.post('/bank/alpha-finance-parse', fd, { params: { account_id: accountId }, headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
+  return api.post('/bank/alpha-finance-parse', fd, { params: { accounts: JSON.stringify(accounts) }, headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
 }
-export const alphaFinanceImport = (file: File, accountId: number, selected: string[], securities: Record<string, number>) => {
+export const alphaFinanceImport = (file: File, accounts: Record<string, number>, selected: string[], securities: Record<string, number>) => {
   const fd = new FormData(); fd.append('file', file)
   return api.post('/bank/alpha-finance-import', fd, {
-    params: { account_id: accountId, selected: JSON.stringify(selected), securities: JSON.stringify(securities) },
+    params: { accounts: JSON.stringify(accounts), selected: JSON.stringify(selected), securities: JSON.stringify(securities) },
     headers: { 'Content-Type': 'multipart/form-data' },
   }).then(r => r.data)
 }

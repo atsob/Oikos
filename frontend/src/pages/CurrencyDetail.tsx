@@ -366,7 +366,7 @@ function PricesTab({ curId, code, base }: { curId: number; code: string; base: s
 
       {isLoading ? <div className="flex justify-center py-12"><Spinner /></div> : (
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3 min-h-8">
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <Input className="pl-8 w-56 h-7 text-xs" placeholder="Search…" value={fxSearch} onChange={e => setFxSearch(e.target.value)} />

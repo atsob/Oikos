@@ -532,8 +532,8 @@ def broker_reconcile(data: dict):
             taken: set = set()
             oikos_rows = [r_ for r_ in cur.fetchall() if r_[4] not in known]
             if broker == "alpha":    # a confirmation covers one side of one day: only what it could have listed is missing from it
-                covered = {(str(r["date"])[:10], r["action"]) for r in recs}
-                oikos_rows = [r_ for r_ in oikos_rows if (r_[2], r_[3]) in covered]
+                covered = {(str(r["date"])[:10], r["action"], r.get("account_id")) for r in recs}
+                oikos_rows = [r_ for r_ in oikos_rows if (r_[2], r_[3], r_[1]) in covered]
             if later_from:           # one that already has the broker's reference came with another statement
                 prefix = {"ib": "IB|", "saxo": "SAXO|", "revolut": "REV"}[broker]
                 oikos_rows = [r_ for r_ in oikos_rows if r_[2] <= later_from or not r_[4].upper().startswith(prefix)]
@@ -569,6 +569,8 @@ def broker_reconcile(data: dict):
                         continue
                     amount = float(cash) if cash is not None else None
                     for r in free:
+                        if broker == "alpha" and r.get("account_id") != acc:      # its confirmation goes to another account
+                            continue
                         if r["desc"] in taken or str(r.get("date"))[:10] != dt or r.get("action") != action:
                             continue
                         if by == "amount":
@@ -2532,22 +2534,29 @@ async def revolut_trading_import(
         raise HTTPException(500, str(e))
 
 
-# ── Alpha Finance (ATHEX order confirmations, PDF) ────────────────────────────
+# ── Alpha Finance (order confirmations, PDF) ──────────────────────────────────
 
 @router.post("/alpha-finance-parse")
-async def alpha_finance_parse(file: UploadFile = File(...), account_id: int = Query(...)):
-    """The trades of an Alpha Finance confirmation, each with its share of the charges, its security and whether it is in Oikos."""
+async def alpha_finance_parse(file: UploadFile = File(...), accounts: str = Query("{}")):
+    """The trades of an Alpha Finance confirmation, each with its share of the charges, its security and whether it is in Oikos.
+    accounts = {key: accounts_id}: the brokerage account of each kind of confirmation (athens:EUR, foreign:USD); one not chosen yet is only shown."""
+    import json
     from data import alpha_finance_importer as af
     try:
         docs = af.parse_pdf(await file.read())
         records = af.build_records(docs)
-        af.resolve_securities(records, account_id)
-        known = af.existing(records, account_id)
+        acc_of = af.check_accounts(docs, json.loads(accounts))
         for r in records:
-            r["status"] = "exists" if r["desc"] in known else "new"
-            r["reconciled"] = known.get(r["desc"])
+            r["account_id"], r["status"] = acc_of.get(r["key"]), "new"
+        for acc in set(acc_of.values()):
+            mine = [r for r in records if r["account_id"] == acc]
+            af.resolve_securities(mine, acc)
+            known = af.existing(mine, acc)
+            for r in mine:
+                r["status"] = "exists" if r["desc"] in known else "new"
+                r["reconciled"] = known.get(r["desc"])
         return {"inv_records": records, "confirmations": [
-            {"no": d["no"], "date": d["date"].isoformat(), "action": d["action"], "trades": len(d["trades"]), "gross": float(d["gross"]), "final": float(d["final"]),
+            {"no": d["no"], "key": d["key"], "kind": d["kind"], "currency": d["currency"], "account_id": acc_of.get(d["key"]), "date": d["date"].isoformat(), "action": d["action"], "trades": len(d["trades"]), "gross": float(d["gross"]), "final": float(d["final"]),
              "charges": {k: float(v) for k, v in d["charges"].items()}} for d in docs]}
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -2556,14 +2565,23 @@ async def alpha_finance_parse(file: UploadFile = File(...), account_id: int = Qu
 
 
 @router.post("/alpha-finance-import")
-async def alpha_finance_import(file: UploadFile = File(...), account_id: int = Query(...), selected: str = Query(...), securities: str = Query("{}")):
-    """Import the selected trades ([desc]) on the securities chosen for their names ({name: securities_id})."""
+async def alpha_finance_import(file: UploadFile = File(...), accounts: str = Query(...), selected: str = Query(...), securities: str = Query("{}")):
+    """Import the selected trades ([desc]), each into the account of its kind ({key: accounts_id}), on the securities chosen for their names ({name: securities_id})."""
     import json
     from data import alpha_finance_importer as af
     try:
         want = set(json.loads(selected))
-        records = [r for r in af.build_records(af.parse_pdf(await file.read())) if r["desc"] in want]
-        return af.run_import(records, account_id, {k: int(v) for k, v in json.loads(securities).items() if v})
+        docs = af.parse_pdf(await file.read())
+        records = [r for r in af.build_records(docs) if r["desc"] in want]
+        acc_of = af.check_accounts(docs, json.loads(accounts))
+        if any(r["key"] not in acc_of for r in records):
+            raise ValueError("Choose the account to import into.")
+        secs = {k: int(v) for k, v in json.loads(securities).items() if v}
+        done = {"investments": 0, "investments_skip": 0}
+        for acc in sorted({acc_of[r["key"]] for r in records}):
+            for k, v in af.run_import([r for r in records if acc_of[r["key"]] == acc], acc, secs).items():
+                done[k] += v
+        return done
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:

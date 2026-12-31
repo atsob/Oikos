@@ -772,6 +772,33 @@ export function ColumnsMenu({ columns, onToggle }: {
   )
 }
 
+// ── GridToolbar ───────────────────────────────────────────────────────────────
+// The bar above a grid. While rows are ticked, their actions take the place of the search box instead of
+// being added to the bar: a bar that grows pushes the grid down between the two clicks of a double-click,
+// so the second one lands on another row. The search box stays in the layout, only hidden, to keep the height.
+// Below 1440px the actions use the full width of the bar; what still doesn't fit scrolls sideways.
+export function GridToolbar({ left, right, selected, onClear, actions }: {
+  left: React.ReactNode; right: React.ReactNode
+  selected: React.ReactNode   // e.g. "3 selected"; empty when nothing is ticked
+  onClear: () => void; actions?: React.ReactNode
+}) {
+  return (
+    <div className="relative flex items-center justify-between gap-2 px-4 py-2 border-b border-slate-100 bg-slate-50">
+      <div className="min-[1440px]:relative flex-1 min-w-0">
+        <div className={cn('flex items-center gap-3 flex-wrap', selected && 'invisible')}>{left}</div>
+        {selected && (
+          <div className="absolute inset-0 max-[1439px]:px-4 flex items-center gap-1 min-[1440px]:gap-2 overflow-x-auto [&>*]:shrink-0">
+            <button onClick={onClear} title="Untick all" aria-label="Untick all" className="p-1 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-200"><X size={14} /></button>
+            <span className="text-xs text-slate-500 whitespace-nowrap">{selected}</span>
+            {actions}
+          </div>
+        )}
+      </div>
+      <div className={cn('flex items-center gap-2 shrink-0', selected && 'max-[1439px]:invisible')}>{right}</div>
+    </div>
+  )
+}
+
 // ── Copy to Excel button ────────────────────────────────────────────────────────
 // Copies the grid's current view — respecting sort, filter and column
 // visibility/order, same as what's on screen — to the clipboard as tab-separated

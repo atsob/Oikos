@@ -13,7 +13,7 @@ import {
   batchDeleteTransactions, batchMoveTransactions,
 } from '@/lib/api'
 import SaxoMargin from '@/components/SaxoMargin'
-import { PageHeader, Input, Button, Spinner, Card, ColHeader, SyncBalancesButton, ColumnsMenu, CopyToExcelButton, AccountOptions, BatchAccountPicker } from '@/components/ui'
+import { PageHeader, Input, Button, Spinner, Card, ColHeader, SyncBalancesButton, ColumnsMenu, GridToolbar, CopyToExcelButton, AccountOptions, BatchAccountPicker } from '@/components/ui'
 import { useSortTablePersisted, AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { fmtEur, fmtCur, fmtDate, fmtNum, fmtQty, todayLocal, toLocalISODate, transferLabel, transferTooltip } from '@/lib/utils'
@@ -978,22 +978,21 @@ export default function Investments() {
                       <button onClick={() => setCashBatchMsg(null)} className="text-slate-400 hover:text-slate-600 shrink-0"><X size={14} /></button>
                     </div>
                   )}
-                  <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-slate-100 bg-slate-50 flex-wrap">
-                    <div className="flex items-center gap-3 flex-wrap">
+                  <GridToolbar
+                    selected={selectedCashIds.length > 0 && `${selectedCashIds.length} selected`}
+                    onClear={() => cashGridRef.current?.api.deselectAll()}
+                    actions={!readOnly && <>
+                      <Button variant="secondary" size="sm" onClick={() => setCashBatchMoveOpen(true)}>Move to Account…</Button>
+                      <Button variant="destructive" size="sm" disabled={cashBatchSaving} onClick={handleCashBatchDelete}>Delete Selected</Button>
+                    </>}
+                    left={<>
                       <div className="relative">
                         <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                         <Input className="pl-8 w-56" placeholder="Search…" value={cashSearch} onChange={e => setCashSearch(e.target.value)} />
                       </div>
                       <span className="text-xs text-slate-400 whitespace-nowrap">{countText(cashShown.shown, cashRows.length, 'transactions')}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {selectedCashIds.length > 0 && (
-                        <>
-                          <span className="text-xs text-slate-500 whitespace-nowrap">{selectedCashIds.length} selected</span>
-                          {!readOnly && <Button variant="secondary" size="sm" onClick={() => setCashBatchMoveOpen(true)}>Move to Account…</Button>}
-                          {!readOnly && <Button variant="destructive" size="sm" disabled={cashBatchSaving} onClick={handleCashBatchDelete}>Delete Selected</Button>}
-                        </>
-                      )}
+                    </>}
+                    right={<>
                       {cashGridFilter.hasFilters && (
                         <button onClick={() => cashGridFilter.clearFilters(cashGridApi)}
                           className="px-3 py-1.5 text-xs rounded border font-medium border-slate-300 text-slate-600 hover:bg-slate-50">
@@ -1002,8 +1001,8 @@ export default function Investments() {
                       )}
                       <ColumnsMenu columns={cashGridCols.columns} onToggle={cashGridCols.toggleColumn} />
                       <CopyToExcelButton gridApi={cashGridApi} />
-                    </div>
-                  </div>
+                    </>}
+                  />
                   <div className="ag-theme-alpine" style={{ height: 'calc(100dvh - 320px)', width: '100%' }}>
                     <AgGridReact
                       theme="legacy"
@@ -1051,27 +1050,26 @@ export default function Investments() {
                   <button onClick={() => { setBatchMsg(null); setBatchWarnings([]) }} className="text-slate-400 hover:text-slate-600 shrink-0"><X size={14} /></button>
                 </div>
               )}
-              <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-slate-100 bg-slate-50 flex-wrap">
-                <div className="flex items-center gap-3 flex-wrap">
+              <GridToolbar
+                selected={selectedTxIds.length > 0 && `${selectedTxIds.length} selected`}
+                onClear={() => txGridRef.current?.api.deselectAll()}
+                actions={!readOnly && <>
+                  <Button variant="secondary" size="sm" onClick={() => setBatchAction('account')}>Move to Account…</Button>
+                  <Button variant="secondary" size="sm" onClick={() => setBatchAction('cash')}>Change Cash Account…</Button>
+                  <Button variant="destructive" size="sm" disabled={batchSaving} onClick={handleBatchDelete}>Delete Selected</Button>
+                </>}
+                left={<>
                   <div className="relative">
                     <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <Input className="pl-8 w-56" placeholder="Search…" value={txSearch} onChange={e => setTxSearch(e.target.value)} />
                   </div>
                   <span className="text-xs text-slate-400 whitespace-nowrap">{txCountLabel}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {selectedTxIds.length > 0 && (
-                    <>
-                      <span className="text-xs text-slate-500 whitespace-nowrap">{selectedTxIds.length} selected</span>
-                      {!readOnly && <Button variant="secondary" size="sm" onClick={() => setBatchAction('account')}>Move to Account…</Button>}
-                      {!readOnly && <Button variant="secondary" size="sm" onClick={() => setBatchAction('cash')}>Change Cash Account…</Button>}
-                      {!readOnly && <Button variant="destructive" size="sm" disabled={batchSaving} onClick={handleBatchDelete}>Delete Selected</Button>}
-                    </>
-                  )}
+                </>}
+                right={<>
                   <ColumnsMenu columns={txGridCols.columns} onToggle={txGridCols.toggleColumn} />
                   <CopyToExcelButton gridApi={txGridApi} />
-                </div>
-              </div>
+                </>}
+              />
               {/* Infinite row model: rows stream in as you scroll instead of clicking through
                   numbered pages — see invDatasource above for how blocks are fetched. */}
               <div className="ag-theme-alpine" style={{ height: 'calc(100dvh - 320px)', width: '100%' }}>
