@@ -9,6 +9,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ### Fixed
 - **Limited and Read-only users, and the public demo: some reports did not open.** Funds Flow, Bond Income, the Stress Test and Subscriptions showed an error or stayed empty, and *Export to Excel* did not work. They now open, with only the user's own accounts. Buttons that only an admin can use are hidden there.
+- **Market Data Refresh: one website that is down no longer marks the whole refresh as failed.** When the site with the Greek bond prices did not answer, the task showed as failed and raised an alert, although all other prices and the exchange rates were up to date. Now it says that the bond prices were not updated and that the last ones are kept. It counts as failed only after a full day without new bond prices. Oikos also asks for that list once an hour instead of every few minutes, as it changes once a day, and not at all when you have no Greek bonds. *Run now* no longer skips the exchange rates when that site is down.
 
 ## 2026-12-30
 

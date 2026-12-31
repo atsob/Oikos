@@ -1695,13 +1695,15 @@ def _do_job(job_id: str):
         from data.downloaders import (
             download_historical_prices_from_yahoo,
             download_historical_prices_from_tradingview,
-            download_bond_prices_from_solidus,
+            refresh_bond_prices,
             download_historical_fx,
         )
         download_historical_prices_from_yahoo(tsperiod="1d")
         download_historical_prices_from_tradingview(tsperiod="1d")
-        download_bond_prices_from_solidus()
-        download_historical_fx(tsperiod="3d")
+        try:
+            refresh_bond_prices()
+        finally:                                             # exchange rates do not wait for the bond list
+            download_historical_fx(tsperiod="3d")
     elif job_id == "daily_backup":
         from datetime import datetime, timedelta
         from database.backup import DatabaseBackup

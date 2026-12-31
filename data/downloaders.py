@@ -3059,6 +3059,55 @@ def download_historical_prices_from_tradingview(tsperiod="1m", target_sec_id=Non
     _refresh_materialized_views_async()
 
 
+# The Solidus list comes out once a day: hourly is enough, and a site that is down is not asked every few minutes.
+BOND_EVERY_S, BOND_RETRY_S, BOND_FAILED_AFTER_H = 3600, 1800, 24
+_bond_next = 0.0                 # when the list may be asked for again (monotonic seconds)
+_bond_down_since = None          # first miss since the last good answer
+
+
+def bond_prices_due() -> bool:
+    return time.monotonic() >= _bond_next
+
+
+def refresh_bond_prices() -> str | None:
+    """Bond prices for the market data refresh. The site being down for some hours does no harm, as the last prices stay: that
+    returns a note. Raises once there has been no new price for a day."""
+    global _bond_next, _bond_down_since
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT Securities_Id FROM Securities
+                           WHERE Is_Active AND (Ticker ~ '^GR[A-Z0-9]{10}$' OR Yahoo_Ticker ~ '^GR[A-Z0-9]{10}$')""")
+            ids = [x[0] for x in cur.fetchall()]
+            last = None
+            if ids:
+                cur.execute("SELECT MAX(Downloaded_At) FROM Historical_Prices WHERE Source = 'Solidus' AND Securities_Id = ANY(%s)", (ids,))
+                last = cur.fetchone()[0]
+    finally:
+        conn.close()
+    _bond_next = time.monotonic() + BOND_EVERY_S
+    if not ids:
+        return None                                          # no Greek bonds: nothing to ask for
+    try:
+        result = download_bond_prices_from_solidus()
+        if result.get("error"):
+            raise RuntimeError(result["error"])
+        _bond_down_since = None
+        return None
+    except Exception as exc:
+        _bond_next = time.monotonic() + BOND_RETRY_S
+        now = datetime.now().astimezone()
+        _bond_down_since = _bond_down_since or now
+        why = "the Solidus website is not answering" if isinstance(exc, (requests.ConnectionError, requests.Timeout)) else str(exc)
+        since = last or _bond_down_since
+        kept = f"; the last prices, from {last.astimezone():%d %b %H:%M}, are kept" if last else ""
+        note = f"Greek bond prices not updated: {why}{kept}"
+        if (now - since).total_seconds() >= BOND_FAILED_AFTER_H * 3600:
+            raise RuntimeError(note) from None
+        logging.warning(note)
+        return note
+
+
 def download_bond_prices_from_solidus(target_sec_id=None):
     """Download Greek bond mid-prices from the Solidus PDF and match them to
     Securities by ISIN (stored in Ticker/Yahoo_Ticker for these bonds).
@@ -3074,8 +3123,7 @@ def download_bond_prices_from_solidus(target_sec_id=None):
     # answers blocks this call — and, in the scheduler, every job behind it — indefinitely.
     response = requests.get(pdf_url, timeout=(10, 60))
     if response.status_code != 200:
-        print("Failed to receive the file.")
-        return {"updated_count": 0, "target_matched": False}
+        raise RuntimeError(f"Solidus answered with an error (HTTP {response.status_code})")
 
     bond_prices = {}
     pdf_date = None
@@ -3122,8 +3170,7 @@ def download_bond_prices_from_solidus(target_sec_id=None):
                     continue
 
     if not bond_prices:
-        print("No Data found via Text Extraction.")
-        return {"updated_count": 0, "target_matched": False}
+        raise RuntimeError("no prices found in the Solidus bond list")
 
     # 3. Update the database
     updated_count = 0

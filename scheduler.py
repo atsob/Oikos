@@ -50,7 +50,8 @@ from ai.news_fetch import run as run_news_fetch
 from data.downloaders import (
     download_historical_prices_from_yahoo,
     download_historical_prices_from_tradingview,
-    download_bond_prices_from_solidus,
+    bond_prices_due,
+    refresh_bond_prices,
     download_historical_fx,
     download_securities_info_from_yahoo,
     download_securities_info_from_tradingview,
@@ -383,10 +384,13 @@ def _weekly_summary_job():
         _record_job("weekly_summary", "error", str(e))
 
 
+_bond_note: str | None = None   # why the last try for Greek bond prices brought none; kept until the next try
+_bond_error = ""                 # the same, once it has lasted a day and counts as a failure
 _last_coinbase_prices = 0.0     # when Coinbase's daily closes were last saved (epoch seconds)
 
 
 def _market_data_job():
+    global _bond_note, _bond_error
     logging.info("Running market data refresh…")
     errors = []
 
@@ -403,12 +407,22 @@ def _market_data_job():
         elif err is not None:
             logging.error(f"{label} failed: {err}", exc_info=err)
             errors.append(str(err))
-        else:
+        elif key != "solidus" or not _bond_note:
             logging.info(f"{label} refreshed.")
 
     _step("Security prices", "yahoo", lambda: download_historical_prices_from_yahoo(tsperiod="1d"))
     _step("TradingView prices", "tradingview", lambda: download_historical_prices_from_tradingview(tsperiod="1d"))
-    _step("Bond prices", "solidus", download_bond_prices_from_solidus)
+    if bond_prices_due():
+        _bond_note = None
+
+        def _bonds():
+            global _bond_note
+            _bond_note = refresh_bond_prices()
+        before = len(errors)
+        _step("Bond prices", "solidus", _bonds)
+        _bond_error = "; ".join(errors[before:])
+    elif _bond_error:                                        # still down since the last try
+        errors.append(_bond_error)
     _step("FX rates", "fx", lambda: download_historical_fx(tsperiod="3d"))   # 3 d to catch weekend gaps on Monday
 
     # every 6 hours, Coinbase's daily closes for Market Data → Price Feeds (never fails the refresh)
@@ -424,7 +438,7 @@ def _market_data_job():
     if errors:
         _record_job("market_data", "error", "; ".join(errors))
     else:
-        _record_job("market_data", "success", "Completed OK")
+        _record_job("market_data", "success", f"Completed. {_bond_note}" if _bond_note else "Completed OK")
 
 
 def _securities_info_job():
