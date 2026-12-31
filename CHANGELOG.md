@@ -7,6 +7,7 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 ### Added
 - **Alpha Finance importer: trades on foreign exchanges.** Importers → Brokerage → Alpha Finance now also reads the PDF confirmation of a trade outside Athens, for example in US dollars, with its commission, clearing costs, tax and exchange fee. The trade is taken in its own currency, not in the euro amounts printed next to it. A trade you already typed in is recognised and can be corrected instead of being added again.
 - **Alpha Finance importer: Oikos suggests the account.** Upload the PDF first. Oikos sees whether it is for Athens or a foreign exchange and in which currency, and suggests the account you used last for that kind. You can change it above the trades. Only accounts in the right currency are offered.
+- **Oikos on Windows.** With Docker Desktop installed, one line in PowerShell sets up Oikos: it asks for a time zone and your first admin, starts Oikos and opens it. If you like, it also updates Oikos by itself when there is a new release: it makes a backup first, and goes back to the release before if the new one does not start. This is new and not yet widely tested. The steps are in the guide for Windows.
 - **Oikos in one container, for Unraid.** On Unraid you needed three containers and had to give them the same database password. Now there is one, with its database inside. Set the first admin password, start it and open it. For developers, it is the image `atsob/oikos:all-in-one`. The steps are in the guide for NAS systems.
 
 ### Fixed

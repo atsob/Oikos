@@ -182,6 +182,8 @@ nothing outside its own folder.
 **On a NAS?** OpenMediaVault, Unraid, Portainer, Synology and QNAP users can paste a ready compose file or add the
 Unraid template instead, with HTTPS built in: see [docs/install-nas.md](docs/install-nas.md).
 
+**On Windows?** With Docker Desktop installed, one line in PowerShell sets it up (new, not yet widely tested): see [docs/install-windows.md](docs/install-windows.md).
+
 ### By hand
 
 If you'd rather set it up yourself, or already run Postgres:

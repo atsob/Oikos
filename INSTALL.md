@@ -7,7 +7,9 @@ path to a running instance, run the installer on a Linux machine with Docker:
 curl -fsSL https://raw.githubusercontent.com/atsob/Oikos/main/install.sh -o install.sh && bash install.sh
 ```
 
-It does steps 1-alt to 5 below for you: the bundled Postgres, `.env` with a random database password, the
+On a Windows PC, see [docs/install-windows.md](docs/install-windows.md); on a NAS, [docs/install-nas.md](docs/install-nas.md).
+
+The Linux installer does steps 1-alt to 5 below for you: the bundled Postgres, `.env` with a random database password, the
 certificate, and the first start. See the [README](./README.md#quick-start) for what it asks —
 come back here for anything it glosses over: PostgreSQL setup, the TLS
 certificate `docker-compose.yml` expects, the full `.env` reference, backups,
