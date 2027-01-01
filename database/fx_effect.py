@@ -16,6 +16,9 @@ EUR, restarted at the period's start:
   * Sell realizes proceeds − average cost: market part = local gain × the sale
     day's rate, FX part = the EUR gain minus that.
   * ShrOut (transfer out) removes units at average cost — no gain realized.
+  * Units sold before they are bought (a short position, as with CFDs) carry a negative cost,
+    the proceeds; buying them back realizes proceeds − what it cost. A sale with no amount
+    brought in nothing, so the whole cost is lost; a Buy with none cost nothing.
   * ShrIn / ShrOut created by a split (linked to a corporate action) change the unit
     count only.
   * Dividend / IntInc / MiscInc are income (realized, market), MiscExp a cost,
@@ -38,7 +41,7 @@ import pandas as pd
 
 from database.price_splits import PRICE_SPLITS
 
-PERIODS = ("DTD", "WTD", "MTD", "QTD", "YTD", "1Y", "3Y", "5Y", "All")
+PERIODS = ("DTD", "WTD", "MTD", "QTD", "YTD", "1Y", "3Y", "5Y", "10Y", "All")
 
 INCOME_ACTIONS = ("Dividend", "IntInc", "MiscInc")
 
@@ -55,8 +58,8 @@ def period_start(period: str, today: date) -> Optional[date]:
         return date(today.year, 3 * ((today.month - 1) // 3) + 1, 1) - timedelta(days=1)
     if period == "YTD":
         return date(today.year, 1, 1) - timedelta(days=1)
-    if period in ("1Y", "3Y", "5Y"):
-        years = int(period[0])
+    if period in ("1Y", "3Y", "5Y", "10Y"):
+        years = int(period[:-1])
         try:
             return today.replace(year=today.year - years)
         except ValueError:  # 29 Feb
@@ -94,9 +97,11 @@ def _series(df: pd.DataFrame, key_col: str, date_col: str, val_col: str) -> dict
     return out
 
 
-def compute(conn, cid: int, period: str, today: Optional[date] = None) -> dict:
+def compute(conn, cid: int, period: str, today: Optional[date] = None, start: Optional[date] = None) -> dict:
+    """today is the end of the period. period "Custom": from the close of `start` to the close of `today`."""
     today = today or date.today()
-    start = period_start(period, today)
+    if period != "Custom":
+        start = period_start(period, today)
 
     from api.access import scope_sql         # a restricted user's currency effect covers their accounts only
     txns = pd.read_sql(f"""
@@ -181,6 +186,8 @@ def compute(conn, cid: int, period: str, today: Optional[date] = None) -> dict:
         q, px, com = abs(r.qty or 0), r.price or 0, r.commission or 0
         if q and px:
             return q * px + (com if r.action == "Buy" else -com if r.action == "Sell" else 0)
+        if r.action in ("Buy", "Sell"):
+            return 0.0                       # written off, or units received for nothing
         if q:
             p = raw_price(r.securities_id, r.date)
             return q * p if p is not None else None
@@ -208,6 +215,27 @@ def compute(conn, cid: int, period: str, today: Optional[date] = None) -> dict:
             else:  # no price or rate that early: measure from the real cost instead
                 unmarked = True
 
+        def move(side: int, q: float, amt_l: Optional[float], amt_e: Optional[float], fx_d: Optional[float], gain: bool):
+            """q units in (side 1) or out (side -1) for an amount. Units against the position held close it at average cost,
+            any left over open one on the other side; a short position has a negative quantity and cost."""
+            nonlocal qty, cost_l, cost_e, real_tot, real_mkt
+            closing = min(q, abs(qty)) if qty * side < 0 else 0.0
+            if closing > 1e-12:
+                share = closing / abs(qty)
+                out_l, out_e = cost_l * share, cost_e * share
+                if gain and amt_l is not None and amt_e is not None and fx_d is not None:
+                    part = closing / q
+                    real_tot += -side * amt_e * part - out_e
+                    real_mkt += (-side * amt_l * part - out_l) * fx_d
+                cost_l -= out_l
+                cost_e -= out_e
+            rest = (q - closing) / q if q else 1.0
+            cost_l += side * (amt_l or 0.0) * rest
+            cost_e += side * (amt_e or 0.0) * rest
+            qty += side * q
+            if abs(qty) < 1e-9:              # float residue of a closed position
+                qty = cost_l = cost_e = 0.0
+
         for r in g.itertuples(index=False):
             if not marked and r.date > start:
                 mark()
@@ -224,27 +252,19 @@ def compute(conn, cid: int, period: str, today: Optional[date] = None) -> dict:
             else:
                 amt_e = None
             is_split = r.ca_id is not None and not pd.isna(r.ca_id)
+            if a == "ShrIn" and qty < 0 and not r.amt_acc and not r.amt_sec:
+                is_split = True              # nothing was paid: it only corrects the units of a short position
 
             if a in ("Buy", "Reinvest") or (a == "ShrIn" and not is_split):
                 if a == "Reinvest" and in_period and amt_e is not None:
                     income += amt_e
-                qty += q
-                cost_l += amt_l or 0.0
-                cost_e += amt_e or 0.0
+                move(1, q, amt_l, amt_e, fx_d, gain=a != "ShrIn" and in_period)
             elif a == "ShrIn":
                 qty += q
             elif a == "ShrOut" and is_split:
                 qty -= q
             elif a in ("Sell", "ShrOut"):
-                if qty > 1e-12:
-                    share = min(q / qty, 1.0)
-                    out_l, out_e = cost_l * share, cost_e * share
-                    if a == "Sell" and in_period and amt_l is not None and amt_e is not None and fx_d is not None:
-                        real_tot += amt_e - out_e
-                        real_mkt += (amt_l - out_l) * fx_d
-                    cost_l -= out_l
-                    cost_e -= out_e
-                qty -= q
+                move(-1, q, amt_l, amt_e, fx_d, gain=a == "Sell" and in_period)
             elif a in INCOME_ACTIONS:
                 if in_period and amt_e is not None:
                     income += amt_e
@@ -259,7 +279,7 @@ def compute(conn, cid: int, period: str, today: Optional[date] = None) -> dict:
         if not marked:
             mark()
 
-        held = qty > 1e-9
+        held = abs(qty) > 1e-9
         unr_tot = unr_mkt = 0.0
         p_now = raw_price(sid, today)
         value_l = qty * p_now if held and p_now is not None else 0.0

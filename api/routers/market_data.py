@@ -167,8 +167,9 @@ def get_technical_levels(
 
 
 @router.get("/currencies/{cid}/fx-effect")
-def get_currency_fx_effect(cid: int, period: str = Query("YTD")):
-    """Currency effect on P&L over a period (DTD, WTD, MTD, QTD, YTD, 1Y, 3Y, 5Y, All).
+def get_currency_fx_effect(cid: int, period: str = Query("YTD"), from_date: Optional[str] = Query(None), to_date: Optional[str] = Query(None)):
+    """Currency effect on P&L over a period (DTD, WTD, MTD, QTD, YTD, 1Y, 3Y, 5Y, 10Y, All), or with period=Custom from
+    the close of from_date to the close of to_date (today when left out).
 
     Securities quoted in the currency: per account/security, realized and unrealized
     P&L each split into market and FX parts, plus income — see database/fx_effect.py
@@ -177,11 +178,20 @@ def get_currency_fx_effect(cid: int, period: str = Query("YTD")):
     change; none for "All", which has no starting rate). All amounts in EUR, the
     storage base the split is measured against."""
     from database import fx_effect
-    if period not in fx_effect.PERIODS:
-        raise HTTPException(400, f"period must be one of {', '.join(fx_effect.PERIODS)}")
     today = date.today()
+    if period == "Custom":
+        try:
+            start, end = date.fromisoformat(from_date or ""), min(date.fromisoformat(to_date), today) if to_date else today
+        except ValueError:
+            raise HTTPException(400, "Give the From date (and the To date, if any) as YYYY-MM-DD")
+        if start >= end:
+            raise HTTPException(400, "The From date must be before the To date")
+    elif period in fx_effect.PERIODS:
+        start, end = fx_effect.period_start(period, today), today
+    else:
+        raise HTTPException(400, f"period must be one of {', '.join(fx_effect.PERIODS)}, Custom")
     with get_db() as conn:
-        result = fx_effect.compute(conn, cid, period, today)
+        result = fx_effect.compute(conn, cid, period, end, start)
         base_id = _storage_base_id(conn)
         stored = _stored_rates(conn, cid) if cid != base_id else pd.Series(dtype=float)
         cash = pd.read_sql(f"""
@@ -189,13 +199,12 @@ def get_currency_fx_effect(cid: int, period: str = Query("YTD")):
             WHERE Is_Active = TRUE AND Accounts_Type NOT IN ('Brokerage','Margin') AND Currencies_Id = %(cid)s {scope_sql('Accounts_Id')}
         """, conn, params={"cid": cid})
     balance = float(cash["bal"].iloc[0])
-    start = fx_effect.period_start(period, today)
     cash_fx = 0.0 if cid == base_id else None
     if cid != base_id and not stored.empty and start is not None:
-        before = stored[[d <= start for d in stored.index]]
+        before, until = stored[[d <= start for d in stored.index]], stored[[d <= end for d in stored.index]]
         if not before.empty:
-            cash_fx = round(balance * (float(stored.iloc[-1]) - float(before.iloc[-1])), 2)
-    return {**result, "cash_balance": round(balance, 2), "cash_fx": cash_fx}
+            cash_fx = round(balance * (float(until.iloc[-1]) - float(before.iloc[-1])), 2)
+    return {**result, "end": str(end), "cash_balance": round(balance, 2), "cash_fx": cash_fx}
 
 
 @router.get("/currencies/{cid}/detail")

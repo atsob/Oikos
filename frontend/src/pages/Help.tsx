@@ -1037,6 +1037,14 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           (marked <i>after scheduled</i> in the table). Other categories of the same payee are detected on their own.
         </Note>
         <Note>
+          <b>How much a detected pattern costs</b>: what you really paid that payee in that category over the last 12 complete months (fewer
+          for a new one), less refunds, spread over its usual interval — so one month with larger or smaller amounts does not change the whole year. A
+          payment that is the same every month, such as a subscription, keeps its latest amount. The <b>Recurring window</b> only decides which payees count
+          as recurring and how often they come. A purchase paid in instalments, numbered as in <i>Sofa (3/12)</i>, is not taken for regular shopping and does not
+          hold it back: the instalments still to come are in Scheduled, and they end with the last one. A bill that comes back in instalments, such as
+          a yearly tax, continues after them.
+        </Note>
+        <Note>
           A category can be marked <b>Exclude from Cash Flow Forecast</b> (Static Data → Categories) to opt it
           out of the statistically-detected patterns specifically — useful for a category that only recurs when
           an unpredictable event happens (e.g. reimbursed medical expenses), which the pattern detection
@@ -1360,7 +1368,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
 
         <H3>💹 Inv. Performance</H3>
         <P>
-          Twelve sub-tabs: <b>P&amp;L</b> (DTD/W/M/Q/YTD/1Y/3Y/5Y/All, or <b>From–To</b> between two dates — each end T (today), T-1, T-2, T-3
+          Twelve sub-tabs: <b>P&amp;L</b> (DTD/W/M/Q/YTD/1Y/3Y/5Y/10Y/All, or <b>From–To</b> between two dates — each end T (today), T-1, T-2, T-3
           (weekdays back) or a custom date; per account with drill-down to security level),{' '}
           <b>Performance</b>, <b>Best / Worst Days</b>, <b>Savings</b> (interest/APY on savings-type accounts), <b>Dividend Tracker</b>,{' '}
           <b>Bond Schedule</b>, <b>Benchmark</b> (compare against any number of market indexes and/or other accounts at once),{' '}
@@ -1434,8 +1442,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
         </Note>
         <Note>
           <b>P&amp;L</b>'s "P&amp;L (DTD/YTD/etc.)" KPI tile always shows its Market/FX breakdown (e.g. "Mkt: -€150.00
-          FX: €60.00") when one is available for the selected window — the <b>Show Market / FX Split</b> checkbox
-          only controls whether the Market/FX columns appear in the account and drill-down tables below it. The
+          FX: €60.00"), for every window from D to All and for From–To — the <b>Show Market / FX Split</b> checkbox
+          only controls whether the Market/FX columns appear in the account, security and drill-down tables below it. The
           breakdown sits on its own line below the P&amp;L %. <b>Market</b> is the window's gain in each security's
           own currency (its value change minus the money put in or taken out, all in that currency), converted at
           today's rate; <b>FX</b> is the rest of the P&amp;L, so Market + FX always equals the P&amp;L figure itself.
@@ -1549,7 +1557,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           security's Security Detail page, same as every other securities table in the app.
         </Note>
         <Note>
-          <b>1Y/3Y/5Y</b> (P&amp;L and Performance both) are computed on demand — selecting one fetches just that
+          <b>1Y/3Y/5Y/10Y</b> (P&amp;L and Performance both) are computed on demand — selecting one fetches just that
           window from its own endpoint instead of adding a 7th+ variant to the main P&amp;L query, which already
           computes six windows at once and is kept live-refetched. D/W/M/Q/YTD/All-Time load exactly as before,
           unaffected either way.
@@ -1994,12 +2002,13 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           currency and the securities quoted in it, linking to each — by quoting currency (funds are not looked through — that is
           Portfolio Analysis → Currency Exposure; cash in Brokerage/Margin accounts isn't counted), always over all accounts. <b>FX Effect</b> shows how
           much of your P&amp;L came from the currency moving, over a period you choose (DTD, WTD, MTD, QTD, YTD, 1Y,
-          3Y, 5Y, All). For each account/security quoted in the currency it splits the P&amp;L into <b>realized</b>{' '}
+          3Y, 5Y, 10Y, All, or <b>From–To</b> between two dates, chosen as in the P&amp;L report). For each account/security quoted in the currency it splits the P&amp;L into <b>realized</b>{' '}
           (units sold in the period) and <b>unrealized</b> (units still held), each into a <b>market</b> part (the price
           move in the currency) and an <b>FX</b> part (the currency's move against EUR), plus income — with an
           Open / Closed filter. Average cost is carried per position in the currency and in EUR, starting from the
           position's value at the start of the period (for All, its real cost); transfers between accounts move units
-          at cost and splits only change the unit count. A position held at the start but with no price or rate that
+          at cost and splits only change the unit count. Units sold before they are bought (a short position, as with CFDs)
+          count as proceeds minus what buying them back cost, and a sale with no amount as a full loss. A position held at the start but with no price or rate that
           early is measured from its real cost and marked *. Cash in the currency is today's balance revalued at the
           rate change over the period (an estimate assuming the balance didn't change).
         </Note>

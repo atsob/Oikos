@@ -877,6 +877,23 @@ def get_net_worth_report(
     return _df_to_list(df)
 
 
+# One investment transaction as money put in (+) or taken out (-), in the security's own currency: the Market part of the Market / FX split is a
+# local-currency gain, so its flows must be local too (Total_Amount_AccCur is in the account's currency, the cf_*_eur sums are in EUR).
+_IN_SEC = """COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close + COALESCE(i.Commission, 0))"""
+_OUT_SEC = """COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close - COALESCE(i.Commission, 0))"""
+_FLOW_SEC = f"""(CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN {_IN_SEC}
+                      WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -{_OUT_SEC} ELSE 0 END)"""
+# The same for net_invested_all_time_eur, which also counts cash moved in and out.
+_NET_INVESTED_SEC = f"""(CASE WHEN i.Action IN ('Buy', 'CashOut', 'MiscExp', 'ShrIn') THEN {_IN_SEC}
+                      WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'CashIn', 'RtrnCap', 'ShrOut') THEN -{_OUT_SEC} ELSE 0 END)"""
+
+
+def _held_value(w: str, eur: bool = True) -> str:
+    """Value of a position at one end of a period. Nothing held counts as 0 even when no price is stored that early (a bill issued later);
+    with a missing price, 0 x NULL made the whole P&L of such a security disappear."""
+    return f"(CASE WHEN ABS(pf.qty_{w}) < 1e-9 THEN 0 ELSE pf.qty_{w} * pf.price_{w}{f' * COALESCE(pf.fx_{w}, 1)' if eur else ''} END)"
+
+
 @router.get("/pnl")
 def get_pnl(
     start_date: str = Query("1900-01-01"),
@@ -1023,13 +1040,7 @@ def get_pnl(
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close + COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
                           WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
                           ELSE 0 END) ELSE 0 END) AS cf_dtd_eur,
-                -- Same flows in the security's own currency (Total_Amount_AccCur is in the
-                -- account's currency, cf_dtd_eur in EUR): the Market part of the Market / FX
-                -- split below is a local-currency gain, so its flows must be local too.
-                SUM(CASE WHEN i.Date > (SELECT dtd_start FROM periods) THEN
-                    (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close + COALESCE(i.Commission, 0))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close - COALESCE(i.Commission, 0))
-                          ELSE 0 END) ELSE 0 END) AS cf_dtd_sec,
+                SUM(CASE WHEN i.Date > (SELECT dtd_start FROM periods) THEN {_FLOW_SEC} ELSE 0 END) AS cf_dtd_sec,
                 SUM(CASE WHEN i.Date > (SELECT wtd_start FROM periods) THEN
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0))
                           WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0), i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0))
@@ -1062,13 +1073,11 @@ def get_pnl(
                     (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close + COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
                           WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
                           ELSE 0 END) ELSE 0 END) AS cf_ytd_eur,
-                -- Same flows in the security's own currency (Total_Amount_AccCur is in the
-                -- account's currency, cf_ytd_eur in EUR): the Market part of the Market / FX
-                -- split below is a local-currency gain, so its flows must be local too.
-                SUM(CASE WHEN i.Date > (SELECT ytd_start FROM periods) THEN
-                    (CASE WHEN i.Action IN ('Buy', 'MiscExp', 'ShrIn') THEN COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close + COALESCE(i.Commission, 0))
-                          WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut') THEN -COALESCE(NULLIF(i.Total_Amount_SecCur, 0), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END, NULLIF(i.Total_Amount_AccCur, 0) / NULLIF(i.FX_Rate, 0), i.Quantity * hist_price.Close - COALESCE(i.Commission, 0))
-                          ELSE 0 END) ELSE 0 END) AS cf_ytd_sec,
+                SUM(CASE WHEN i.Date > (SELECT wtd_start FROM periods) THEN {_FLOW_SEC} ELSE 0 END) AS cf_wtd_sec,
+                SUM(CASE WHEN i.Date > (SELECT mtd_start FROM periods) THEN {_FLOW_SEC} ELSE 0 END) AS cf_mtd_sec,
+                SUM(CASE WHEN i.Date > (SELECT qtd_start FROM periods) THEN {_FLOW_SEC} ELSE 0 END) AS cf_qtd_sec,
+                SUM(CASE WHEN i.Date > (SELECT ytd_start FROM periods) THEN {_FLOW_SEC} ELSE 0 END) AS cf_ytd_sec,
+                SUM({_NET_INVESTED_SEC}) AS net_invested_all_time_sec,
                 SUM(CASE WHEN i.Date > (SELECT ytd_start FROM periods) THEN
                     CASE WHEN i.Action IN ('Buy', 'CashOut', 'MiscExp', 'ShrIn')
                             THEN COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share + COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close + COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
@@ -1183,16 +1192,19 @@ def get_pnl(
             c.Currencies_ShortName AS currency,
             (pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)) as current_value_eur,
             -- Market part: the period's gain in the security's own currency, at today's rate.
-            -- The FX part is pnl_dtd_eur minus this (set after the query), so the two always
+            -- The FX part is the period's P&L minus this (set after the query), so the two always
             -- add up to the P&L itself, which this split never changes.
-            ((pf.qty_today * pf.price_today) - (pf.qty_dtd * pf.price_dtd) - COALESCE(cf.cf_dtd_sec, 0)) * COALESCE(pf.fx_today, 1) as pnl_dtd_market_eur,
-            ((pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)) - (pf.qty_dtd * pf.price_dtd * COALESCE(pf.fx_dtd, 1)) - COALESCE(cf.cf_dtd_eur, 0)) as pnl_dtd_eur,
-            CASE WHEN (pf.qty_dtd * pf.price_dtd * COALESCE(pf.fx_dtd, 1)) = 0 THEN 0
-                 ELSE (((pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)) - (pf.qty_dtd * pf.price_dtd * COALESCE(pf.fx_dtd, 1)) - COALESCE(cf.cf_dtd_eur, 0)) / (pf.qty_dtd * pf.price_dtd * COALESCE(pf.fx_dtd, 1))) * 100
+            ({_held_value('today', False)} - {_held_value('dtd', False)} - COALESCE(cf.cf_dtd_sec, 0)) * COALESCE(pf.fx_today, 1) as pnl_dtd_market_eur,
+            ({_held_value('today')} - {_held_value('dtd')} - COALESCE(cf.cf_dtd_eur, 0)) as pnl_dtd_eur,
+            CASE WHEN {_held_value('dtd')} = 0 THEN 0
+                 ELSE ({_held_value('today')} - {_held_value('dtd')} - COALESCE(cf.cf_dtd_eur, 0)) / {_held_value('dtd')} * 100
             END as pnl_dtd_percent,
-            ((pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)) - (pf.qty_wtd * pf.price_wtd * COALESCE(pf.fx_wtd, 1)) - COALESCE(cf.cf_wtd_eur, 0)) as pnl_wtd_eur,
-            ((pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)) - (pf.qty_mtd * pf.price_mtd * COALESCE(pf.fx_mtd, 1)) - COALESCE(cf.cf_mtd_eur, 0)) as pnl_mtd_eur,
-            ((pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)) - (pf.qty_qtd * pf.price_qtd * COALESCE(pf.fx_qtd, 1)) - COALESCE(cf.cf_qtd_eur, 0)) as pnl_qtd_eur,
+            ({_held_value('today', False)} - {_held_value('wtd', False)} - COALESCE(cf.cf_wtd_sec, 0)) * COALESCE(pf.fx_today, 1) as pnl_wtd_market_eur,
+            ({_held_value('today')} - {_held_value('wtd')} - COALESCE(cf.cf_wtd_eur, 0)) as pnl_wtd_eur,
+            ({_held_value('today', False)} - {_held_value('mtd', False)} - COALESCE(cf.cf_mtd_sec, 0)) * COALESCE(pf.fx_today, 1) as pnl_mtd_market_eur,
+            ({_held_value('today')} - {_held_value('mtd')} - COALESCE(cf.cf_mtd_eur, 0)) as pnl_mtd_eur,
+            ({_held_value('today', False)} - {_held_value('qtd', False)} - COALESCE(cf.cf_qtd_sec, 0)) * COALESCE(pf.fx_today, 1) as pnl_qtd_market_eur,
+            ({_held_value('today')} - {_held_value('qtd')} - COALESCE(cf.cf_qtd_eur, 0)) as pnl_qtd_eur,
             (COALESCE((pf.qty_today * pf.price_today), 0) - COALESCE((pf.qty_ytd * pf.price_ytd), 0)
              - COALESCE(cf.cf_ytd_sec, 0)) * COALESCE(pf.fx_today, 1) as pnl_ytd_market_eur,
             CASE WHEN pf.qty_today = 0 THEN COALESCE((pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)), 0) - COALESCE((pf.qty_ytd * pf.price_ytd * COALESCE(pf.fx_ytd, 1)),0)
@@ -1217,6 +1229,7 @@ def get_pnl(
             END AS realized_pnl_ytd_eur,
             ((pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)) - COALESCE(cf.cf_all_time_eur, 0)) as pnl_all_time_eur,
             COALESCE((pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)),0) - COALESCE(cf.net_invested_all_time_eur, 0) as pnl_net_all_time_eur,
+            (COALESCE(pf.qty_today * pf.price_today, 0) - COALESCE(cf.net_invested_all_time_sec, 0)) * COALESCE(pf.fx_today, 1) as pnl_net_all_time_market_eur,
             CASE WHEN COALESCE(cf.gross_invested_all_time_eur, 0) = 0 THEN 0
                  ELSE (COALESCE((pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)),0) - COALESCE(cf.net_invested_all_time_eur, 0))
                       / cf.gross_invested_all_time_eur * 100
@@ -1242,7 +1255,7 @@ def get_pnl(
         df = pd.read_sql(query, conn)
     # FX part of the Market / FX split = the window's P&L minus its market part, so the
     # two add up to pnl_*_eur exactly — the P&L itself is computed as before.
-    for w in ("dtd", "ytd"):
+    for w in ("dtd", "wtd", "mtd", "qtd", "ytd", "net_all_time"):
         df[f"pnl_{w}_fx_eur"] = df[f"pnl_{w}_eur"].fillna(0) - df[f"pnl_{w}_market_eur"].fillna(0)
     return _df_to_list(df)
 
@@ -1256,7 +1269,7 @@ def get_pnl_period(years: Optional[int] = Query(None, ge=1, le=10), from_date: O
     computes six period variants (DTD/WTD/MTD/QTD/YTD/All-Time) in one query that's
     live-refetched on every P&L/Performance tab load — adding a 7th+ variant there would
     make that query (and its polling) proportionally heavier for everyone, all the time.
-    This one only runs when a long-term period (1Y/3Y/5Y) is actually selected in the UI.
+    This one only runs when a long-term period (1Y/3Y/5Y/10Y) is actually selected in the UI.
 
     from_date / to_date (YYYY-MM-DD) instead of years: the P&L between two dates — the From-To range of the P&L tab
     (T-1, T-2, T-3 or any custom dates). Prices and FX are those of the last trading day on or before each date."""
@@ -1344,7 +1357,8 @@ def get_pnl_period(years: Optional[int] = Query(None, ge=1, le=10), from_date: O
                       WHEN i.Action IN ('Sell', 'Dividend', 'IntInc', 'RtrnCap', 'ShrOut')
                         THEN -COALESCE(NULLIF(i.Total_Amount_AccCur, 0) * COALESCE(hfx.FX_Rate, 1), NULLIF(i.Total_Amount_SecCur, 0) * COALESCE(hfx_sec.FX_Rate, 1), CASE WHEN i.Price_Per_Share > 0 THEN i.Quantity * i.Price_Per_Share - COALESCE(i.Commission, 0) END * COALESCE(hfx_sec.FX_Rate, 1), (i.Quantity * hist_price.Close - COALESCE(i.Commission, 0)) * COALESCE(hfx_sec.FX_Rate, 1))
                       ELSE 0 END)
-            ELSE 0 END) AS cf_ref_eur
+            ELSE 0 END) AS cf_ref_eur,
+            SUM(CASE WHEN i.Date > (SELECT ref_start FROM periods) THEN """ + _FLOW_SEC + """ ELSE 0 END) AS cf_ref_sec
         FROM Investments i
         JOIN Accounts a ON i.Accounts_Id = a.Accounts_Id
         JOIN Securities s ON i.Securities_Id = s.Securities_Id
@@ -1365,9 +1379,11 @@ def get_pnl_period(years: Optional[int] = Query(None, ge=1, le=10), from_date: O
     )
     SELECT
         pf.Accounts_Id AS accounts_id, pf.Securities_Id AS securities_id,
-        ((pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)) - (pf.qty_ref * pf.price_ref * COALESCE(pf.fx_ref, 1)) - COALESCE(cf.cf_ref_eur, 0)) AS pnl_eur,
-        CASE WHEN (pf.qty_ref * pf.price_ref * COALESCE(pf.fx_ref, 1)) = 0 THEN 0
-             ELSE (((pf.qty_today * pf.price_today * COALESCE(pf.fx_today, 1)) - (pf.qty_ref * pf.price_ref * COALESCE(pf.fx_ref, 1)) - COALESCE(cf.cf_ref_eur, 0)) / (pf.qty_ref * pf.price_ref * COALESCE(pf.fx_ref, 1))) * 100
+        (""" + _held_value("today") + """ - """ + _held_value("ref") + """ - COALESCE(cf.cf_ref_eur, 0)) AS pnl_eur,
+        -- Market / FX split as in get_pnl: the gain in the security's own currency at the end date's rate; FX is the rest.
+        (""" + _held_value("today", False) + """ - """ + _held_value("ref", False) + """ - COALESCE(cf.cf_ref_sec, 0)) * COALESCE(pf.fx_today, 1) AS pnl_market_eur,
+        CASE WHEN """ + _held_value("ref") + """ = 0 THEN 0
+             ELSE (""" + _held_value("today") + """ - """ + _held_value("ref") + """ - COALESCE(cf.cf_ref_eur, 0)) / """ + _held_value("ref") + """ * 100
         END AS pnl_percent
     FROM prices_fx pf
     LEFT JOIN cash_flows cf ON pf.Accounts_Id = cf.Accounts_Id AND pf.Securities_Id = cf.Securities_Id
@@ -1375,6 +1391,7 @@ def get_pnl_period(years: Optional[int] = Query(None, ge=1, le=10), from_date: O
     """
     with get_db() as conn:
         df = pd.read_sql(query, conn, params={"ref": ref, "to": to})
+    df["pnl_fx_eur"] = df["pnl_eur"].fillna(0) - df["pnl_market_eur"].fillna(0)
     return _df_to_list(df)
 
 
@@ -3779,7 +3796,8 @@ def get_cash_flow_forecast_full(
     Full cash-flow forecast replicating the Streamlit view, plus recurring templates:
     - Explicitly scheduled future transactions (Date > today, within horizon)
     - Active Recurring Templates, projected forward from their own next_due_date/periodicity
-    - Recurring patterns detected from last N complete months, projected forward
+    - Recurring patterns detected from last N complete months, projected forward at what was really
+      paid over the last 12 months (database/recurring_patterns.py)
       (a payee + category with an active template is excluded, and one with scheduled
       transactions is projected only after the last of them, so no bill is counted twice)
     account_ids (comma-separated), when given, scopes every source to just those accounts —
@@ -3853,6 +3871,7 @@ def get_cash_flow_forecast_full(
             )
             SELECT
                 t.Date,
+                t.Description,
                 p.Payees_Name,
                 a.Accounts_Id,
                 a.Accounts_Name,
@@ -3922,130 +3941,8 @@ def get_cash_flow_forecast_full(
               {acct_clause_a}
         """, conn)
 
-        df_recurring = pd.read_sql(f"""
-            WITH RECURSIVE CategoryHierarchy AS (
-                SELECT Categories_Id, Categories_Name::TEXT AS Full_Path, Categories_Id_Parent
-                FROM Categories WHERE Categories_Id_Parent IS NULL
-                UNION ALL
-                SELECT c.Categories_Id, ch.Full_Path || ' : ' || c.Categories_Name, c.Categories_Id_Parent
-                FROM Categories c JOIN CategoryHierarchy ch ON c.Categories_Id_Parent = ch.Categories_Id
-            ),
-            recent AS (
-                SELECT
-                    t.Payees_Id, p.Payees_Name,
-                    s.Categories_Id, cat.Categories_Name,
-                    DATE_TRUNC('month', t.Date)::date AS month_start,
-                    t.Date,
-                    SUM(s.Amount) AS amount,
-                    a.Currencies_Id
-                FROM Transactions t
-                JOIN  Accounts a  ON a.Accounts_Id  = t.Accounts_Id
-                LEFT JOIN Payees p ON p.Payees_Id   = t.Payees_Id
-                LEFT JOIN Splits s ON s.Transactions_Id = t.Transactions_Id
-                LEFT JOIN Categories cat ON cat.Categories_Id = s.Categories_Id
-                WHERE t.Date >= DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '{mb} months'
-                  AND t.Date <  DATE_TRUNC('month', CURRENT_DATE)
-                  AND t.Payees_Id IS NOT NULL
-                  AND t.Transfers_Id IS NULL
-                  AND NOT COALESCE(cat.Exclude_From_Forecast, FALSE)
-                  {not_owed}
-                  {acct_clause_a}
-                GROUP BY t.Payees_Id, p.Payees_Name, s.Categories_Id, cat.Categories_Name,
-                         t.Date, DATE_TRUNC('month', t.Date)::date, a.Currencies_Id
-            ),
-            qualified AS (
-                SELECT Payees_Id, Categories_Id, Currencies_Id
-                FROM   recent
-                GROUP  BY Payees_Id, Categories_Id, Currencies_Id
-                HAVING COUNT(DISTINCT month_start) >= {min_months}
-            ),
-            tx_freq AS (
-                SELECT r.Payees_Id, r.Categories_Id, r.Currencies_Id,
-                       COUNT(*)::float / {mb} AS avg_tx_per_month
-                FROM recent r
-                JOIN qualified q ON q.Payees_Id=r.Payees_Id AND q.Categories_Id=r.Categories_Id AND q.Currencies_Id=r.Currencies_Id
-                GROUP BY r.Payees_Id, r.Categories_Id, r.Currencies_Id
-            ),
-            tx_lag AS (
-                SELECT r.Payees_Id, r.Categories_Id, r.Currencies_Id,
-                       (r.Date - LAG(r.Date) OVER (
-                           PARTITION BY r.Payees_Id, r.Categories_Id, r.Currencies_Id ORDER BY r.Date
-                       ))::float AS days_since_prev
-                FROM recent r
-                JOIN qualified q ON q.Payees_Id=r.Payees_Id AND q.Categories_Id=r.Categories_Id AND q.Currencies_Id=r.Currencies_Id
-            ),
-            interval_tx AS (
-                SELECT Payees_Id, Categories_Id, Currencies_Id,
-                       COALESCE(AVG(days_since_prev), 30) AS avg_interval
-                FROM   tx_lag
-                GROUP  BY Payees_Id, Categories_Id, Currencies_Id
-            ),
-            monthly_repr AS (
-                SELECT r.Payees_Id, r.Payees_Name, r.Categories_Id, r.Categories_Name,
-                       r.month_start, r.Currencies_Id, MIN(r.Date) AS repr_date
-                FROM recent r
-                JOIN qualified q ON q.Payees_Id=r.Payees_Id AND q.Categories_Id=r.Categories_Id AND q.Currencies_Id=r.Currencies_Id
-                GROUP BY r.Payees_Id, r.Payees_Name, r.Categories_Id, r.Categories_Name, r.month_start, r.Currencies_Id
-            ),
-            monthly_lag AS (
-                SELECT *,
-                       (repr_date - LAG(repr_date) OVER (
-                           PARTITION BY Payees_Id, Categories_Id, Currencies_Id ORDER BY month_start
-                       ))::float AS days_since_prev
-                FROM monthly_repr
-            ),
-            interval_monthly AS (
-                SELECT Payees_Id, Categories_Id, Currencies_Id,
-                       COALESCE({'PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY days_since_prev)' if most_months else 'AVG(days_since_prev)'}, 30) AS avg_interval
-                FROM   monthly_lag
-                GROUP  BY Payees_Id, Categories_Id, Currencies_Id
-            ),
-            amount_stats AS (
-                SELECT r.Payees_Id, r.Categories_Id, r.Currencies_Id,
-                       PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY r.amount) AS median_amount,
-                       MAX(r.Date) AS last_date
-                FROM recent r
-                JOIN qualified q ON q.Payees_Id=r.Payees_Id AND q.Categories_Id=r.Categories_Id AND q.Currencies_Id=r.Currencies_Id
-                GROUP BY r.Payees_Id, r.Categories_Id, r.Currencies_Id
-            ),
-            names AS (
-                SELECT DISTINCT ON (Payees_Id, Categories_Id, Currencies_Id)
-                       Payees_Id, Payees_Name, Categories_Id, Categories_Name, Currencies_Id
-                FROM   monthly_repr
-            ),
-            stats AS (
-                SELECT n.Payees_Id, n.Payees_Name, n.Categories_Id, n.Categories_Name,
-                       am.median_amount AS avg_amount,
-                       CASE WHEN tf.avg_tx_per_month > 1.5 THEN it.avg_interval
-                            ELSE im.avg_interval END AS avg_days_between,
-                       am.last_date, n.Currencies_Id
-                FROM names n
-                JOIN amount_stats   am ON am.Payees_Id=n.Payees_Id AND am.Categories_Id=n.Categories_Id AND am.Currencies_Id=n.Currencies_Id
-                JOIN tx_freq        tf ON tf.Payees_Id=n.Payees_Id AND tf.Categories_Id=n.Categories_Id AND tf.Currencies_Id=n.Currencies_Id
-                JOIN interval_tx    it ON it.Payees_Id=n.Payees_Id AND it.Categories_Id=n.Categories_Id AND it.Currencies_Id=n.Currencies_Id
-                JOIN interval_monthly im ON im.Payees_Id=n.Payees_Id AND im.Categories_Id=n.Categories_Id AND im.Currencies_Id=n.Currencies_Id
-            ),
-            fx AS (
-                SELECT c0.Currencies_Id AS Currencies_Id_1,
-                       (SELECT h.FX_Rate FROM Historical_FX h WHERE h.Currencies_Id_1 = c0.Currencies_Id
-                        ORDER BY h.Date DESC LIMIT 1) AS FX_Rate
-                FROM Currencies c0
-            )
-            SELECT
-                s.Payees_Id AS payees_id, s.Categories_Id AS categories_id, s.Currencies_Id AS currencies_id,
-                s.Payees_Name,
-                COALESCE(cat.Full_Path, s.Categories_Name) AS category,
-                ROUND(s.avg_days_between::numeric, 0)    AS avg_days_between,
-                s.last_date,
-                (s.last_date + ROUND(s.avg_days_between)::int)::date AS next_expected_date,
-                c.Currencies_ShortName                   AS currency,
-                ROUND((s.avg_amount * COALESCE(fx.FX_Rate, 1))::numeric, 2) AS avg_amount_eur
-            FROM   stats s
-            JOIN   Currencies c ON c.Currencies_Id    = s.Currencies_Id
-            LEFT   JOIN fx      ON fx.Currencies_Id_1 = s.Currencies_Id
-            LEFT   JOIN CategoryHierarchy cat ON cat.Categories_Id = s.Categories_Id
-            ORDER  BY next_expected_date ASC
-        """, conn)
+        from database.recurring_patterns import detect, is_instalment
+        df_recurring = detect(conn, today, mb, min_months, most_months, f"{not_owed} {acct_clause_a}")
 
         # The account each detected pattern most often hits — lets the account-level alerts
         # attribute an estimated payment to an account.
@@ -4219,7 +4116,9 @@ def get_cash_flow_forecast_full(
     # the template already projects it for the whole horizon. A pattern with scheduled
     # transactions for the same payee + category is projected only after the last of them, so a
     # tax paid in scheduled instalments carries on once they end, while another category of the
-    # same payee (a second tax, say) is still detected on its own.
+    # same payee (a second tax, say) is still detected on its own. Where the pattern is ordinary
+    # shopping, the instalments of one past receipt do not hold it back: only other scheduled
+    # entries do.
     _norm = lambda v: str(v or '').strip().lower()
     tmpl_payees: set = set()      # templates with no category cover their payee outright
     tmpl_pairs: set = set()
@@ -4234,6 +4133,7 @@ def get_cash_flow_forecast_full(
             else:
                 tmpl_payees.add(pn)
     sched_last: dict = {}         # (payee, category) -> last scheduled date (beyond the horizon too)
+    sched_plain: dict = {}        # the same without instalments
     if not df_future.empty:
         for _r in df_future.itertuples(index=False):
             key = (_norm(_r.payees_name), str(_r.category or ''))
@@ -4242,6 +4142,8 @@ def get_cash_flow_forecast_full(
             d = pd.Timestamp(_r.date).date()
             if d > sched_last.get(key, d - _dt.timedelta(days=1)):
                 sched_last[key] = d
+            if not is_instalment(_r.description) and d > sched_plain.get(key, _dt.date.min):
+                sched_plain[key] = d
     if not df_recurring.empty:
         _pn = df_recurring['payees_name'].map(_norm)
         _cat = df_recurring['category'].fillna('').astype(str)
@@ -4276,7 +4178,7 @@ def get_cash_flow_forecast_full(
             if not avg_d or avg_d < 1:
                 continue
             next_dt = row['next_expected_date']
-            after = sched_last.get((_norm(row['payees_name']), str(row.get('category') or '')))
+            after = (sched_plain if row['ordinary'] else sched_last).get((_norm(row['payees_name']), str(row.get('category') or '')))
             start_ts = max(today_ts, pd.Timestamp(after)) if after else today_ts
             while next_dt <= start_ts:
                 next_dt += pd.Timedelta(days=avg_d)

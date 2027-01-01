@@ -6,9 +6,16 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 
 ### Added
 - **Home Inventory: the full price of something bought in instalments.** Link one instalment, and Oikos fills in the total of them all, those still to come included, instead of that one amount. It shows the calculation under Price. On items you already have, it shows the total next to your price, and changes it only if you choose *Use as price*.
+- **Inv. Performance: 10Y.** P&L and Performance can now show the last ten years.
+- **Currency Detail → FX Effect: 10Y and From–To.** Next to the other periods you can now choose ten years, or *From–To* between two dates, as in the P&L report: today, one to three working days back, or dates of your own.
 - **Credit ratings suggested from the news.** When a headline says an agency changed a rating and gives the new one, the *Rating news* alert now shows the change, such as *BB → BB+*. *Use* saves it with its date and a link to the article, and keeps the old rating in the history; *Ignore* leaves it as it is. Nothing changes without your click. Headlines that can be read in two ways, or that are about bonds or deposits, get no suggestion.
 
 ### Fixed
+- **Inv. Performance: Market / FX split for every period.** *Show Market / FX Split* only worked for D and YTD; for the other periods nothing changed. The Market and FX columns now show for all other periods and From–To too, as do the two figures in the P&L card.
+- **Inv. Performance: 1Y, 3Y, 5Y and From–To left out some securities.** One without a stored price at the start of the period, such as a Treasury bill issued later, counted as no profit or loss at all. Its result is now included, so the P&L for these periods can change.
+- **Currency Detail → FX Effect: wrong results for positions sold first.** When you sold first and bought back later, as with CFDs, the sale was ignored and the purchase counted as a loss. For *All* this could add up to very large losses that never happened. Both sides now count. A holding written off with a sale for 0 now counts as a loss too.
+- **Cash Flow Forecast: recurring payments follow what you really spend.** One typical payment was repeated all year, so the total could change by thousands when a new month began. The amounts now add up to what you paid over the last 12 months, less refunds. A payment that is the same every month keeps its latest amount.
+- **Cash Flow Forecast: instalments no longer hide regular shopping.** One receipt paid in instalments at a shop left out everything else you usually buy there until the last instalment, so the forecast looked too good. A purchase in instalments also no longer carries on after its last one; yearly bills such as taxes do.
 - **Home Inventory: old values after saving.** Opening an item again by its name, right after saving it, showed the values from before, and saving once more would have put them back.
 
 ## 2027-01-01

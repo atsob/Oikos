@@ -7,6 +7,8 @@ import Plot from '@/components/Plot'
 import { ArrowLeft, Plus, Trash2, Search } from 'lucide-react'
 import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { Card, CardBody, PageHeader, Button, Input, Spinner, StatCard, ColumnsMenu, CopyToExcelButton, AccountLink, Tooltip } from '@/components/ui'
+import { useDateRange } from '@/lib/dateRange'
+import DateRangePicker from '@/components/DateRangePicker'
 import { AG_GRID_COLUMN_TYPES } from '@/lib/uiHooks'
 import { plotLayout, plotAxis, fmt, fmtNum, fmtPct, fmtEur, todayLocal } from '@/lib/utils'
 import { getReportingFx } from '@/lib/settings'
@@ -610,10 +612,14 @@ function FxEffectTab({ detail }: { detail: CurrencyDetailData }) {
   const [{ reportingCurrency: rc }] = useSettings()
   const [period, setPeriod] = usePersist<FxEffectPeriod>('cur_fx_effect_period', 'YTD')
   const [filter, setFilter] = usePersist<FxFilter>('cur_fx_effect_filter', 'all')
+  const range = useDateRange('cur_fx_effect_range')
+  const custom = period === 'Custom'
+  const ended = custom && range.toIso < todayLocal()
+  const periodLabel = custom ? range.label : period
   const { data, isLoading, error } = useQuery({
-    queryKey: ['currency-fx-effect', detail.id, period],
-    queryFn: () => getCurrencyFxEffect(detail.id, period),
-    enabled: !detail.is_storage_base,
+    queryKey: ['currency-fx-effect', detail.id, period, ...(custom ? [range.fromIso, range.toIso] : [])],
+    queryFn: () => getCurrencyFxEffect(detail.id, period, custom ? { from: range.fromIso, to: range.toIso } : undefined),
+    enabled: !detail.is_storage_base && (!custom || range.ok),
   })
   const positions = data?.positions ?? []
   const rows = positions.filter(p => filter === 'all' || p.status === filter)
@@ -643,22 +649,24 @@ function FxEffectTab({ detail }: { detail: CurrencyDetailData }) {
   return (
     <div className="p-3 sm:p-4 space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex gap-1">
-          {FX_EFFECT_PERIODS.map(p => (
+        <div className="flex flex-wrap gap-1">
+          {([...FX_EFFECT_PERIODS, 'Custom'] as const).map(p => (
             <button key={p} onClick={() => setPeriod(p)}
               className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${period === p ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
-              {p}
+              {p === 'Custom' ? 'From–To' : p}
             </button>
           ))}
         </div>
-        {data && <span className="text-xs text-slate-400">{data.start ? `since the close of ${data.start}` : 'since each position was opened'}</span>}
+        {custom
+          ? <DateRangePicker range={range} tip="FX effect from the close of the From date to the close of the To date (the last trading day on or before each). T-1…T-3 are weekdays back from today." />
+          : data && <span className="text-xs text-slate-400">{data.start ? `since the close of ${data.start}` : 'since each position was opened'}</span>}
       </div>
 
-      {error ? (
+      {custom && !range.ok ? null : error ? (
         <p className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">Couldn't load the FX effect: {(error as { response?: { data?: { detail?: string } }; message?: string })?.response?.data?.detail ?? (error as Error).message}</p>
       ) : isLoading || !data ? <div className="flex justify-center py-12"><Spinner /></div> : (<>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <StatCard label={`FX effect — ${period}`} value={fmtEur(fxTotal)} color={signColor(fxTotal)}
+          <StatCard label={`FX effect — ${periodLabel}`} value={fmtEur(fxTotal)} color={signColor(fxTotal)}
             subs={[{ text: `Securities ${fmtEur(realizedFx + unrealizedFx)}` }, { text: `Cash ${cash != null ? fmtEur(cash) : '—'}` }]} />
           <StatCard label="Realized FX" value={fmtEur(realizedFx)} color={signColor(realizedFx)} sub="on units sold in the period" />
           <StatCard label="Unrealized FX" value={fmtEur(unrealizedFx)} color={signColor(unrealizedFx)} sub="on units still held" />
@@ -669,7 +677,8 @@ function FxEffectTab({ detail }: { detail: CurrencyDetailData }) {
         <p className="text-xs text-slate-500">
           Per position, average cost is carried in {detail.code} and in {detail.storage_base}, starting from the position's value at the start of
           the period (for All, from its real cost). <b>Realized</b> covers units sold in the period: proceeds minus average cost. <b>Unrealized</b>{' '}
-          covers units still held: today's value minus remaining cost. The <b>market</b> part is the gain in {detail.code} converted at the rate
+          covers units still held{ended ? ' at the end' : ''}: {ended ? 'their value then' : "today's value"} minus remaining cost. Units sold first and bought back later count
+          too, as proceeds minus what buying them back cost. The <b>market</b> part is the gain in {detail.code} converted at the rate
           of the day; the <b>FX</b> part is the rest — the effect of {detail.code} moving against {detail.storage_base}. Transfers between accounts
           move units at cost without realizing a gain; splits only change the unit count. Cash is today's {detail.code} balance revalued at the
           rate change over the period, an estimate that assumes the balance stayed the same (none for All). Amounts are shown in {rc}.
@@ -695,7 +704,7 @@ function FxEffectTab({ detail }: { detail: CurrencyDetailData }) {
                 [],
                 [`Cash in ${detail.code}`],
                 ['Balance today', `${nativeNum(data.cash_balance)} ${detail.code}`],
-                [`FX effect — ${period}`, cash != null ? rcNum(cash) : ''],
+                [`FX effect — ${periodLabel}`, cash != null ? rcNum(cash) : ''],
               ]} />
             </div>
           </div>
@@ -754,7 +763,7 @@ function FxEffectTab({ detail }: { detail: CurrencyDetailData }) {
           <table className="text-sm">
             <tbody>
               <tr className="border-b border-slate-100"><td className="py-1.5 pr-6">Balance today</td><td className="py-1.5 text-right tabular-nums">{fmtNum(data.cash_balance, 2)} {detail.code}</td></tr>
-              <tr><td className="py-1.5 pr-6">FX effect — {period}</td><td className={`py-1.5 text-right tabular-nums ${signColor(cash)}`}>{cash != null ? fmtEur(cash) : '—'}</td></tr>
+              <tr><td className="py-1.5 pr-6">FX effect — {periodLabel}</td><td className={`py-1.5 text-right tabular-nums ${signColor(cash)}`}>{cash != null ? fmtEur(cash) : '—'}</td></tr>
             </tbody>
           </table>
         </div>

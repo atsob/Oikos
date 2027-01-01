@@ -49,6 +49,8 @@ import PricesUpdatedAuto from '@/components/PricesUpdatedAuto'
 import { fmtEur, fmtPct, fmtNum, fmtDate, fmtDateOrMonth, plotLayout, todayLocal, toLocalISODate, daysAgoLocal } from '@/lib/utils'
 import { confirmDelete } from '@/lib/changes'
 import { asOneAction } from '@/lib/api'
+import { useDateRange } from '@/lib/dateRange'
+import DateRangePicker from '@/components/DateRangePicker'
 import { ExplainNetWorth, ExplainWindow } from '@/components/Explain'
 import { getCurrencySymbol } from '@/lib/settings'
 import { ExportingContext, GridExportRegistry, exportReport, useExporting, type GridEntry } from '@/lib/exportTable'
@@ -2692,32 +2694,23 @@ function InvPositionsSection() {
 // ════════════════════════════════════════════════════════════════════════════
 // 3. INVESTMENT PERFORMANCE
 // ════════════════════════════════════════════════════════════════════════════
-type PnlWindow = 'dtd' | 'wtd' | 'mtd' | 'qtd' | 'ytd' | '1y' | '3y' | '5y' | 'all' | 'range'
+type PnlWindow = 'dtd' | 'wtd' | 'mtd' | 'qtd' | 'ytd' | '1y' | '3y' | '5y' | '10y' | 'all' | 'range'
 const PNL_WINDOWS = [
   { k: 'dtd' as PnlWindow, label: 'D' }, { k: 'wtd' as PnlWindow, label: 'W' },
   { k: 'mtd' as PnlWindow, label: 'M' }, { k: 'qtd' as PnlWindow, label: 'Q' },
   { k: 'ytd' as PnlWindow, label: 'YTD' },
-  { k: '1y' as PnlWindow, label: '1Y' }, { k: '3y' as PnlWindow, label: '3Y' }, { k: '5y' as PnlWindow, label: '5Y' },
+  { k: '1y' as PnlWindow, label: '1Y' }, { k: '3y' as PnlWindow, label: '3Y' }, { k: '5y' as PnlWindow, label: '5Y' }, { k: '10y' as PnlWindow, label: '10Y' },
   { k: 'all' as PnlWindow, label: 'All' },
   { k: 'range' as PnlWindow, label: 'From–To' },
 ]
 
-// The From-To window: each end is T (today), T-1…T-3 (that many weekdays back) or a custom date.
-const RANGE_FROM_PRESETS = ['T-1', 'T-2', 'T-3', 'custom'] as const
-const RANGE_TO_PRESETS = ['T', 'T-1', 'T-2', 'custom'] as const
-const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-function presetDate(preset: string, custom: string): string {
-  if (preset === 'custom') return custom
-  const n = preset === 'T' ? 0 : Number(preset.slice(2))
-  const d = new Date()
-  for (let i = 0; i < n;) { d.setDate(d.getDate() - 1); if (d.getDay() !== 0 && d.getDay() !== 6) i++ }
-  return isoLocal(d)
-}
-const ddmm = (iso: string) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '?'
 function pnlKey(w: PnlWindow) { return w === 'all' ? 'pnl_net_all_time_eur' : `pnl_${w}_eur` }
-const LONG_TERM_YEARS: Record<string, number> = { '1y': 1, '3y': 3, '5y': 5, '1Y': 1, '3Y': 3, '5Y': 5 }
+// The Market and FX parts of a period's P&L: pnl_mtd_eur → pnl_mtd_market_eur, pnl_mtd_fx_eur
+const splitKey = (eurKey: string, part: 'market' | 'fx') => eurKey.replace(/_eur$/, `_${part}_eur`)
+const LONG_TERM_YEARS: Record<string, number> = { '1y': 1, '3y': 3, '5y': 5, '10y': 10, '1Y': 1, '3Y': 3, '5Y': 5, '10Y': 10 }
 
-// Long-term P&L (1Y/3Y/5Y) lives in its own endpoint/query, separate from the base P&L
+interface LongTermPnl { eur: number; market: number; fx: number; pct: number | null }
+// Long-term P&L (1Y/3Y/5Y/10Y) lives in its own endpoint/query, separate from the base P&L
 // data (which covers DTD/WTD/MTD/QTD/YTD/All-Time and is live-refetched) — this only
 // fetches when one of those long-term periods is actually selected (`years` non-null),
 // and merges its per-(account,security) result into the base rows on demand.
@@ -2728,18 +2721,18 @@ function useLongTermPnl(years: number | { from: string; to: string } | null) {
     enabled: years != null,
   })
   return useMemo(() => {
-    const map = new Map<string, { eur: number; pct: number | null }>()
+    const map = new Map<string, LongTermPnl>()
     for (const r of (data ?? []) as Row[]) {
-      map.set(`${r.accounts_id}-${r.securities_id}`, { eur: Number(r.pnl_eur ?? 0), pct: r.pnl_percent != null ? Number(r.pnl_percent) : null })
+      map.set(`${r.accounts_id}-${r.securities_id}`, { eur: Number(r.pnl_eur ?? 0), market: Number(r.pnl_market_eur ?? 0), fx: Number(r.pnl_fx_eur ?? 0), pct: r.pnl_percent != null ? Number(r.pnl_percent) : null })
     }
     return { map, isLoading: years != null && isLoading }
   }, [data, isLoading, years])
 }
-function mergeLongTermPnl(rows: Row[], eurKey: string | null, pctKey: string | null, map: Map<string, { eur: number; pct: number | null }>): Row[] {
+function mergeLongTermPnl(rows: Row[], eurKey: string | null, pctKey: string | null, map: Map<string, LongTermPnl>): Row[] {
   if (!eurKey) return rows
   return rows.map(r => {
     const hit = map.get(`${r.accounts_id}-${r.securities_id}`)
-    return { ...r, [eurKey]: hit?.eur ?? 0, ...(pctKey ? { [pctKey]: hit?.pct ?? null } : {}) }
+    return { ...r, [eurKey]: hit?.eur ?? 0, [splitKey(eurKey, 'market')]: hit?.market ?? 0, [splitKey(eurKey, 'fx')]: hit?.fx ?? 0, ...(pctKey ? { [pctKey]: hit?.pct ?? null } : {}) }
   })
 }
 
@@ -2845,15 +2838,10 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
   }
 
   const { data = [], isLoading } = useQuery({ queryKey: ['pnl'], queryFn: () => getPnl('1900-01-01'), refetchInterval: liveRefetchMs })
-  const [rangeFrom, setRangeFrom] = usePersist<string>('pnl_range_from', 'T-1')
-  const [rangeTo, setRangeTo] = usePersist<string>('pnl_range_to', 'T')
-  const [rangeFromDate, setRangeFromDate] = usePersist<string>('pnl_range_from_date', '')
-  const [rangeToDate, setRangeToDate] = usePersist<string>('pnl_range_to_date', '')
-  const fromIso = presetDate(rangeFrom, rangeFromDate), toIso = presetDate(rangeTo, rangeToDate)
-  const rangeOk = !!fromIso && !!toIso && fromIso < toIso
-  const ltYears = win === 'range' ? (rangeOk ? { from: fromIso, to: toIso } : null) : (LONG_TERM_YEARS[win] ?? null)
+  const range = useDateRange('pnl_range')
+  const ltYears = win === 'range' ? (range.ok ? { from: range.fromIso, to: range.toIso } : null) : (LONG_TERM_YEARS[win] ?? null)
   const { map: ltMap, isLoading: ltLoading } = useLongTermPnl(ltYears)
-  const winLabel = win === 'range' ? `${ddmm(fromIso)}→${ddmm(toIso)}` : win.toUpperCase()
+  const winLabel = win === 'range' ? range.label : win.toUpperCase()
 
   // Derive all data BEFORE any early return so hooks are always called in the same order
   // Only the accounts of the Account Preset (undefined = Full Portfolio).
@@ -2863,8 +2851,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
     [data, win, ltYears, ltMap, accountIds],
   )
   const pk = pnlKey(win)
-  const mktKey = win === 'dtd' ? 'pnl_dtd_market_eur' : win === 'ytd' ? 'pnl_ytd_market_eur' : null
-  const fxKey  = win === 'dtd' ? 'pnl_dtd_fx_eur'     : win === 'ytd' ? 'pnl_ytd_fx_eur'     : null
+  const mktKey = splitKey(pk, 'market'), fxKey = splitKey(pk, 'fx')
 
   const accountMap = new Map<string, Row[]>()
   for (const r of rows) {
@@ -2898,8 +2885,8 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
         unrealized_pct: pctOf(unrealized, cost),
         realized: acRows.reduce((s, r) => s + Number(r.realized_pnl_eur ?? 0), 0),
         sold_cost: acRows.reduce((s, r) => s + soldCostOf(r), 0),
-        market: mktKey ? acRows.reduce((s, r) => s + Number(r[mktKey] ?? 0), 0) : null,
-        fx: fxKey ? acRows.reduce((s, r) => s + Number(r[fxKey] ?? 0), 0) : null,
+        market: acRows.reduce((s, r) => s + Number(r[mktKey] ?? 0), 0),
+        fx: acRows.reduce((s, r) => s + Number(r[fxKey] ?? 0), 0),
       }
     })
 
@@ -2908,8 +2895,8 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
   const totalUnreal = accounts.reduce((s, a) => s + a.unrealized, 0)
   const totalReal  = accounts.reduce((s, a) => s + a.realized, 0)
   const totalRealPct = pctOf(totalReal, accounts.reduce((s, a) => s + a.sold_cost, 0))
-  const totalMkt   = mktKey ? accounts.reduce((s, a) => s + (a.market ?? 0), 0) : null
-  const totalFx    = fxKey  ? accounts.reduce((s, a) => s + (a.fx    ?? 0), 0) : null
+  const totalMkt   = accounts.reduce((s, a) => s + a.market, 0)
+  const totalFx    = accounts.reduce((s, a) => s + a.fx, 0)
   // Same conventions already used per-row below: P&L% vs. current value, Unrealized% vs. cost basis.
   // Realized P&L has no cost-basis denominator available (positions are already closed), so it's
   // left without a percentage rather than showing a made-up figure.
@@ -2982,7 +2969,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
         qty_today: rs.some(r => r.qty_today != null) ? sum(rs, 'qty_today') : null,
         current_value_eur: value, [pk]: sum(rs, pk), unrealized_pnl_eur: unreal, realized_pnl_eur: sum(rs, 'realized_pnl_eur'),
         dividend_yoc_pct: yoc, accounts_count: rs.length, sold_cost_eur: rs.reduce((s, r) => s + soldCostOf(r), 0),
-        ...(mktKey ? { [mktKey]: sum(rs, mktKey) } : {}), ...(fxKey ? { [fxKey]: sum(rs, fxKey) } : {}),
+        [mktKey]: sum(rs, mktKey), [fxKey]: sum(rs, fxKey),
       }
       return { ...withPcts(agg), key, children: rs.map(withPcts).sort((a, b) => Number(b.current_value_eur ?? 0) - Number(a.current_value_eur ?? 0)) }
     }).filter(a => a.children.length > 0)
@@ -3060,23 +3047,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
               className={`px-2.5 py-1 rounded text-xs font-medium ${win === w.k ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>{w.label}</button>
           ))}
         </div>
-        {win === 'range' && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-slate-500">From</span>
-            <select className="rounded border border-slate-300 px-1.5 py-1 text-xs" value={rangeFrom} onChange={e => { setRangeFrom(e.target.value); if (e.target.value === 'custom' && !rangeFromDate) setRangeFromDate(fromIso) }}>
-              {RANGE_FROM_PRESETS.map(p => <option key={p} value={p}>{p === 'custom' ? 'Custom' : p}</option>)}
-            </select>
-            {rangeFrom === 'custom' && <DateInput type="date" className="rounded border border-slate-300 px-2 py-1 text-xs" value={rangeFromDate} max={toIso} onChange={e => setRangeFromDate(e.target.value)} />}
-            <span className="text-slate-500 ml-1">To</span>
-            <select className="rounded border border-slate-300 px-1.5 py-1 text-xs" value={rangeTo} onChange={e => { setRangeTo(e.target.value); if (e.target.value === 'custom' && !rangeToDate) setRangeToDate(toIso) }}>
-              {RANGE_TO_PRESETS.map(p => <option key={p} value={p}>{p === 'custom' ? 'Custom' : p === 'T' ? 'T (today)' : p}</option>)}
-            </select>
-            {rangeTo === 'custom' && <DateInput type="date" className="rounded border border-slate-300 px-2 py-1 text-xs" value={rangeToDate} min={fromIso} onChange={e => setRangeToDate(e.target.value)} />}
-            {rangeOk
-              ? <Tooltip text="P&L from the close of the From date to the close of the To date (the last trading day on or before each): change in market value plus sales, dividends and other cash flows in between. T-1…T-3 are weekdays back from today. Value and Unrealized stay as of today."><span className="text-slate-400">{fromIso.split('-').reverse().join('/')} → {toIso.split('-').reverse().join('/')}</span></Tooltip>
-              : <span className="text-red-600">The From date must be before the To date</span>}
-          </div>
-        )}
+        {win === 'range' && <DateRangePicker range={range} tip="P&L from the close of the From date to the close of the To date (the last trading day on or before each): change in market value plus sales, dividends and other cash flows in between. T-1…T-3 are weekdays back from today. Value and Unrealized stay as of today." />}
         {!drillRows && (
           <div className="flex items-center gap-1 sm:ml-auto">
             <span className="text-xs text-slate-500 mr-1">View</span>
@@ -3098,8 +3069,8 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
         const drillUnrealPct = pctOf(drillUnreal, drillCost)
         const drillReal     = drillRows.reduce((s, r) => s + Number(r.realized_pnl_eur ?? 0), 0)
         const drillRealPct  = pctOf(drillReal, drillRows.reduce((s, r) => s + soldCostOf(r), 0))
-        const drillMkt      = mktKey ? drillRows.reduce((s, r) => s + Number(r[mktKey] ?? 0), 0) : null
-        const drillFx       = fxKey  ? drillRows.reduce((s, r) => s + Number(r[fxKey]  ?? 0), 0) : null
+        const drillMkt      = drillRows.reduce((s, r) => s + Number(r[mktKey] ?? 0), 0)
+        const drillFx       = drillRows.reduce((s, r) => s + Number(r[fxKey] ?? 0), 0)
         return (
         <div className="space-y-3">
           <div className="flex items-center gap-3">
@@ -3122,8 +3093,8 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
             <span className="text-slate-500 font-medium">Totals:</span>
             <span className="tabular-nums">Value: <strong>{fmtEur(zeroIfDust(drillValue))}</strong></span>
             <span className={`tabular-nums ${drillPnl >= 0 ? 'text-green-700' : 'text-red-600'}`}>P&amp;L ({winLabel}): <strong>{fmtEur(drillPnl)}</strong>{drillPnlPct != null && <span className="ml-1 opacity-75">({drillPnlPct >= 0 ? '+' : ''}{drillPnlPct.toFixed(2)}%)</span>}</span>
-            {drillMkt != null && <span className={`tabular-nums ${drillMkt >= 0 ? 'text-green-700' : 'text-red-600'}`}>Mkt: <strong>{fmtEur(drillMkt)}</strong></span>}
-            {drillFx  != null && <span className={`tabular-nums ${drillFx  >= 0 ? 'text-green-700' : 'text-red-600'}`}>FX: <strong>{fmtEur(drillFx)}</strong></span>}
+            <span className={`tabular-nums ${drillMkt >= 0 ? 'text-green-700' : 'text-red-600'}`}>Mkt: <strong>{fmtEur(drillMkt)}</strong></span>
+            <span className={`tabular-nums ${drillFx  >= 0 ? 'text-green-700' : 'text-red-600'}`}>FX: <strong>{fmtEur(drillFx)}</strong></span>
             <span className={`tabular-nums ${drillUnreal >= 0 ? 'text-green-700' : 'text-red-600'}`}>Unrealized: <strong>{fmtEur(drillUnreal)}</strong>{drillUnrealPct != null && <span className="ml-1 opacity-75">({drillUnrealPct >= 0 ? '+' : ''}{drillUnrealPct.toFixed(2)}%)</span>}</span>
             <span className={`tabular-nums ${drillReal >= 0 ? 'text-green-700' : 'text-red-600'}`}>Realized: <strong>{fmtEur(drillReal)}</strong>{drillRealPct != null && <span className="ml-1 opacity-75">({drillRealPct >= 0 ? '+' : ''}{drillRealPct.toFixed(2)}%)</span>}</span>
             <span className="tabular-nums text-amber-600" title="Value at Risk (95% confidence, 3-year daily history): on a typical day, there is only a 5% chance of this account losing more than this amount.">
@@ -3140,7 +3111,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
                   <ColHeader label="Value (€)" sortKey="current_value_eur" currentKey={drSK} currentDir={drSD} onSort={drSort} align="right" tooltip="Current market value of the position in EUR." />
                   <ColHeader label={`P&L (${winLabel})`} sortKey={pk} currentKey={drSK} currentDir={drSD} onSort={drSort} align="right" tooltip={`P&L for the ${winLabel} window — change in market value plus realised gains.`} />
                   {showPct && <ColHeader label="P&L %" sortKey="pnl_pct" currentKey={drSK} currentDir={drSD} onSort={drSort} align="right" tooltip={`P&L for the ${winLabel} window as a percentage of current value.`} />}
-                  {showFxSplit && mktKey && <><ColHeader label="Market" sortKey={mktKey} currentKey={drSK} currentDir={drSD} onSort={drSort} align="right" tooltip="Part of the P&L attributable to the security's price movement in its local currency." /><ColHeader label="FX" sortKey={fxKey ?? ''} currentKey={drSK} currentDir={drSD} onSort={drSort} align="right" tooltip="Part of the P&L attributable to currency (FX) rate movements when converting to EUR." /></>}
+                  {showFxSplit && <><ColHeader label="Market" sortKey={mktKey} currentKey={drSK} currentDir={drSD} onSort={drSort} align="right" tooltip="Part of the P&L attributable to the security's price movement in its local currency." /><ColHeader label="FX" sortKey={fxKey ?? ''} currentKey={drSK} currentDir={drSD} onSort={drSort} align="right" tooltip="Part of the P&L attributable to currency (FX) rate movements when converting to EUR." /></>}
                   <ColHeader label="Unrealized" sortKey="unrealized_pnl_eur" currentKey={drSK} currentDir={drSD} onSort={drSort} align="right" tooltip="Unrealized gain/loss: current value minus cost basis for still-open positions." />
                   <ColHeader label="Unreal. %" sortKey="unrealized_pnl_pct" currentKey={drSK} currentDir={drSD} onSort={drSort} align="right" tooltip="Unrealized gain/loss as a percentage of cost basis." />
                   <ColHeader label="Realized" sortKey="realized_pnl_eur" currentKey={drSK} currentDir={drSD} onSort={drSort} align="right" tooltip="Realized gain/loss from already-closed (sold) positions in this security." />
@@ -3169,7 +3140,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
                           </td>
                         )
                       })()}
-                      {showFxSplit && mktKey && <><PnlCell val={Number(r[mktKey] ?? 0)} /><PnlCell val={fxKey ? Number(r[fxKey] ?? 0) : 0} /></>}
+                      {showFxSplit && <><PnlCell val={Number(r[mktKey] ?? 0)} /><PnlCell val={Number(r[fxKey] ?? 0)} /></>}
                       {(() => {
                         const unreal = Number(r.unrealized_pnl_eur ?? 0)
                         const pct = r.unrealized_pnl_pct != null ? Number(r.unrealized_pnl_pct) : null
@@ -3206,7 +3177,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
                 <ColHeader label="Value (€)" sortKey="current_value_eur" currentKey={scSK} currentDir={scSD} onSort={scSort} align="right" tooltip="Current market value in EUR, all accounts together." />
                 <ColHeader label={`P&L (${winLabel})`} sortKey={pk} currentKey={scSK} currentDir={scSD} onSort={scSort} align="right" tooltip={`P&L for the ${winLabel} window — change in market value plus realised gains, all accounts together.`} />
                 {showPct && <ColHeader label="P&L %" sortKey="pnl_pct" currentKey={scSK} currentDir={scSD} onSort={scSort} align="right" tooltip={`P&L for the ${winLabel} window as a percentage of current value.`} />}
-                {showFxSplit && mktKey && <><ColHeader label="Market" sortKey={mktKey} currentKey={scSK} currentDir={scSD} onSort={scSort} align="right" tooltip="Part of the P&L from the security's price movement in its local currency." /><ColHeader label="FX" sortKey={fxKey ?? ''} currentKey={scSK} currentDir={scSD} onSort={scSort} align="right" tooltip="Part of the P&L from currency (FX) rate movements when converting to EUR." /></>}
+                {showFxSplit && <><ColHeader label="Market" sortKey={mktKey} currentKey={scSK} currentDir={scSD} onSort={scSort} align="right" tooltip="Part of the P&L from the security's price movement in its local currency." /><ColHeader label="FX" sortKey={fxKey ?? ''} currentKey={scSK} currentDir={scSD} onSort={scSort} align="right" tooltip="Part of the P&L from currency (FX) rate movements when converting to EUR." /></>}
                 <ColHeader label="Unrealized" sortKey="unrealized_pnl_eur" currentKey={scSK} currentDir={scSD} onSort={scSort} align="right" tooltip="Current value minus cost basis of the open position, all accounts together." />
                 <ColHeader label="Unreal. %" sortKey="unrealized_pnl_pct" currentKey={scSK} currentDir={scSD} onSort={scSort} align="right" tooltip="Unrealized gain/loss as a percentage of the combined cost basis." />
                 <ColHeader label="Realized" sortKey="realized_pnl_eur" currentKey={scSK} currentDir={scSD} onSort={scSort} align="right" tooltip="Realized gain/loss from sales of this security, all accounts together." />
@@ -3231,7 +3202,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
                       <td className="px-3 py-2 text-right tabular-nums">{fmtEur(zeroIfDust(Number(r.current_value_eur ?? 0)))}</td>
                       <PnlCell val={Number(r[pk] ?? 0)} />
                       {showPct && <td className={`px-3 py-2 text-right tabular-nums ${pnlPct == null ? 'text-slate-400' : pnlPct >= 0 ? 'text-green-700' : 'text-red-600'}`}>{pnlPct != null ? fmtPct(pnlPct, 2) : '—'}</td>}
-                      {showFxSplit && mktKey && <><PnlCell val={Number(r[mktKey] ?? 0)} /><PnlCell val={fxKey ? Number(r[fxKey] ?? 0) : 0} /></>}
+                      {showFxSplit && <><PnlCell val={Number(r[mktKey] ?? 0)} /><PnlCell val={Number(r[fxKey] ?? 0)} /></>}
                       <td className={`px-3 py-2 text-right tabular-nums ${unreal >= 0 ? 'text-green-700' : 'text-red-600'}`}>{fmtEur(unreal)}</td>
                       <td className={`px-3 py-2 text-right tabular-nums ${uPct == null ? 'text-slate-400' : uPct >= 0 ? 'text-green-700' : 'text-red-600'}`}>{uPct != null ? `${uPct >= 0 ? '+' : ''}${uPct.toFixed(2)}%` : '—'}</td>
                       <PnlCell val={Number(r.realized_pnl_eur ?? 0)} />
@@ -3284,7 +3255,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
                 <ColHeader label="Value (€)" sortKey="value" currentKey={acSK} currentDir={acSD} onSort={acSort} align="right" tooltip="Current total market value of all holdings in this account, in EUR." />
                 <ColHeader label={`P&L (${winLabel})`} sortKey="pnl" currentKey={acSK} currentDir={acSD} onSort={acSort} align="right" tooltip={`Total P&L for the ${winLabel} window across all holdings in this account.`} />
                 {showPct && <ColHeader label="P&L %" sortKey="pnl_pct" currentKey={acSK} currentDir={acSD} onSort={acSort} align="right" tooltip="P&L as a percentage of the account's current market value." />}
-                {showFxSplit && mktKey && <><ColHeader label="Market" sortKey="market" currentKey={acSK} currentDir={acSD} onSort={acSort} align="right" tooltip="P&L from price moves in local currency, excluding FX effects." /><ColHeader label="FX" sortKey="fx" currentKey={acSK} currentDir={acSD} onSort={acSort} align="right" tooltip="P&L from EUR/foreign-currency exchange rate movements." /></>}
+                {showFxSplit && <><ColHeader label="Market" sortKey="market" currentKey={acSK} currentDir={acSD} onSort={acSort} align="right" tooltip="P&L from price moves in local currency, excluding FX effects." /><ColHeader label="FX" sortKey="fx" currentKey={acSK} currentDir={acSD} onSort={acSort} align="right" tooltip="P&L from EUR/foreign-currency exchange rate movements." /></>}
                 <ColHeader label="Unrealized" sortKey="unrealized" currentKey={acSK} currentDir={acSD} onSort={acSort} align="right" tooltip="Unrealized gain/loss: current value minus cost basis for open positions." />
                 <ColHeader label="Unrealized %" sortKey="unrealized_pct" currentKey={acSK} currentDir={acSD} onSort={acSort} align="right" tooltip="Unrealized gain/loss as a percentage of cost basis." />
                 <ColHeader label="Realized" sortKey="realized" currentKey={acSK} currentDir={acSD} onSort={acSort} align="right" tooltip="Realized gain/loss from closed positions in this account." />
@@ -3297,7 +3268,7 @@ function PnlReport({ accountIds }: { accountIds?: number[] }) {
                     <td className="px-3 py-2 text-right tabular-nums">{fmtEur(a.value)}</td>
                     <PnlCell val={a.pnl} />
                     {showPct && <td className={`px-3 py-2 text-right tabular-nums text-xs ${a.pnl_pct == null ? 'text-slate-400' : a.pnl_pct >= 0 ? 'text-green-700' : 'text-red-600'}`}>{a.pnl_pct != null ? fmtPct(a.pnl_pct, 2) : '—'}</td>}
-                    {showFxSplit && mktKey && <><PnlCell val={a.market ?? 0} /><PnlCell val={a.fx ?? 0} /></>}
+                    {showFxSplit && <><PnlCell val={a.market} /><PnlCell val={a.fx} /></>}
                     <td className={`px-3 py-2 text-right tabular-nums ${a.unrealized >= 0 ? 'text-green-700' : 'text-red-600'}`}>
                       {fmtEur(a.unrealized)}
                     </td>
@@ -4287,6 +4258,7 @@ const PERF_PERIOD_MAP: Record<string, [string, string, string | null]> = {
   '1Y':       ['pnl_1y_eur',           'pnl_1y_percent',           null],
   '3Y':       ['pnl_3y_eur',           'pnl_3y_percent',           null],
   '5Y':       ['pnl_5y_eur',           'pnl_5y_percent',           null],
+  '10Y':      ['pnl_10y_eur',          'pnl_10y_percent',          null],
   'All-Time': ['pnl_net_all_time_eur', 'pnl_net_all_time_percent', 'gross_invested_all_time_eur'],
 }
 
@@ -4313,7 +4285,7 @@ function PerformanceTab({ accountIds }: { accountIds?: number[] }) {
     const secId: Record<string, unknown> = {}
     const sumCols = ['current_value_eur', 'gross_invested_all_time_eur', 'pnl_net_all_time_eur',
       'unrealized_pnl_eur', 'realized_pnl_eur', 'pnl_dtd_eur', 'pnl_ytd_eur', 'pnl_qtd_eur', 'pnl_mtd_eur', 'pnl_wtd_eur',
-      'pnl_1y_eur', 'pnl_3y_eur', 'pnl_5y_eur']
+      'pnl_1y_eur', 'pnl_3y_eur', 'pnl_5y_eur', 'pnl_10y_eur']
     for (const r of rows) {
       const name = String(r.securities_name)
       if (!agg[name]) agg[name] = {}
@@ -4338,11 +4310,12 @@ function PerformanceTab({ accountIds }: { accountIds?: number[] }) {
         v.pnl_1y_percent = v.pnl_1y_eur / inv * 100
         v.pnl_3y_percent = v.pnl_3y_eur / inv * 100
         v.pnl_5y_percent = v.pnl_5y_eur / inv * 100
+        v.pnl_10y_percent = v.pnl_10y_eur / inv * 100
       } else {
         v.pnl_dtd_pct = NaN
         v.pnl_net_all_time_percent = NaN; v.pnl_ytd_percent = NaN
         v.pnl_wtd_pct = NaN; v.pnl_mtd_pct = NaN; v.pnl_qtd_pct = NaN
-        v.pnl_1y_percent = NaN; v.pnl_3y_percent = NaN; v.pnl_5y_percent = NaN
+        v.pnl_1y_percent = NaN; v.pnl_3y_percent = NaN; v.pnl_5y_percent = NaN; v.pnl_10y_percent = NaN
       }
     }
     return list
@@ -4407,6 +4380,7 @@ function PerformanceTab({ accountIds }: { accountIds?: number[] }) {
               ['1Y',       'Since 1 year ago today'],
               ['3Y',       'Since 3 years ago today'],
               ['5Y',       'Since 5 years ago today'],
+              ['10Y',      'Since 10 years ago today'],
               ['All-Time', 'Total P&L since the first recorded purchase'],
             ] as const).map(([p, tip]) => (
               <button key={p} title={tip} onClick={() => setPeriod(p)}
@@ -8354,7 +8328,7 @@ function CashFlowSection() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Tooltip text={`A payee + category pair must appear in ${mostMonths ? `at least ${mostMonthsMin(effectiveMonthsBack)} of` : 'every one of'} the last ${effectiveMonthsBack} complete calendar months to be classified as recurring. Increase to require a longer consistent history; decrease to catch newer patterns.`}>
+          <Tooltip text={`A payee + category pair must appear in ${mostMonths ? `at least ${mostMonthsMin(effectiveMonthsBack)} of` : 'every one of'} the last ${effectiveMonthsBack} complete calendar months to be classified as recurring. Increase to require a longer consistent history; decrease to catch newer patterns. The amounts come from the last 12 months whatever you choose here.`}>
             <span className="text-sm text-slate-500 cursor-help underline decoration-dotted">Recurring window: <strong>{effectiveMonthsBack}m</strong></span>
           </Tooltip>
           <input type="range" min={2} max={6} step={1} value={monthsBack} disabled={ytdRecurring}
@@ -8491,8 +8465,10 @@ function CashFlowSection() {
         <h3 className="text-sm font-semibold text-slate-700 mb-1">🔁 Projected Recurring Payments</h3>
         <p className="text-xs text-slate-400 mb-2">
           Payee + Category combinations detected in <strong>{mostMonths ? `at least ${mostMonthsMin(effectiveMonthsBack)}` : 'every one'}</strong> of the last <strong>{effectiveMonthsBack} complete months</strong>,
-          projected forward at their average payment interval. A payee + category with an active Recurring Template above is
-          left out, and one with scheduled entries is projected only after the last of them (marked below), so nothing is counted twice.
+          projected forward at their average payment interval. The amounts add up to what you really paid there over the last 12 months, less refunds;
+          a payment that is the same every month keeps its latest amount. A payee + category with an active Recurring Template above is left out, and one
+          with scheduled entries is projected only after the last of them (marked below), so nothing is counted twice. Instalments of one past purchase
+          do not hold back your regular shopping at the same payee.
         </p>
         {recurring.length === 0 ? (
           <p className="text-sm text-slate-400">No recurring payments projected within this horizon.</p>
