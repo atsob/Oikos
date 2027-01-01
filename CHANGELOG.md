@@ -11,6 +11,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Oikos on Windows.** With Docker Desktop installed, one line in PowerShell sets up Oikos: it asks for a time zone and your first admin, starts Oikos and opens it. If you like, it also updates Oikos by itself when there is a new release: it makes a backup first, and goes back to the release before if the new one does not start. This is new and not yet widely tested. The steps are in the guide for Windows.
 
 ### Fixed
+- **Dashboard: changes per account on the first of the month and in January.** On the page behind a card (Cash, Investments, Pension & Savings, Assets), *daily* or *vs prev month* could show the whole balance as the change, when two of the comparison dates were the same day.
+- **Import & Reconcile: very small interest.** Where interest and its tax are only a few cents, the interest row alone could be taken for your entry and the tax offered as new. Both rows are now matched to the entry.
+- **Import & Reconcile: the balance check after a second import.** Fetching or loading a statement again right after *Apply* could show a difference that was not there, because the check still used the balance from before. It now reads the balance every time. It also counts a recurring draft that *Apply* will confirm, and an entry that is already reconciled is no longer counted as ready to reconcile.
 - **Import & Reconcile in the dark theme: unreadable row.** A transaction that is only in Oikos turned light grey under the mouse, so its text could not be read.
 
 ## 2026-12-31

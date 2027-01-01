@@ -338,6 +338,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
   const { data: categories = [] } = useQuery({ queryKey: ['categories', 'bank'], queryFn: getCategories })
   const { data: payeeCatUsage = [] } = useQuery({ queryKey: ['payee-category-usage'], queryFn: getPayeeCategoryUsage })
 
+  const [matchedAt, setMatchedAt] = useState(0)   // when the rows on screen were matched
   const suggest = useImportSuggestions(reviewRows, payeeAssign, setPayeeAssign, categories as Record<string, unknown>[], payees as Record<string, unknown>[])
 
   const parseMut = useMutation({
@@ -383,6 +384,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
   // How far apart two dates or amounts may be is set in Tools → System → App Settings → Import & Reconcile matching.
   async function matchRows(rows: Record<string, unknown>[]) {
       setParsedRows(rows)
+      setMatchedAt(Date.now())
       const { reconcileDayWindow, reconcileAmountTolPct } = getSettings()
       const d = await matchStatement({ account_id: accountId!, rows, today: todayLocal(),
         day_window: Math.max(0, Number(reconcileDayWindow ?? 5)), amount_tol_pct: Math.max(0, Number(reconcileAmountTolPct ?? 5)) })
@@ -466,7 +468,10 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
         })),
       })
     },
-    onSuccess: (data) => { setResult(data); setStep(3) },
+    onSuccess: (data) => {
+      setResult(data); setStep(3)
+      qcReconcile.invalidateQueries({ queryKey: ['bank-accounts'] })
+    },
   })
   const runApply = useOnce(applyMut)
   // Once applied, the list is only a record of what was done: applying it again would import the new rows twice.
@@ -480,7 +485,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
   }
 
   const follows = (r: Record<string, unknown>) => r.status === 'combined' && !!r.split_member   // counted with the first row of its transaction
-  const nMatched = reviewRows.filter(r => r.action === 'Reconcile' && !follows(r)).length
+  const nMatched = reviewRows.filter(r => r.action === 'Reconcile' && !r.already_reconciled && !follows(r)).length
   const nUpdate = reviewRows.filter(r => r.action === 'Update' && !follows(r)).length
   // The matched app transaction has another date or amount than the statement row (Update would change it)
   const differs = (r: Record<string, unknown>) =>
@@ -507,14 +512,17 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
   // Balance check: the app's balance on the statement's last date, after what Apply would do, against the statement's.
   const stmtLast = parsedRows.length ? parsedRows.map(r => String(r.date)).sort().slice(-1)[0] : null
   const balDate = stmtDate ?? stmtLast
-  const balAt = useQuery({ queryKey: ['balance-at', accountId, balDate, result], queryFn: () => getBalanceAt(accountId!, balDate!),
+  // (matchedAt: read again with every fetch or file, never the balance remembered from before the last Apply)
+  const balAt = useQuery({ queryKey: ['balance-at', accountId, balDate, matchedAt, result], queryFn: () => getBalanceAt(accountId!, balDate!),
     enabled: !!accountId && !!balDate && step >= 2 })
   const effect = applied ? 0 : reviewRows.reduce((t, r) => {
     if (r.action === 'Import') return t + Number(r.amount)
     if (r.action === 'Delete') return t - Number(r.amount)
+    // a draft is not in the balance yet: Apply confirms it
+    if (r.action === 'Reconcile' && r.match_draft && r.match_amount != null && !follows(r)) return t + (String(r.match_date) <= String(balDate) ? Number(r.match_amount) : 0)
     if (r.action === 'Update' && r.match_amount != null && !follows(r)) {
       const whole = r.status === 'combined'
-      const inNow = String(r.match_date) <= String(balDate), inAfter = String(whole ? r.group_date : r.date) <= String(balDate)
+      const inNow = !r.match_draft && String(r.match_date) <= String(balDate), inAfter = String(whole ? r.group_date : r.date) <= String(balDate)
       return t - (inNow ? Number(r.match_amount) : 0) + (inAfter ? Number(whole ? r.group_total : r.amount) : 0)
     }
     return t

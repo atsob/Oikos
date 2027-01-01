@@ -187,15 +187,6 @@ def match(rows: list[dict], app: list[dict], later: list[dict] | None = None, pa
         if a:
             used.add(a["id"])
         exact_of.append(a)
-    for i, r in enumerate(rows):
-        if exact_of[i]:
-            continue
-        a = next((a for a in app if a["id"] not in used and a["date"] == r["date"]
-                  and abs(float(a["amount"]) - float(r["amount"])) < 0.02), None)
-        if a:
-            used.add(a["id"])
-            exact_of[i] = a
-
     # Several rows that are one transaction in Oikos. The surest sign is that they are exactly its splits: interest and the tax
     # on it, which the bank books as two rows. Looked for before any looser match can take one of the rows.
     def one_row_is(a) -> bool:
@@ -222,6 +213,36 @@ def match(rows: list[dict], app: list[dict], later: list[dict] | None = None, pa
                 used.add(a["id"])
                 claimed.update({i: (take_, a) for i in take_})
                 break
+
+    # The same with its splits a few cents off, on its own day: taken when the rows together are at least as near to it as any
+    # single row is. Interest of 0.09 and its tax of 0.01 are the entry of 0.08 - 0.01, not the 0.09 alone "2 cents off" 0.07.
+    for a in app:
+        splits = a.get("splits") or []
+        if a["id"] in used or a.get("reconciled") or a.get("fixed") or not 2 <= len(splits) <= MAX_GROUP or len({_sign(s["amount"]) for s in splits}) < 2:
+            continue
+        free = [i for i, r in enumerate(rows) if exact_of[i] is None and i not in claimed and str(r["date"]) == str(a["date"])][:8]
+        alone = min((abs(cents(rows[i]["amount"]) - cents(a["amount"])) for i in free), default=0)
+        best = None
+        for group in combinations(free, len(splits)):
+            pairs = pair_splits([float(rows[i]["amount"]) for i in group], splits)
+            if not pairs or any(p is None for p in pairs):
+                continue
+            gaps = [abs(cents(rows[i]["amount"]) - cents(p["amount"])) for i, p in zip(group, pairs)]
+            off = abs(sum(cents(rows[i]["amount"]) for i in group) - cents(a["amount"]))
+            if max(gaps) <= CENTS_OFF and off <= min(CENTS_OFF, alone) and (best is None or sum(gaps) < best[0]):
+                best = (sum(gaps), list(group))
+        if best:
+            used.add(a["id"])
+            claimed.update({i: (best[1], a) for i in best[1]})
+
+    for i, r in enumerate(rows):
+        if exact_of[i] or i in claimed:
+            continue
+        a = next((a for a in app if a["id"] not in used and a["date"] == r["date"]
+                  and abs(float(a["amount"]) - float(r["amount"])) < 0.02), None)
+        if a:
+            used.add(a["id"])
+            exact_of[i] = a
 
     def nearest(r, ok):
         hits = [a for a in app if a["id"] not in used and ok(a)]

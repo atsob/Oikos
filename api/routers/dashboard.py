@@ -333,7 +333,7 @@ def get_account_breakdown(group: str = Query(...), account_ids: Optional[str] = 
     dates = {"daily": today - timedelta(days=1), "prev_month": today.replace(day=1) - timedelta(days=1), "ytd": date(today.year, 1, 1) - timedelta(days=1)}
     hist: dict = {}
     if ids:
-        params = {"ids": ids, "dates": list(dates.values())}
+        params = {"ids": ids, "dates": sorted(set(dates.values()))}      # on the 1st, and through January, two or three of them are the same day
         fx = """CASE WHEN cur.Currencies_ShortName = 'EUR' THEN 1 ELSE COALESCE((
                     SELECT FX_Rate FROM Historical_FX WHERE Date <= dt.d AND Currencies_Id_1 = a.Currencies_Id ORDER BY Date DESC LIMIT 1), 1) END"""
         query = f"""
@@ -369,9 +369,8 @@ def get_account_breakdown(group: str = Query(...), account_ids: Optional[str] = 
         """
         with get_db() as conn:
             df = pd.read_sql(query, conn, params=params)
-        names = {v: k for k, v in dates.items()}
         for d, i, v in zip(df["d"], df["id"], df["v"]):
-            hist[(int(i), names[pd.Timestamp(d).date()])] = float(v) if v is not None and not pd.isna(v) else 0.0
+            hist[(int(i), pd.Timestamp(d).date())] = float(v) if v is not None and not pd.isna(v) else 0.0
 
     out = []
     for a in accounts:
@@ -388,7 +387,7 @@ def get_account_breakdown(group: str = Query(...), account_ids: Optional[str] = 
                "is_active": a.get("is_active") is not False, "balance_eur": round(now, 2),
                "balance_native": round(native, 2) if native is not None else None}
         for k in ("daily", "prev_month", "ytd"):
-            past = hist.get((int(a["id"]), k), 0.0)
+            past = hist.get((int(a["id"]), dates[k]), 0.0)
             row[f"{k}_eur"] = round(past, 2)
             row[f"delta_{k}"] = round(now - past, 2)
         out.append(row)
