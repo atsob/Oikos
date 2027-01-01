@@ -16,7 +16,8 @@ import { MissingTab } from '@/components/MissingEntries'
 import { OwedTab } from '@/components/OwedToMe'
 import { useRole } from '@/lib/auth'
 import type { RecurringTwin } from '@/lib/api'
-import { PageHeader, Card, CardBody, Button, Badge, Input, Spinner, ColHeader, AccountOptions, AmountCalculator } from '@/components/ui'
+import { PageHeader, Card, CardBody, Button, Badge, Input, Spinner, ColHeader, AccountOptions } from '@/components/ui'
+import AmountInput from '@/components/AmountInput'
 import { useSortTable, useEscapeKey } from '@/lib/uiHooks'
 import { fmtEur, fmtDate, fmtNum, toLocalISODate, todayLocal } from '@/lib/utils'
 import { instalmentCents, fitSplits } from '@/lib/txSplits'
@@ -237,12 +238,9 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-medium text-slate-500 block mb-1">Amount</label>
-              <div className="flex gap-1.5">
-                <Input className="flex-1 min-w-0" type="number" step="0.01" disabled={isCardPay || isInterest}
+              <AmountInput calculator={!isCardPay && !isInterest} aria-label="Amount" disabled={isCardPay || isInterest}
                   value={isInterest ? (interest?.net != null ? String(interest.net) : '') : isCardPay && cardPreview && !cardPreview.error && cardPreview.amount != null ? String(cardPreview.amount) : form.total_amount}
-                  onChange={e => set('total_amount', e.target.value)} placeholder="0.00" />
-                {!isCardPay && !isInterest && <AmountCalculator value={form.total_amount} onApply={v => set('total_amount', v)} />}
-              </div>
+                  onChange={v => set('total_amount', v)} />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-500 block mb-1">Periodicity</label>
@@ -407,7 +405,7 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
                   <div key={i} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center border-b border-slate-100 pb-2 sm:border-0 sm:pb-0">
                     <CategorySelect className="col-span-2 sm:col-span-5" value={sp.categories_id} onChange={v => setSplit(i, 'categories_id', v)}
                       categories={sortedCategories} onCategoryCreated={onCategoryCreated} />
-                    <Input className="sm:col-span-3 text-xs py-1" type="number" step="0.01" value={sp.amount} onChange={e => setSplit(i, 'amount', e.target.value)} placeholder="0.00" />
+                    <AmountInput wrapperClassName="sm:col-span-3" className="text-xs py-1" aria-label="Amount" value={sp.amount} onChange={v => setSplit(i, 'amount', v)} />
                     <Input className="sm:col-span-2 text-xs py-1" value={sp.memo} onChange={e => setSplit(i, 'memo', e.target.value)} placeholder="Memo" />
                     <div className="col-span-2 sm:col-span-2 justify-self-end flex items-center">
                       <LabelPicker compact value={sp.labels_ids ?? []} onChange={v => setSplit(i, 'labels_ids', v)} />
@@ -663,10 +661,7 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
             </div>
             <div>
               <label className="text-xs font-medium text-slate-500 block mb-1">Amount</label>
-              <div className="flex gap-1.5">
-                <Input className="flex-1 min-w-0" type="number" step="0.01" value={form.amount} onChange={e => set('amount', e.target.value)} />
-                <AmountCalculator value={form.amount} onApply={v => set('amount', v)} />
-              </div>
+              <AmountInput calculator aria-label="Amount" value={form.amount} onChange={v => set('amount', v)} />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-500 block mb-1">Description</label>
@@ -776,7 +771,7 @@ export function DraftReviewModal({ draft, accounts, payees, categories, onClose,
                           <option key={String(c.id)} value={String(c.id)} disabled={!!c._disabled}>{String(c.full_path)}</option>
                         ))}
                       </select>
-                      <Input className="sm:col-span-3 text-xs py-1" type="number" step="0.01" value={sp.amount} onChange={e => setSplit(i, 'amount', e.target.value)} placeholder="0.00" />
+                      <AmountInput wrapperClassName="sm:col-span-3" className="text-xs py-1" aria-label="Amount" value={sp.amount} onChange={v => setSplit(i, 'amount', v)} />
                       <Input className="sm:col-span-2 text-xs py-1" value={sp.memo} onChange={e => setSplit(i, 'memo', e.target.value)} placeholder="Memo" />
                       <div className="col-span-2 sm:col-span-2 justify-self-end flex items-center">
                         <LabelPicker compact value={sp.labels_ids ?? []} onChange={v => setSplit(i, 'labels_ids', v)} />

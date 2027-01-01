@@ -416,10 +416,10 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           Importers → Bank → Import &amp; Reconcile with the account already chosen. <b>Back to Cash Register</b> at the top of Importers returns to the register.
         </P>
         <Note>
-          The <b>calculator button</b> next to any Amount field (here, on a recurring template, and when
-          reviewing a pending draft) opens a small pocket calculator pre-filled with that field's current
-          value — handy for e.g. dividing a purchase into 6 monthly installments. Pressing <b>=</b> fills the
-          result straight back into the field and closes the popover.
+          An <b>amount</b> can be typed as a sum, here, in the splits, on a recurring template and when reviewing a pending draft: <b>-50+29</b>, <b>98.28/6</b> or{' '}
+          <b>(120-15)*2</b>. The result shows above the field while you type; <b>Enter</b>, or leaving the field, puts it in. × and ÷ go before + and −, and the result is
+          rounded to the cent. The <b>calculator button</b> next to the field does the same with keys to tap, or from the keyboard. It starts from the field's amount and shows
+          the whole sum; <b>=</b> puts the result in the field.
         </Note>
         <Note>
           Amounts and balances are always shown in <b>that account's own currency</b> — a USD account shows

@@ -1,7 +1,8 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getPayeeTopCategories } from '@/lib/api'
-import { Input, Button, AccountOptions, AmountCalculator } from '@/components/ui'
+import { Input, Button, AccountOptions } from '@/components/ui'
+import AmountInput from '@/components/AmountInput'
 import { LabelPicker } from '@/components/LabelPicker'
 import { Attachments } from '@/components/Attachments'
 import { ExplainWindow } from '@/components/Explain'
@@ -453,10 +454,7 @@ export function TxModal({
             </div>
             <div>
               <label className="text-xs font-medium text-slate-500 block mb-1">Amount *</label>
-              <div className="flex gap-1.5">
-                <Input className={cn('flex-1 min-w-0 font-medium', amountColorClass)} type="number" step="0.01" placeholder="0.00" value={form.total_amount} onChange={e => set('total_amount', e.target.value)} />
-                <AmountCalculator value={form.total_amount} onApply={v => set('total_amount', v)} />
-              </div>
+              <AmountInput calculator className={cn('font-medium', amountColorClass)} aria-label="Amount" value={form.total_amount} onChange={v => set('total_amount', v)} />
             </div>
           </div>
 
@@ -539,7 +537,7 @@ export function TxModal({
                     <div key={i} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center border-b border-slate-100 pb-2 sm:border-0 sm:pb-0">
                       <CategorySelect className="col-span-2 sm:col-span-4" value={sp.categories_id} onChange={v => setSplit(i, 'categories_id', v)}
                         categories={sortedCategories} onCategoryCreated={onCategoryCreated} />
-                      <Input className="sm:col-span-3 text-xs py-1" type="number" step="0.01" value={sp.amount} onChange={e => setSplit(i, 'amount', e.target.value)} placeholder="0.00" />
+                      <AmountInput wrapperClassName="sm:col-span-3" className="text-xs py-1" aria-label="Amount" value={sp.amount} onChange={v => setSplit(i, 'amount', v)} />
                       <Input className="sm:col-span-3 text-xs py-1" value={sp.memo} onChange={e => setSplit(i, 'memo', e.target.value)} placeholder="Memo" />
                       <div className="col-span-2 sm:col-span-2 justify-self-end flex items-center">
                       <LabelPicker compact value={sp.labels_ids ?? []} onChange={v => setSplit(i, 'labels_ids', v)} />
