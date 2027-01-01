@@ -1629,7 +1629,7 @@ _SEED_JOBS = [
     ("stock_splits",       "Stock Splits",           "Downloads stock split history for all tracked securities from Yahoo Finance and raises a dashboard alert for any newly discovered split.", "Sunday at 07:00", True),
     ("fund_countries",     "Fund Country Exposure",  "Refreshes the country breakdown of every held fund from its provider (iShares daily holdings, Vanguard market allocation, justETF) — funds whose breakdown was typed in by hand are left alone.", "5th of month at 07:30", True),
     ("morningstar",        "Morningstar Category & Style Box", "Fetches the Morningstar Category and Style Box of every ETF and fund from Morningstar's public screener, by ISIN — values set by hand on the Security Detail page are left alone.", "6th of month at 07:30", True),
-    ("credit_card_payments", "Credit Card Payment Amounts", "Recalculates the amount of every credit-card payment template from the card's balance at its latest statement date, so forecasts and drafts use the current figure.", "Daily at 05:45", True),
+    ("credit_card_payments", "Card Payment and Interest Amounts", "Recalculates the amount of every credit-card payment template from the card's balance at its latest statement date, and of every interest payment template from the account's rates and balances, so forecasts and drafts use the current figure.", "Daily at 05:45", True),
     ("bank_balances",      "Bank Balances",          "Reads the balance of every bank account linked in Importers → Bank → Enable Banking and stores it, so Cash accounts and the Cash Register show the bank's balance next to Oikos's. Does nothing until a bank is connected; banks allow only a few reads a day.", "Daily at 07:00", True),
     ("saxo_token_refresh", "Saxo Login Keep-alive", "Refreshes the Saxo OpenAPI token every few minutes so the importer never needs re-authorising (Importers → Saxo Bank: connect once), and every 3 hours saves Saxo's closing price of each position for Market Data → Price Feeds. Does nothing until Saxo is connected.", "Every 10 min, 24×7", True),
     ("import_checks",      "Import Checks",          "Asks the connected banks and brokers for new transactions, compares them with Oikos and raises an Imports alert when there is something to import, update or reconcile. It imports nothing. This job only looks for the ones whose time has come: when each is checked is set in Importers → Background Checks.", "Every 5 min, 24×7", True),
@@ -1781,8 +1781,8 @@ def _do_job(job_id: str):
         from database.asset_values import monthly_update
         monthly_update()
     elif job_id == "credit_card_payments":
-        from database.card_statements import refresh_card_payment_templates
-        refresh_card_payment_templates()
+        from database.interest_payments import refresh_calculated_templates
+        refresh_calculated_templates()
     elif job_id == "recurring_drafts":
         from database.crud import generate_draft_transactions
         generate_draft_transactions()

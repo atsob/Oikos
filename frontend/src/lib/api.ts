@@ -851,6 +851,19 @@ export type CardPaymentPreview = {
 export const getCardPaymentPreview = (cardId: number, dueDate: string) =>
   api.get('/recurring/card-payment-preview', { params: { card_id: cardId, due_date: dueDate } }).then(r => r.data as CardPaymentPreview)
 
+export type InterestPreview = {
+  error?: string; from?: string; to?: string; days?: number; gross?: number; tax?: number; net?: number; balance?: number; so_far?: boolean; rates_from?: string | null
+  last?: { date: string; paid: number; calculated: number; rates_from: string | null } | null
+}
+export const getInterestPreview = (p: { account_id: number; due_date: string; periodicity: string; tax_pct: number; day_count: number }) =>
+  api.get('/recurring/interest-preview', { params: p }).then(r => r.data as InterestPreview)
+export type InterestDefaults = {
+  name: string; description: string; periodicity: string; payees_id: number | null; interest_category_id: number | null; tax_category_id: number | null
+  tax_pct: number; day_count: number; next_due_date: string
+}
+export const getInterestDefaults = (accountId: number) =>
+  api.get('/recurring/interest-defaults', { params: { account_id: accountId } }).then(r => r.data as InterestDefaults)
+
 export const getTemplateSplits = (id: number) =>
   api.get(`/recurring/templates/${id}/splits`).then(r => r.data)
 
@@ -1050,6 +1063,8 @@ export const suggestPayeeAi = (description: string, amount: number): Promise<{ s
   api.post('/bank/suggest-payee-ai', { description, amount }, { timeout: 330000 }).then(r => r.data)
 export const matchStatement = (data: { account_id: number; rows: Record<string, unknown>[]; today: string; day_window: number; amount_tol_pct: number }) =>
   api.post('/bank/match-statement', data).then(r => r.data as { rows: Record<string, unknown>[]; payee_assign: Record<number, { payee_name: string; category_id: number | null }> })
+export const matchRowsByHand = (data: { account_id: number; tx_id: number; rows: Record<string, unknown>[] }) =>
+  api.post('/bank/match-rows', data).then(r => r.data as { rows: Record<string, unknown>[] })
 export type ImportCheckResult = { checked_at: string | null; status: 'ok' | 'empty' | 'error' | 'expired' | null; message: string | null
   counts: { import: number; update: number; reconcile: number } | null }
 export type ImportCheckImporter = ImportCheckResult & { id: string; name: string; choices: number[]; connected: boolean; running: boolean; enabled: boolean

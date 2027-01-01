@@ -301,7 +301,7 @@ def _account_period_balance_deltas(conn, account_ids, today, cutoff) -> dict:
                COALESCE(Next_Due_Date, CURRENT_DATE) AS next_due_date,
                Total_Occurrences AS total_occurrences, Installment_Frequency AS installment_frequency
         FROM Recurring_Templates
-        WHERE Active = TRUE
+        WHERE Active = TRUE AND NOT Is_Interest
           AND (End_Date IS NULL OR End_Date >= CURRENT_DATE)
           AND (Accounts_Id = ANY(%(ids)s) OR Accounts_Id_Target = ANY(%(ids)s))
     """, conn, params={"ids": ids})
@@ -3917,6 +3917,7 @@ def get_cash_flow_forecast_full(
             LEFT JOIN tmpl_categories tc ON tc.templates_id = rt.templates_id
             WHERE rt.active = TRUE
               AND rt.accounts_id_target IS NULL
+              AND NOT rt.is_interest          -- the interest projection below has it
               AND (rt.end_date IS NULL OR rt.end_date >= CURRENT_DATE)
               {acct_clause_a}
         """, conn)

@@ -263,9 +263,9 @@ def bank_items(rows: list[dict]) -> list[dict]:
             kind = "import"
         elif r.get("already_reconciled"):
             continue
-        elif r["status"] in ("matched", "split"):
-            if r.get("split_member"):
-                continue
+        elif r.get("split_member"):
+            continue
+        elif r["status"] in ("matched", "split") or (r["status"] == "combined" and r["same_total"]):
             kind = "reconcile"
         else:                                    # a few cents off, another date, or a possible duplicate
             kind = "update"

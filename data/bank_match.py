@@ -11,6 +11,9 @@ Each statement row gets a status and the action proposed for it:
   cent_diff     a few cents off                              Update
   wrong_date    the same amount, further away                Update
   split         several transactions add up to it            Reconcile
+  combined      several rows are one transaction (interest
+                and the tax on it, booked apart)             Reconcile, or Update where the amounts differ
+  linked        matched by hand (match_by_hand)              Reconcile, or Update where it differs
   new           nothing like it                              Import
 
 and the account's own transactions that no row took are listed too (source "oikos"): oikos_dup (Delete), oikos_pending,
@@ -21,6 +24,7 @@ from __future__ import annotations
 import math
 import re
 from datetime import date, timedelta
+from itertools import combinations
 
 # A transaction typed with the wrong date is looked for up to this many days away.
 WRONG_DATE_DAYS = 45
@@ -90,10 +94,71 @@ def apply_rules(description: str, rules: list[dict]) -> dict:
     return {"payee_name": "", "category_id": None}
 
 
+# ── Several statement rows that are one transaction ─────────────────────────
+
+MAX_GROUP = 4                    # statement rows that can be one transaction
+CENTS_OFF = 5
+
+
+def pair_splits(amounts: list[float], splits: list[dict]) -> list[dict | None] | None:
+    """For each statement amount, the split of the transaction it is: same sign, in order of size. None for an amount without
+    one; None for the whole when the transaction has splits that no amount is left for."""
+    out: list[dict | None] = [None] * len(amounts)
+    for sign in (1, -1):
+        mine = sorted((i for i, a in enumerate(amounts) if _sign(a) == sign), key=lambda i: amounts[i])
+        theirs = sorted((s for s in splits if _sign(s["amount"]) == sign), key=lambda s: s["amount"])
+        if len(theirs) > len(mine):
+            return None
+        if len(theirs) == len(mine):
+            for i, s in zip(mine, theirs):
+                out[i] = s
+            continue
+        for s in theirs:
+            i = min((i for i in mine if out[i] is None), key=lambda i: abs(amounts[i] - s["amount"]))
+            out[i] = s
+    return out if sum(s is not None for s in out) == len(splits) else None
+
+
+def link_fields(a: dict | None, status: str, action: str) -> dict:
+    return {"status": status, "action": action, "match_tx_id": a["id"] if a else None,
+            "already_reconciled": bool(a.get("reconciled")) if a else False,
+            "match_date": str(a["date"]) if a else None, "match_amount": float(a["amount"]) if a else None,
+            "match_payee": str(a.get("payee") or "") if a else None, "match_draft": bool(a.get("is_draft")) if a else False}
+
+
+def _entry(a: dict) -> dict | None:
+    """The transaction as a row of its own, to list it again when the match is undone (not a draft: those are never listed)."""
+    return None if a.get("is_draft") else {
+        "source": "oikos", "date": str(a["date"]), "description": str(a.get("description") or a.get("payee") or ""),
+        "payee": str(a.get("payee") or ""), "amount": float(a["amount"]), "status": "oikos_only", "action": "Keep",
+        "match_tx_id": a["id"], "already_reconciled": bool(a.get("reconciled")), "twin_idx": None}
+
+
+def combine(group: list[dict], a: dict) -> None:
+    """Mark the statement rows of `group` as being the one transaction `a`. The first carries the match; each says which split
+    of the transaction it is, so that Update can give every split the bank's amount."""
+    amounts = [float(r["amount"]) for r in group]
+    pairs = pair_splits(amounts, a.get("splits") or [])
+    total, days = sum(cents(x) for x in amounts), sorted(str(r["date"])[:10] for r in group)
+    day = min(max(str(a["date"]), days[0]), days[-1])        # the transaction's own, when the bank's rows are around it
+    why = a.get("fixed") or ("it has more splits than the bank has rows" if pairs is None else None)
+    same_total = total == cents(a["amount"])
+    same_splits = pairs is not None and all(s is not None and cents(s["amount"]) == cents(x) for s, x in zip(pairs, amounts))
+    action = "Reconcile" if same_total else "Skip" if why else "Update"
+    for k, row in enumerate(group):
+        s = pairs[k] if pairs else None
+        row.update(link_fields(a, "combined", action))
+        row.update(match_tx_id=a["id"] if k == 0 else None, match_tx_ids=None, split_member=k > 0, split_of=[g["_idx"] for g in group],
+                   group_amounts=amounts, group_total=total / 100, group_date=day, same_total=same_total, same_splits=same_splits,
+                   can_update=not why, update_why=why, entry=_entry(a) if k == 0 else None,
+                   split_id=s["id"] if s else None, split_amount=s["amount"] if s else None,
+                   split_category=s.get("category") if s else None, split_category_id=s.get("category_id") if s else None)
+
+
 def match(rows: list[dict], app: list[dict], later: list[dict] | None = None, payees: list[str] | None = None,
           rules: list[dict] | None = None, day_window: float = DEFAULT_DAY_WINDOW, tol_pct: float = DEFAULT_TOL_PCT) -> dict:
     """rows: the statement's {date, description, amount, payee…}; app: the account's transactions around its dates, oldest first
-    {id, date, payee, description, amount, reconciled, is_draft}; later: those after the statement's last day.
+    {id, date, payee, description, amount, reconciled, is_draft, splits, fixed}; later: those after the statement's last day.
     -> {rows: the combined list, payee_assign: {row index: {payee_name, category_id}}}"""
     if not rows:
         return {"rows": [], "payee_assign": {}}
@@ -131,6 +196,33 @@ def match(rows: list[dict], app: list[dict], later: list[dict] | None = None, pa
             used.add(a["id"])
             exact_of[i] = a
 
+    # Several rows that are one transaction in Oikos. The surest sign is that they are exactly its splits: interest and the tax
+    # on it, which the bank books as two rows. Looked for before any looser match can take one of the rows.
+    def one_row_is(a) -> bool:
+        return any(exact_of[i] is None and cents(r["amount"]) == cents(a["amount"]) and days_apart(r["date"], a["date"]) <= window
+                   for i, r in enumerate(rows))
+
+    claimed: dict[int, tuple[list[int], dict]] = {}
+    for a in app:
+        parts = sorted(cents(s["amount"]) for s in a.get("splits") or [])
+        if a["id"] in used or not 2 <= len(parts) <= MAX_GROUP or one_row_is(a):
+            continue
+        by_date: dict[str, list[int]] = {}
+        for i, r in enumerate(rows):
+            if exact_of[i] is None and i not in claimed and days_apart(r["date"], a["date"]) <= window:
+                by_date.setdefault(str(r["date"]), []).append(i)
+        for day in sorted(by_date, key=lambda d: days_apart(d, a["date"])):
+            left, take_ = list(parts), []
+            for i in by_date[day]:
+                c = cents(rows[i]["amount"])
+                if c in left:
+                    left.remove(c)
+                    take_.append(i)
+            if not left:
+                used.add(a["id"])
+                claimed.update({i: (take_, a) for i in take_})
+                break
+
     def nearest(r, ok):
         hits = [a for a in app if a["id"] not in used and ok(a)]
         if not hits:
@@ -140,15 +232,16 @@ def match(rows: list[dict], app: list[dict], later: list[dict] | None = None, pa
         return a
 
     def take(row, a, status, action):
-        row.update(status=status, action=action, match_tx_id=a["id"] if a else None,
-                   already_reconciled=bool(a.get("reconciled")) if a else False,
-                   match_date=str(a["date"]) if a else None, match_amount=float(a["amount"]) if a else None,
-                   match_payee=str(a.get("payee") or "") if a else None, match_draft=bool(a.get("is_draft")) if a else False)
+        row.update(link_fields(a, status, action))
 
     assign: dict[int, dict] = {}
     matched: list[dict] = []
     for i, r in enumerate(rows):
         amount = float(r["amount"])
+        if i in claimed:
+            matched.append({**r, "_idx": i})
+            take(matched[-1], None, "combined", "Reconcile")
+            continue
         m, exact = exact_of[i], exact_of[i] is not None
         if not m:
             m = nearest(r, lambda a: abs(float(a["amount"]) - amount) < 0.02 and days_apart(a["date"], r["date"]) <= window)
@@ -166,6 +259,10 @@ def match(rows: list[dict], app: list[dict], later: list[dict] | None = None, pa
             assign[i] = {"payee_name": known, "category_id": None} if known else by_rule
         matched.append(row)
 
+    for i, (group, a) in claimed.items():
+        if i == group[0]:
+            combine([matched[g] for g in group], a)
+
     # A few cents off (a rounding, an instalment's last cent): Update gives Oikos the bank's amount. That includes a row
     # matched within the 2-cent tolerance above, so a cent does not go through unnoticed.
     for row in matched:
@@ -179,6 +276,38 @@ def match(rows: list[dict], app: list[dict], later: list[dict] | None = None, pa
                     and abs(float(a["amount"]) - amount) <= 0.05 and days_apart(a["date"], row["date"]) <= window)
         if a:
             take(row, a, "cent_diff", "Update")
+    # Money in and money out of one day that together are one transaction without (the same) splits: interest entered net of its
+    # tax. Exactly its amount and day, or a few cents off; or splits that are each nearly the bank's, which Update then corrects.
+    def near(group, a) -> float | None:
+        """How far off, in cents; None when it is not the same."""
+        off = abs(sum(cents(r["amount"]) for r in group) - cents(a["amount"]))
+        if off <= CENTS_OFF and str(a["date"]) == str(group[0]["date"]):
+            return off
+        splits = a.get("splits") or []
+        pairs = pair_splits([float(r["amount"]) for r in group], splits) if len(splits) == len(group) else None
+        if not pairs:
+            return None
+        gaps = [abs(cents(r["amount"]) - cents(s["amount"])) for r, s in zip(group, pairs)]
+        return sum(gaps) if all(g <= max(CENTS_OFF, tol * abs(cents(r["amount"]))) for g, r in zip(gaps, group)) else None
+
+    for day in sorted({str(r["date"]) for r in matched if r["status"] == "new"}):
+        while True:
+            left = [r for r in matched if r["status"] == "new" and str(r["date"]) == day][:8]
+            cands = [a for a in app if a["id"] not in used and not a.get("reconciled") and not a.get("fixed") and days_apart(a["date"], day) <= window]
+            best = None
+            for n in range(2, min(MAX_GROUP, len(left)) + 1) if cands else ():
+                for group in combinations(left, n):
+                    if len({_sign(float(r["amount"])) for r in group}) < 2:
+                        continue
+                    for a in cands:
+                        off = near(group, a)
+                        if off is not None and (best is None or (off, n) < best[:2]):
+                            best = (off, n, group, a)
+            if not best:
+                break
+            used.add(best[3]["id"])
+            combine(list(best[2]), best[3])
+
     # The same amount further away, typed with another date: only when it is the one such transaction, not for small change
     # (a €1 fee recurs every month), and a round amount needs a shared word too. Never another month's instalment: so not one
     # already reconciled (a statement confirmed its date), nor one whose instalment number differs from the row's.
@@ -298,14 +427,71 @@ def match(rows: list[dict], app: list[dict], later: list[dict] | None = None, pa
 
 # ── With the database ───────────────────────────────────────────────────────
 
-def app_transactions(cur, account_id: int, date_from: str, date_to: str) -> list[dict]:
-    cur.execute("""SELECT t.Transactions_Id, t.Date::text, COALESCE(p.Payees_Name, t.Description), t.Description,
-                          t.Total_Amount, t.Reconciled, COALESCE(t.Is_Draft, FALSE)
-                   FROM Transactions t LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
-                   WHERE t.Accounts_Id = %s AND t.Date BETWEEN %s AND %s
-                   ORDER BY t.Date, t.Transactions_Id""", (account_id, date_from, date_to))
+_APP = """SELECT t.Transactions_Id, t.Date::text, COALESCE(p.Payees_Name, t.Description), t.Description,
+                 t.Total_Amount, t.Reconciled, COALESCE(t.Is_Draft, FALSE),
+                 (SELECT json_agg(json_build_object('id', s.Splits_Id, 'amount', s.Amount::float8, 'category_id', s.Categories_Id,
+                                                    'category', c.Categories_Name) ORDER BY s.Splits_Id)
+                  FROM Splits s LEFT JOIN Categories c ON c.Categories_Id = s.Categories_Id
+                  WHERE s.Transactions_Id = t.Transactions_Id AND COALESCE(s.Amount, 0) <> 0),
+                 CASE WHEN t.Transfers_Id IS NOT NULL THEN 'it is a transfer'
+                      WHEN EXISTS (SELECT 1 FROM Investments i WHERE i.Transactions_Id = t.Transactions_Id)
+                          THEN 'it is the cash side of an investment' END
+          FROM Transactions t LEFT JOIN Payees p ON p.Payees_Id = t.Payees_Id
+          WHERE t.Accounts_Id = %s AND """
+
+
+def _app_rows(cur) -> list[dict]:
     return [{"id": r[0], "date": r[1], "payee": r[2], "description": r[3], "amount": float(r[4] or 0),
-             "reconciled": bool(r[5]), "is_draft": bool(r[6])} for r in cur.fetchall()]
+             "reconciled": bool(r[5]), "is_draft": bool(r[6]), "splits": r[7] or [], "fixed": r[8]} for r in cur.fetchall()]
+
+
+def app_transactions(cur, account_id: int, date_from: str, date_to: str) -> list[dict]:
+    """fixed: why a transaction's amount cannot be changed from here, or None."""
+    cur.execute(_APP + "t.Date BETWEEN %s AND %s ORDER BY t.Date, t.Transactions_Id", (account_id, date_from, date_to))
+    return _app_rows(cur)
+
+
+def _fill_split_categories(cur, account_id: int, rows: list[dict]) -> None:
+    """A row that is no split of its transaction yet becomes one with Update: propose the category that the last transaction of the
+    same payee had for such a split (the tax on an interest payment)."""
+    for head in rows:
+        if head.get("status") != "combined" or head.get("split_member") or not head.get("can_update"):
+            continue
+        group = [r for r in rows if r.get("_idx") in head["split_of"]]
+        have = [r["split_category_id"] for r in group if r.get("split_category_id")]
+        for r in group:
+            if r.get("split_id"):
+                continue
+            cur.execute("""SELECT s.Categories_Id, c.Categories_Name FROM Transactions me
+                           JOIN Transactions t ON t.Accounts_Id = me.Accounts_Id AND t.Payees_Id = me.Payees_Id AND t.Transactions_Id <> me.Transactions_Id
+                           JOIN Splits s ON s.Transactions_Id = t.Transactions_Id JOIN Categories c ON c.Categories_Id = s.Categories_Id
+                           WHERE me.Transactions_Id = %s AND me.Accounts_Id = %s AND t.Date <= me.Date AND SIGN(s.Amount) = %s
+                             AND NOT s.Categories_Id = ANY(%s::int[])
+                             AND (SELECT COUNT(*) FROM Splits x WHERE x.Transactions_Id = t.Transactions_Id) > 1
+                           ORDER BY t.Date DESC, t.Transactions_Id DESC LIMIT 1""",
+                        (head["match_tx_id"], account_id, _sign(float(r["amount"])), have))
+            found = cur.fetchone()
+            if found:
+                r.update(split_category_id=found[0], split_category=found[1])
+                have.append(found[0])
+
+
+def match_by_hand(cur, account_id: int, tx_id: int, rows: list[dict]) -> list[dict]:
+    """The user says that these statement rows are the transaction tx_id: the rows with their match, as `match` gives them."""
+    if not rows or len(rows) > MAX_GROUP:
+        raise ValueError(f"choose 1 to {MAX_GROUP} rows of the statement")
+    cur.execute(_APP + "t.Transactions_Id = %s", (account_id, tx_id))
+    found = _app_rows(cur)
+    if not found:
+        raise ValueError("the transaction is no longer in this account")
+    a, out = found[0], [dict(r) for r in rows]
+    if len(out) > 1:
+        combine(out, a)
+        _fill_split_categories(cur, account_id, out)
+        return out
+    same = cents(out[0]["amount"]) == cents(a["amount"]) and str(out[0]["date"])[:10] == a["date"]
+    out[0].update(link_fields(a, "linked", "Reconcile" if same else "Update"), entry=_entry(a))
+    return out
 
 
 def payees_and_rules() -> dict:
@@ -338,4 +524,6 @@ def match_statement(cur, account_id: int, rows: list[dict], day_window: float = 
     after, later = dates[-1] + timedelta(days=1), []
     if after <= today <= after + timedelta(days=14):
         later = app_transactions(cur, account_id, str(after), str(today))
-    return match(rows, app, later, payees, rules, day_window, tol_pct)
+    out = match(rows, app, later, payees, rules, day_window, tol_pct)
+    _fill_split_categories(cur, account_id, out["rows"])
+    return out

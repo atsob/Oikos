@@ -2,12 +2,22 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2027-01-01
+
+### Added
+- **Import & Reconcile: several bank rows that are one entry in Oikos.** Banks often book interest and the tax on it as two rows, while you have one entry with two splits. Oikos now sees that they belong together and reconciles the entry, instead of offering both rows as new, which would have counted the interest twice. If an amount or the date differs, it shows what, and *Update* gives the entry and its splits the bank's amounts.
+- **Import & Reconcile: match by hand.** When Oikos does not recognise a match, choose *Match…* on your own entry and tick the bank rows that belong to it, up to four. You can then reconcile the entry or update it, and undo the match before you apply.
+- **Recurring: interest from the bank, calculated with its tax.** In a template for a savings or checking account, tick *Interest from the bank*. Oikos works out the interest from the account's rates and its balance on each day, takes off the tax the bank withholds, and makes one entry with both as splits. It fills in the form from the last interest you received, and shows what the same calculation gives for that payment, so you see how close it is. The amount is recalculated every day and when the draft is made.
+- **Oikos on Windows.** With Docker Desktop installed, one line in PowerShell sets up Oikos: it asks for a time zone and your first admin, starts Oikos and opens it. If you like, it also updates Oikos by itself when there is a new release: it makes a backup first, and goes back to the release before if the new one does not start. This is new and not yet widely tested. The steps are in the guide for Windows.
+
+### Fixed
+- **Import & Reconcile in the dark theme: unreadable row.** A transaction that is only in Oikos turned light grey under the mouse, so its text could not be read.
+
 ## 2026-12-31
 
 ### Added
 - **Alpha Finance importer: trades on foreign exchanges.** Importers → Brokerage → Alpha Finance now also reads the PDF confirmation of a trade outside Athens, for example in US dollars, with its commission, clearing costs, tax and exchange fee. The trade is taken in its own currency, not in the euro amounts printed next to it. A trade you already typed in is recognised and can be corrected instead of being added again.
 - **Alpha Finance importer: Oikos suggests the account.** Upload the PDF first. Oikos sees whether it is for Athens or a foreign exchange and in which currency, and suggests the account you used last for that kind. You can change it above the trades. Only accounts in the right currency are offered.
-- **Oikos on Windows.** With Docker Desktop installed, one line in PowerShell sets up Oikos: it asks for a time zone and your first admin, starts Oikos and opens it. If you like, it also updates Oikos by itself when there is a new release: it makes a backup first, and goes back to the release before if the new one does not start. This is new and not yet widely tested. The steps are in the guide for Windows.
 - **Oikos in one container, for Unraid.** On Unraid you needed three containers and had to give them the same database password. Now there is one, with its database inside. Set the first admin password, start it and open it. For developers, it is the image `atsob/oikos:all-in-one`. The steps are in the guide for NAS systems.
 
 ### Fixed

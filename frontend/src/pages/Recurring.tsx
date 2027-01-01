@@ -9,7 +9,7 @@ import {
   confirmRecurringDraft, deleteRecurringDraft,
   getAccounts, getPayees, getCategories, getSplits, getPayeeTopCategories,
   getRecentTransactionsForTemplate, createTemplateFromTransaction,
-  getCardPaymentPreview, getMissingEntries,
+  getCardPaymentPreview, getInterestPreview, getInterestDefaults, getMissingEntries,
 } from '@/lib/api'
 import { LinkedEntries, TwinHint } from '@/components/RecurringLinked'
 import { MissingTab } from '@/components/MissingEntries'
@@ -18,7 +18,7 @@ import { useRole } from '@/lib/auth'
 import type { RecurringTwin } from '@/lib/api'
 import { PageHeader, Card, CardBody, Button, Badge, Input, Spinner, ColHeader, AccountOptions, AmountCalculator } from '@/components/ui'
 import { useSortTable, useEscapeKey } from '@/lib/uiHooks'
-import { fmtEur, fmtDate, toLocalISODate, todayLocal } from '@/lib/utils'
+import { fmtEur, fmtDate, fmtNum, toLocalISODate, todayLocal } from '@/lib/utils'
 import { instalmentCents, fitSplits } from '@/lib/txSplits'
 import { Play, Plus, Pencil, Trash2, X, Save, RefreshCw, Check, List, Calendar, Copy, Search } from 'lucide-react'
 import { PayeeSelect, CategorySelect } from '@/components/TxModal'
@@ -36,6 +36,9 @@ const PERIODICITIES = ['Daily', 'Weekly', 'Bi-Weekly', 'Monthly', 'Bi-Monthly', 
 // 'Once' only makes sense for Periodicity (when the template itself fires); as spacing
 // between installments within a series it's nonsensical, and periodicity_advance_fn has no
 // 'Once' key — matches TxModal.tsx's own installment-series Frequency field.
+const INTEREST_PERIODS = ['Monthly', 'Bi-Monthly', 'Quarterly', 'Semi-Annual', 'Annual']
+const canBeInterest = (accounts: Row[], f: TplForm) => !f.accounts_id_target
+  && ['Savings', 'Checking'].includes(String(accounts.find(a => String(a.id) === f.accounts_id)?.type ?? ''))
 const INSTALLMENT_FREQUENCIES = PERIODICITIES.filter(p => p !== 'Once')
 
 // ── Template form ─────────────────────────────────────────────────────────────
@@ -52,6 +55,9 @@ interface TplForm {
   active: boolean
   accounts_id_target: string
   is_card_payment: boolean
+  is_interest: boolean
+  interest_tax_pct: string
+  interest_day_count: string
   total_occurrences: string
   installment_frequency: string
   labels_ids: number[]
@@ -72,6 +78,9 @@ const emptyForm = (): TplForm => ({
   active: true,
   accounts_id_target: '',
   is_card_payment: false,
+  is_interest: false,
+  interest_tax_pct: '',
+  interest_day_count: '365',
   total_occurrences: '',
   installment_frequency: 'Monthly',
   labels_ids: [],
@@ -149,6 +158,34 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
     enabled: isCardPay && !!form.accounts_id_target,
   })
 
+  // The interest a bank pays on the account: worked out, with its tax, from the account's rates and daily balances
+  // (database/interest_payments.py). Its two splits are the interest and the tax.
+  const interestOffered = canBeInterest(accounts, form)
+  const isInterest = form.is_interest && interestOffered
+  const taxPct = parseFloat(form.interest_tax_pct) || 0
+  const { data: interest } = useQuery({
+    queryKey: ['interest-preview', form.accounts_id, form.next_due_date, form.periodicity, taxPct, form.interest_day_count],
+    queryFn: () => getInterestPreview({ account_id: Number(form.accounts_id), due_date: form.next_due_date, periodicity: form.periodicity, tax_pct: taxPct, day_count: Number(form.interest_day_count) }),
+    enabled: isInterest && /^[12]\d{3}-/.test(form.next_due_date) && taxPct >= 0 && taxPct < 100,
+  })
+  const [interestError, setInterestError] = useState<string | null>(null)
+  const splitAt = (i: number, categories_id: string): SplitRow => ({ ...(splits[i] ?? { amount: '', memo: '' }), categories_id })
+  const turnInterest = async (on: boolean) => {
+    setInterestError(null)
+    if (!on) { onChange({ ...form, is_interest: false }); return }
+    try {
+      const d = await getInterestDefaults(Number(form.accounts_id))
+      // what is already filled in stays, as does a date still to come
+      onChange({ ...form, is_interest: true, total_occurrences: '', name: form.name || d.name, description: form.description || d.description,
+        payees_id: form.payees_id || (d.payees_id != null ? String(d.payees_id) : ''), periodicity: d.periodicity,
+        next_due_date: form.next_due_date || d.next_due_date, interest_tax_pct: String(d.tax_pct), interest_day_count: String(d.day_count) })
+      const cat = (i: number, id: number | null) => splitAt(i, splits[i]?.categories_id || (id != null ? String(id) : ''))
+      onSplitsChange([cat(0, d.interest_category_id), cat(1, d.tax_category_id)])
+    } catch (e) { setInterestError(errMsg(e, 'Could not read the account’s interest.')) }
+  }
+  const interestSplit = (i: number, v: string) =>
+    onSplitsChange([0, 1].map(j => splitAt(j, j === i ? v : splits[j]?.categories_id ?? '')))
+
   const splitsTotal = splits.reduce((sum, s) => sum + (parseFloat(s.amount) || 0), 0)
   const tplTotal = parseFloat(form.total_amount) || 0
   const remaining = tplTotal - splitsTotal
@@ -201,16 +238,16 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
             <div>
               <label className="text-xs font-medium text-slate-500 block mb-1">Amount</label>
               <div className="flex gap-1.5">
-                <Input className="flex-1 min-w-0" type="number" step="0.01" disabled={isCardPay}
-                  value={isCardPay && cardPreview && !cardPreview.error && cardPreview.amount != null ? String(cardPreview.amount) : form.total_amount}
+                <Input className="flex-1 min-w-0" type="number" step="0.01" disabled={isCardPay || isInterest}
+                  value={isInterest ? (interest?.net != null ? String(interest.net) : '') : isCardPay && cardPreview && !cardPreview.error && cardPreview.amount != null ? String(cardPreview.amount) : form.total_amount}
                   onChange={e => set('total_amount', e.target.value)} placeholder="0.00" />
-                {!isCardPay && <AmountCalculator value={form.total_amount} onApply={v => set('total_amount', v)} />}
+                {!isCardPay && !isInterest && <AmountCalculator value={form.total_amount} onApply={v => set('total_amount', v)} />}
               </div>
             </div>
             <div>
               <label className="text-xs font-medium text-slate-500 block mb-1">Periodicity</label>
               <select className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" value={form.periodicity} onChange={e => set('periodicity', e.target.value)}>
-                {PERIODICITIES.map(p => <option key={p}>{p}</option>)}
+                {(isInterest ? INTEREST_PERIODS : PERIODICITIES).map(p => <option key={p}>{p}</option>)}
               </select>
             </div>
           </div>
@@ -262,6 +299,53 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
             </div>
           )}
 
+          {interestOffered && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input type="checkbox" className="rounded" checked={form.is_interest} onChange={e => turnInterest(e.target.checked)} />
+                Interest from the bank — calculate the amount and the tax automatically
+              </label>
+              {interestError && <p className="text-xs text-red-600 mt-1.5">{interestError}</p>}
+              {isInterest && (
+                <div className="mt-2 space-y-2">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-medium text-slate-500 block mb-1">Tax the bank withholds (%)</label>
+                      <Input type="number" min="0" max="99" step="0.1" value={form.interest_tax_pct} onChange={e => set('interest_tax_pct', e.target.value)} placeholder="0" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium text-slate-500 block mb-1">Days in a year</label>
+                      <select className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" value={form.interest_day_count} onChange={e => set('interest_day_count', e.target.value)}>
+                        <option value="360">360</option><option value="365">365</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium text-slate-500 block mb-1">Category of the interest</label>
+                      <CategorySelect value={splits[0]?.categories_id ?? ''} onChange={v => interestSplit(0, v)} categories={sortedCategories} onCategoryCreated={onCategoryCreated} />
+                    </div>
+                    {taxPct > 0 && <div>
+                      <label className="text-xs font-medium text-slate-500 block mb-1">Category of the tax</label>
+                      <CategorySelect value={splits[1]?.categories_id ?? ''} onChange={v => interestSplit(1, v)} categories={sortedCategories} onCategoryCreated={onCategoryCreated} />
+                    </div>}
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    {!form.next_due_date ? 'Enter the date of the next payment above.' : !interest ? 'Working out the amount…'
+                      : interest.error ? <span className="text-red-600">{interest.error}</span>
+                      : <>From {fmtDate(interest.from ?? '')} to {fmtDate(interest.to ?? '')}: interest {fmtNum(interest.gross ?? 0, 2)}{(interest.tax ?? 0) > 0 && <>, less tax {fmtNum(interest.tax ?? 0, 2)}</>}
+                          {' '}= <strong>{fmtNum(interest.net ?? 0, 2)}</strong>{interest.so_far ? ', if the balance stays as it is today' : ''}. Recalculated every day, and again when the draft is created.
+                          {interest.rates_from && <> Rates are entered from {fmtDate(interest.rates_from)}; the days before use the same rates.</>}</>}
+                  </p>
+                  {interest?.last && (
+                    <p className={`text-xs ${Math.abs(interest.last.paid - interest.last.calculated) < 0.055 ? 'text-green-700' : 'text-amber-700'}`}>
+                      Check: for {fmtDate(interest.last.date)} this gives {fmtNum(interest.last.calculated, 2)}; the bank paid {fmtNum(interest.last.paid, 2)}.
+                      {Math.abs(interest.last.paid - interest.last.calculated) >= 0.055 && (interest.last.rates_from ? ` The rates before ${fmtDate(interest.last.rates_from)} are not entered, so it can differ.` : ' Check the rates, the tax and the days in a year.')}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Flags */}
           <div className="flex items-center gap-6">
             <label className="flex items-center gap-2 text-sm">
@@ -281,7 +365,7 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
               Periodicity/Next Due Date/End Date still govern only when the template itself
               fires its next draft; Installment Frequency only spaces the installments
               generated within one series. */}
-          <div className="grid grid-cols-2 gap-3">
+          {!isInterest && <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-medium text-slate-500 block mb-1">Number of installments (optional)</label>
               <Input type="number" min="2" step="1" value={form.total_occurrences}
@@ -304,10 +388,10 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
                   ? "Can't set an installment count while Auto-confirm is on — turn it off first."
                   : 'Set this to turn each generated draft into a fixed-length installment series instead of a single transaction.'}
             </p>
-          </div>
+          </div>}
 
           {/* Splits */}
-          <div>
+          {!isInterest && <div>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-slate-500">Category Splits</span>
               <Button size="sm" variant="secondary" onClick={addSplit}><Plus size={12} /> Add</Button>
@@ -339,7 +423,7 @@ function TemplateModal({ form, onChange, splits, onSplitsChange, accounts, payee
                 )}
               </div>
             )}
-          </div>
+          </div>}
 
           <div>
             <label className="text-xs font-medium text-slate-500 block mb-1">Labels <span className="font-normal text-slate-400">— go on every transaction made from this template</span></label>
@@ -1054,6 +1138,9 @@ export default function Recurring() {
       active: Boolean(t.is_active),
       accounts_id_target: t.accounts_id_target != null ? String(t.accounts_id_target) : '',
       is_card_payment: Boolean(t.is_card_payment),
+      is_interest: Boolean(t.is_interest),
+      interest_tax_pct: t.interest_tax_pct != null ? String(t.interest_tax_pct) : '',
+      interest_day_count: String(t.interest_day_count ?? 365),
       total_occurrences: t.total_occurrences != null ? String(t.total_occurrences) : '',
       installment_frequency: String(t.installment_frequency ?? 'Monthly'),
       labels_ids: (t.labels_ids as number[] | null) ?? [],
@@ -1078,15 +1165,17 @@ export default function Recurring() {
     setSaving(true)
     setSaveError(null)
     try {
-      const validSplits = splits.filter(s => s.amount)
+      const isInterest = form.is_interest && canBeInterest(accounts as Row[], form)
+      // an interest payment's two splits have no amounts here: the server works them out
+      const validSplits = isInterest ? splits.slice(0, 2).map(s => ({ ...s, amount: '0' })) : splits.filter(s => s.amount)
       const tplTotal = form.total_amount ? parseFloat(form.total_amount) : 0
-      if (validSplits.length > 0 && tplTotal !== 0) {
+      if (!isInterest && validSplits.length > 0 && tplTotal !== 0) {
         const splitsTotal = validSplits.reduce((sum, s) => sum + parseFloat(s.amount), 0)
         if (Math.round(splitsTotal * 100) !== Math.round(tplTotal * 100)) {
           throw new Error(`Split amounts (${fmtEur(splitsTotal)}) must equal total amount (${fmtEur(tplTotal)})`)
         }
       }
-      const totalOccurrences = form.total_occurrences ? parseInt(form.total_occurrences) : null
+      const totalOccurrences = form.total_occurrences && !isInterest ? parseInt(form.total_occurrences) : null
       if (totalOccurrences != null) {
         if (totalOccurrences < 2) throw new Error('Number of installments must be at least 2')
         if (form.auto_confirm) throw new Error("An installment series can't also be Auto-confirm")
@@ -1106,6 +1195,9 @@ export default function Recurring() {
         active: form.active,
         accounts_id_target: form.accounts_id_target ? Number(form.accounts_id_target) : null,
         is_card_payment: form.is_card_payment && String(((accounts as Row[]).find(a => String(a.id) === form.accounts_id_target))?.type ?? '') === 'Credit Card',
+        is_interest: isInterest,
+        interest_tax_pct: isInterest ? parseFloat(form.interest_tax_pct) || 0 : null,
+        interest_day_count: isInterest ? Number(form.interest_day_count) : null,
         total_occurrences: totalOccurrences,
         installment_frequency: totalOccurrences != null ? form.installment_frequency : null,
         labels_ids: form.labels_ids,
@@ -1125,7 +1217,7 @@ export default function Recurring() {
       qc.invalidateQueries({ queryKey: ['recurring-templates'] })
       setModalOpen(false)
     } catch (e: unknown) {
-      setSaveError(e instanceof Error ? e.message : 'Save failed')
+      setSaveError(errMsg(e, e instanceof Error ? e.message : 'Save failed'))
     } finally {
       setSaving(false)
     }
@@ -1223,6 +1315,7 @@ export default function Recurring() {
                         <Badge label={t.is_active ? 'Active' : 'Inactive'} variant={t.is_active ? 'green' : 'gray'} />
                         {Boolean(t.auto_confirm) && <Badge label="Auto-confirm" variant="blue" />}
                         {Boolean(t.is_card_payment) && <Badge label="Card payment · auto amount" variant="purple" />}
+                        {Boolean(t.is_interest) && <Badge label="Interest · auto amount" variant="purple" />}
                         {labels.filter(l => ((t.labels_ids as number[] | null) ?? []).includes(l.id)).map(l =>
                           <span key={l.id} className="rounded-full bg-violet-100 text-violet-800 px-2 py-0.5 text-xs">{l.name}</span>)}
                       </div>

@@ -8,7 +8,7 @@ import re
 import pandas as pd
 from database.connection import get_db, get_connection
 from api.routers.register import _refresh_balance
-from database import card_statements, labels
+from database import card_statements, interest_payments, labels
 
 router = APIRouter()
 
@@ -41,6 +41,9 @@ def get_templates():
                 rt.payees_id AS payee_id,
                 rt.accounts_id_target AS accounts_id_target,
                 rt.is_card_payment AS is_card_payment,
+                rt.is_interest AS is_interest,
+                rt.interest_tax_pct::float AS interest_tax_pct,
+                rt.interest_day_count AS interest_day_count,
                 rt.labels_ids AS labels_ids,
                 a.accounts_name AS account_name,
                 p.payees_name AS payee_name
@@ -89,12 +92,14 @@ def create_template(data: dict):
             problem = card_statements.validate_card_payment(cur, data.get("accounts_id_target"))
             if problem:
                 raise HTTPException(400, problem)
+        is_interest = _check_interest(cur, data)
         cur.execute("""
             INSERT INTO Recurring_Templates
                 (name, accounts_id, payees_id, description, total_amount, periodicity,
                  next_due_date, end_date, auto_confirm, active, accounts_id_target,
-                 total_occurrences, installment_frequency, is_card_payment, labels_ids)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 total_occurrences, installment_frequency, is_card_payment, labels_ids,
+                 is_interest, interest_tax_pct, interest_day_count)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING templates_id
         """, (
             data.get("name"), data.get("accounts_id"), data.get("payees_id"),
@@ -102,7 +107,7 @@ def create_template(data: dict):
             data.get("next_due_date") or None, data.get("end_date") or None,
             data.get("auto_confirm", False), data.get("active", True),
             data.get("accounts_id_target"), total_occurrences, installment_frequency, is_card_payment,
-            labels.clean(cur, data.get("labels_ids")),
+            labels.clean(cur, data.get("labels_ids")), *is_interest,
         ))
         tid = cur.fetchone()[0]
         if is_card_payment:
@@ -113,6 +118,7 @@ def create_template(data: dict):
                 "INSERT INTO Recurring_Template_Splits (templates_id, categories_id, amount, memo, labels_ids) VALUES (%s, %s, %s, %s, %s)",
                 (tid, sp.get("categories_id"), sp.get("amount"), sp.get("memo"), labels.clean(cur, sp.get("labels_ids")))
             )
+        interest_payments.refresh_template(cur, tid)
         conn.commit()
         return {"id": tid}
     except HTTPException:
@@ -132,7 +138,22 @@ def _set_calculated_amount(cur, templates_id: int):
         cur.execute("UPDATE Recurring_Templates SET Total_Amount = %s WHERE templates_id = %s", (-res["owed"], templates_id))
 
 
+def _check_interest(cur, data: dict) -> tuple:
+    """(is_interest, tax %, days in a year) of a template being saved; 400 when it cannot be an interest payment. Its splits are the
+    interest and, with a tax, the tax: their amounts are calculated."""
+    if not data.get("is_interest"):
+        return False, None, None
+    problem = interest_payments.problem(cur, data)
+    if problem:
+        raise HTTPException(400, problem)
+    tax = float(data.get("interest_tax_pct") or 0)
+    data["splits"] = [{**sp, "amount": 0} for sp in data["splits"][:2 if tax > 0 else 1]]
+    return True, tax, int(data.get("interest_day_count") or 365)
+
+
 def _advance_template(cur, templates_id: int):
+    cur.execute("SELECT next_due_date FROM Recurring_Templates WHERE templates_id = %s", (templates_id,))
+    old_due = cur.fetchone()[0]
     cur.execute("""
         UPDATE Recurring_Templates SET next_due_date = CASE periodicity
             WHEN 'Daily'        THEN next_due_date + INTERVAL '1 day'
@@ -146,6 +167,7 @@ def _advance_template(cur, templates_id: int):
             ELSE NULL END
         WHERE templates_id = %s
     """, (templates_id,))
+    interest_payments.snap_next_due(cur, templates_id, old_due)
 
 
 @router.get("/card-payment-preview")
@@ -163,6 +185,24 @@ def card_payment_preview(card_id: int, due_date: str):
         return {**{k: (v.isoformat() if isinstance(v, _dt.date) else v) for k, v in res.items()}, "amount": -res["owed"]}
     finally:
         conn.close()
+
+
+@router.get("/interest-defaults")
+def interest_defaults(account_id: int):
+    """What an interest template of the account starts with, from its last interest payment and its rates."""
+    with get_db() as conn:
+        return interest_payments.defaults(conn.cursor(), account_id)
+
+
+@router.get("/interest-preview")
+def interest_preview(account_id: int, due_date: date, periodicity: str, tax_pct: float = 0, day_count: int = 365):
+    """What the interest payment due on `due_date` comes to, and how the same calculation does for the last one — for the form."""
+    if day_count not in interest_payments.DAY_COUNTS:
+        raise HTTPException(400, "day_count must be 360 or 365")
+    with get_db() as conn:
+        cur = conn.cursor()
+        res = interest_payments.calculate(cur, account_id, due_date, periodicity, tax_pct, day_count)
+        return res if "error" in res else {**res, "last": interest_payments.last_payment(cur, account_id, periodicity, tax_pct, day_count)}
 
 
 @router.get("/recent-transactions")
@@ -221,19 +261,21 @@ def update_template(template_id: int, data: dict):
             problem = card_statements.validate_card_payment(cur, data.get("accounts_id_target"))
             if problem:
                 raise HTTPException(400, problem)
+        is_interest = _check_interest(cur, data)
         cur.execute("""
             UPDATE Recurring_Templates SET
                 name=%s, accounts_id=%s, payees_id=%s, description=%s,
                 total_amount=%s, periodicity=%s, next_due_date=%s,
                 end_date=%s, auto_confirm=%s, active=%s, accounts_id_target=%s,
-                total_occurrences=%s, installment_frequency=%s, is_card_payment=%s
+                total_occurrences=%s, installment_frequency=%s, is_card_payment=%s,
+                is_interest=%s, interest_tax_pct=%s, interest_day_count=%s
             WHERE templates_id=%s
         """, (
             data.get("name"), data.get("accounts_id"), data.get("payees_id"),
             data.get("description"), data.get("total_amount"), data.get("periodicity"),
             data.get("next_due_date") or None, data.get("end_date") or None,
             data.get("auto_confirm", False), data.get("active", True),
-            data.get("accounts_id_target"), total_occurrences, installment_frequency, is_card_payment, template_id,
+            data.get("accounts_id_target"), total_occurrences, installment_frequency, is_card_payment, *is_interest, template_id,
         ))
         if "labels_ids" in data:
             cur.execute("UPDATE Recurring_Templates SET labels_ids = %s WHERE templates_id = %s", (labels.clean(cur, data["labels_ids"]), template_id))
@@ -247,6 +289,7 @@ def update_template(template_id: int, data: dict):
                     "INSERT INTO Recurring_Template_Splits (templates_id, categories_id, amount, memo, labels_ids) VALUES (%s, %s, %s, %s, %s)",
                     (template_id, sp.get("categories_id"), sp.get("amount"), sp.get("memo"), labels.clean(cur, sp.get("labels_ids")))
                 )
+        interest_payments.refresh_template(cur, template_id)
         conn.commit()
         return {"updated": template_id}
     except HTTPException:
@@ -303,6 +346,11 @@ def run_template(template_id: int):
                 raise HTTPException(400, calc["error"])
             if calc:
                 tmpl["total_amount"] = -calc["owed"]
+        if tmpl.get("is_interest"):
+            calc = interest_payments.refresh_template(cur, template_id)
+            if calc and "error" in calc:
+                raise HTTPException(400, calc["error"])
+            tmpl["total_amount"] = calc["net"]
 
         # Insert draft transaction (no categories_id on Transactions — goes in Splits if needed).
         # accounts_id_target is carried over so that confirming this draft later
@@ -349,6 +397,9 @@ def run_template(template_id: int):
             RETURNING next_due_date::text
         """, (template_id,))
         next_due = cur.fetchone()[0]
+        if tmpl.get("is_interest"):
+            interest_payments.snap_next_due(cur, template_id, tmpl["next_due_date"])
+            next_due = str(interest_payments.step(tmpl["next_due_date"], tmpl["periodicity"]))
         conn.commit()
         return {"transaction_id": tx_id, "message": "Draft transaction created", "name": tmpl["name"], "next_due_date": next_due}
     except HTTPException:
@@ -588,7 +639,7 @@ def generate_drafts():
         from api.access import scope_sql, in_scope_sql      # a restricted user generates the drafts of their own templates only
         cur.execute(f"""
             SELECT templates_id, accounts_id, payees_id, description, name,
-                   total_amount, periodicity, next_due_date, auto_confirm, accounts_id_target, is_card_payment, labels_ids
+                   total_amount, periodicity, next_due_date, auto_confirm, accounts_id_target, is_card_payment, labels_ids, is_interest
             FROM Recurring_Templates
             WHERE active = TRUE
               AND (next_due_date IS NULL OR next_due_date <= CURRENT_DATE)
@@ -603,6 +654,14 @@ def generate_drafts():
             tid = tmpl["templates_id"]
             is_auto = bool(tmpl.get("auto_confirm"))
             target_account = tmpl.get("accounts_id_target")
+            if tmpl.get("is_interest"):
+                # Worked out now, from the balances up to today, before it is looked for among what was imported
+                calc = interest_payments.refresh_template(cur, tid)
+                if calc and "error" not in calc:
+                    tmpl["total_amount"] = calc["net"]
+                    if calc["net"] < 0.005:
+                        _advance_template(cur, tid)                  # nothing earned: on to the next payment
+                        continue
             # Already in Oikos (imported, or typed before it came due): linked to the template, no draft copy
             from database.recurring_match import link_existing
             if not tmpl.get("is_card_payment") and link_existing(cur, tid, tmpl["next_due_date"] or date.today()):
@@ -692,20 +751,7 @@ def generate_drafts():
                     SELECT %s, rts.Categories_Id, rts.Amount, rts.Memo, rts.Labels_Ids
                     FROM Recurring_Template_Splits rts WHERE rts.templates_id = %s
                 """, (tx_id, tid))
-            # Advance next_due_date
-            cur.execute("""
-                UPDATE Recurring_Templates SET next_due_date = CASE periodicity
-                    WHEN 'Daily'        THEN next_due_date + INTERVAL '1 day'
-                    WHEN 'Weekly'       THEN next_due_date + INTERVAL '1 week'
-                    WHEN 'Bi-Weekly'    THEN next_due_date + INTERVAL '2 weeks'
-                    WHEN 'Monthly'      THEN next_due_date + INTERVAL '1 month'
-                    WHEN 'Bi-Monthly'   THEN next_due_date + INTERVAL '2 months'
-                    WHEN 'Quarterly'    THEN next_due_date + INTERVAL '3 months'
-                    WHEN 'Semi-Annual'  THEN next_due_date + INTERVAL '6 months'
-                    WHEN 'Annual'       THEN next_due_date + INTERVAL '1 year'
-                    ELSE NULL END
-                WHERE templates_id = %s
-            """, (tid,))
+            _advance_template(cur, tid)
             generated += 1
         conn.commit()
         return {"generated": generated, "linked": linked}

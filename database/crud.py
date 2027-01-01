@@ -1208,7 +1208,7 @@ def generate_draft_transactions() -> int:
     try:
         cur.execute("""
             SELECT Templates_Id, Accounts_Id, Payees_Id, Description, Total_Amount,
-                   Periodicity, Next_Due_Date, End_Date, Auto_Confirm, Accounts_Id_Target, Is_Card_Payment
+                   Periodicity, Next_Due_Date, End_Date, Auto_Confirm, Accounts_Id_Target, Is_Card_Payment, Is_Interest
             FROM Recurring_Templates
             WHERE Active = TRUE
               AND Next_Due_Date <= CURRENT_DATE
@@ -1217,7 +1217,8 @@ def generate_draft_transactions() -> int:
         templates = cur.fetchall()
 
         for (tid, acc_id, payee_id, desc, amount, periodicity,
-             next_due, end_date, auto_confirm, target_acc, is_card_payment) in templates:
+             next_due, end_date, auto_confirm, target_acc, is_card_payment, is_interest) in templates:
+            from database import interest_payments
 
             cur.execute("""
                 SELECT 1 FROM Transactions
@@ -1229,13 +1230,24 @@ def generate_draft_transactions() -> int:
                     "UPDATE Recurring_Templates SET Next_Due_Date = %s WHERE Templates_Id = %s",
                     (adv(next_due), tid)
                 )
+                interest_payments.snap_next_due(cur, tid, next_due)
                 continue
+
+            if is_interest:
+                # Worked out now, from the balances up to today, before it is looked for among what was imported
+                calc = interest_payments.refresh_template(cur, tid)
+                if calc and "error" not in calc:
+                    amount = calc["net"]
+                    if calc["net"] < 0.005:
+                        interest_payments.snap_next_due(cur, tid, next_due)      # nothing earned: on to the next payment
+                        continue
 
             # Already in Oikos (imported, or typed before it came due): linked to the template, no draft copy
             from database.recurring_match import link_existing
             if not is_card_payment and link_existing(cur, tid, next_due):
                 adv = periodicity_advance_fn(periodicity)
                 cur.execute("UPDATE Recurring_Templates SET Next_Due_Date = %s WHERE Templates_Id = %s", (adv(next_due), tid))
+                interest_payments.snap_next_due(cur, tid, next_due)
                 continue
 
             if is_card_payment:
@@ -1305,6 +1317,7 @@ def generate_draft_transactions() -> int:
                 "UPDATE Recurring_Templates SET Next_Due_Date = %s WHERE Templates_Id = %s",
                 (adv(next_due), tid)
             )
+            interest_payments.snap_next_due(cur, tid, next_due)
             created += 1
 
         conn.commit()

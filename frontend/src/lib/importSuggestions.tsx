@@ -35,7 +35,7 @@ export function useImportSuggestions(rows: Row[], assign: Assign, setAssign: Rea
     try {
       const d = await suggestPayees({
         rows: open.map(r => ({ idx: r._idx, description: r.description, amount: r.amount, payee_name: given[r._idx as number]?.payee_name ?? '' })),
-        matched: list.filter(r => r.source !== 'oikos' && r.match_tx_id != null && r.status !== 'split')
+        matched: list.filter(r => r.source !== 'oikos' && r.match_tx_id != null && r.status !== 'split' && r.status !== 'combined')
           .map(r => ({ description: r.description, amount: r.amount, date: r.date, tx_id: r.match_tx_id })),
       })
       if (mine === run.current) { setFound(d.suggestions); setHosted(d.hosted_ai) }

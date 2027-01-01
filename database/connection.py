@@ -830,6 +830,10 @@ def _run_startup_migrations():
         "ALTER TABLE Accounts ADD COLUMN IF NOT EXISTS Exclude_Balance_Alerts BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE Accounts ADD COLUMN IF NOT EXISTS Statement_Day SMALLINT CHECK (Statement_Day BETWEEN 1 AND 31)",
         "ALTER TABLE Recurring_Templates ADD COLUMN IF NOT EXISTS Is_Card_Payment BOOLEAN NOT NULL DEFAULT FALSE",
+        # An account's interest payment whose amount and tax are calculated (database/interest_payments.py)
+        "ALTER TABLE Recurring_Templates ADD COLUMN IF NOT EXISTS Is_Interest BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE Recurring_Templates ADD COLUMN IF NOT EXISTS Interest_Tax_Pct NUMERIC(6,3)",
+        "ALTER TABLE Recurring_Templates ADD COLUMN IF NOT EXISTS Interest_Day_Count SMALLINT",
         # Exposure by country: a security's / issuer's country (ISO alpha-2), whether an issuer is a government,
         # and a fund's own country breakdown (share of the fund per kind and country).
         "ALTER TABLE Securities ADD COLUMN IF NOT EXISTS Country VARCHAR(2)",

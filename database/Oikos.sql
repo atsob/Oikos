@@ -427,6 +427,10 @@ CREATE TABLE IF NOT EXISTS Recurring_Templates (
                                                  -- database/queries.py::_confirm_draft_row.
     Is_Card_Payment     BOOLEAN NOT NULL DEFAULT FALSE,  -- TRUE = a credit-card payment: Total_Amount is recalculated daily from the
                                                  -- card's balance at its latest statement date (database/card_statements.py)
+    Is_Interest         BOOLEAN NOT NULL DEFAULT FALSE,  -- TRUE = the interest a bank pays on Accounts_Id: Total_Amount (net) and the splits (gross,
+                                                 -- tax) are recalculated daily from its rates and balances (database/interest_payments.py)
+    Interest_Tax_Pct    NUMERIC(6,3),           -- tax the bank withholds from it
+    Interest_Day_Count  SMALLINT,               -- days of the year the bank counts with: 360 or 365
     Installment_Frequency VARCHAR(20),          -- Spacing between the N installments within one
                                                  -- series (independent of Periodicity, which only
                                                  -- governs when the template fires its next draft).

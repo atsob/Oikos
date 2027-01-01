@@ -699,10 +699,25 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           day</b> (Static Data → Accounts: the day of the month its balance to be paid is issued). The payment settles
           the statement issued on or before its due date — the card's balance at the end of that day, less any
           payments made since — and everything bought afterwards belongs to the next one. The amount is recalculated
-          every day in the background (the <b>Credit Card Payment Amounts</b> job in Tools → System), recomputed again
+          every day in the background (the <b>Card Payment and Interest Amounts</b> job in Tools → System), recomputed again
           at the moment the draft is generated (nothing is created if nothing is owed), and used for the template in
           the Cash Flow Forecast's account alerts. Until the statement is issued the figure is the balance so far. A
           card-payment template can't be an installment series.
+        </Note>
+        <Note>
+          The <b>interest</b> a bank pays on a savings or checking account can be calculated too. In a template for that account, tick{' '}
+          <b>Interest from the bank — calculate the amount and the tax automatically</b>. The account needs its <b>interest rates</b> (Static Data → Accounts → %).
+          Oikos fills in the rest from the last interest the account received: payee, categories, how often it is paid, the tax and the next date.
+          <ul className="list-disc ml-5 mt-1 space-y-0.5">
+            <li><b>Interest</b>: each day's closing balance at the <b>nominal rate</b> valid on that day, with your rate tiers, over the period that ends on the due date.
+              Banks count 360 or 365 <b>days in a year</b>; Oikos picks the one that fits the last payment of the account, or of another one at the same bank, and you can change it.</li>
+            <li><b>Tax</b>: the percentage the bank withholds, or 0 when it withholds none. The transaction is the net amount, split into the interest and the tax.</li>
+            <li><b>Check</b>: the form works out the last payment the same way and shows it beside what the bank really paid.</li>
+            <li>The figure assumes that today's balance stays until the due date. It is recalculated every day by the <b>Card Payment and Interest Amounts</b> job, and
+              again when the draft is made. If nothing was earned, no draft is made.</li>
+            <li>When the bank's interest and tax arrive, Import &amp; Reconcile matches them to this one entry, and <b>Update</b> corrects a cent of difference.</li>
+            <li>The Cash Flow Forecast projects interest by itself, so these templates are not added to it a second time.</li>
+          </ul>
         </Note>
         <Note>
           Set a template's <b>Number of installments</b> plus a separate <b>Installment Frequency</b> to turn
@@ -2612,6 +2627,13 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
               window that add up to the statement row exactly, or to all the statement rows of one day. Reconcile
               reconciles them all. When several statement rows of one day match together, each of them shows the whole
               sum (e.g. "−3.00 + −7.50 = −10.50; in Oikos: … = −10.50") and they are listed next to each other.</li>
+            <li><b>🔗 One entry in Oikos</b>: the other way round: two to four statement rows of one day that are one transaction,
+              such as interest and the tax on it, which you entered as one amount with two splits. <b>Reconcile</b> reconciles it once and imports
+              nothing. When an amount or the date differs, the row says what, and <b>Update</b> gives the transaction and its splits the
+              bank's amounts; a row that is no split yet is added as one, with the category you see on its line. Payee, memos and labels stay.</li>
+            <li><b>Match…</b>, in the Action of a 📒 row: when Oikos did not see that they belong together, tick the statement rows (up to four) that are this
+              transaction. They become <i>🔗</i> rows, with Reconcile or Update as above. <b>Undo this match</b> separates them again. Nothing changes before Apply.
+              The amount of a transfer or an investment's cash side cannot be changed from several rows: edit it where it belongs.</li>
           </ul>
           Delete is refused for a transfer, an investment's cash side and a margin entry (delete those in the Cash
           Register). After Apply, <b>Undo the deletes</b> puts the deleted transactions back. The list is then locked, so that nothing

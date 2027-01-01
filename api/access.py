@@ -111,6 +111,7 @@ RULES: list[Rule] = [
     _r("GET", r"^/api/recurring/(templates|drafts|recent-transactions|linked|subscriptions)$"),
     _r("GET", r"^/api/recurring/templates/\d+/splits$"),
     _r("GET", r"^/api/recurring/card-payment-preview$", query_account="card_id"),
+    _r("GET", r"^/api/recurring/interest-(preview|defaults)$", query_account="account_id"),
     _r("POST", r"^/api/recurring/templates$", write=True, body_accounts=True),
     _r("POST", r"^/api/recurring/templates/from-transaction/(?P<id>\d+)$", write=True, rows="tx_path"),
     _r("PUT", r"^/api/recurring/templates/(?P<id>\d+)$", write=True, body_accounts=True, rows="tpl_path"),

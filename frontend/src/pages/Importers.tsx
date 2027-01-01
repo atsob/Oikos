@@ -22,7 +22,7 @@ import {
   getBankAccounts, getAllAccounts, getImportProfiles, createImportProfile, deleteImportProfile,
   getPayeeRules, createPayeeRule, updatePayeeRule, deletePayeeRule,
   getBankPayees as getPayees, getBankCategories as getCategories, getPayeeCategoryUsage,
-  parseStatement, matchStatement, applyBankImport, getBalanceAt, undoImportDeletes, brokerReconcile, brokerReconcileApply,
+  parseStatement, matchStatement, matchRowsByHand, applyBankImport, getBalanceAt, undoImportDeletes, brokerReconcile, brokerReconcileApply,
   getReconciliationHistoryAccounts, getReconciliationHistory, ibFlexFetch, ibFlexParse, ibFlexImport, saveSecurityMappings,
   revtParse, revtImport, revsParse, revsImport, importFile,
   getImporterSettings, saveImporterSettings, getLinkedAccount,
@@ -143,6 +143,8 @@ function StatusBadge({ status, reconciled }: { status: string; reconciled?: bool
     cent_diff: 'bg-yellow-100 text-yellow-700',
     wrong_date: 'bg-yellow-100 text-yellow-700',
     split: 'bg-green-50 text-green-700',
+    combined: 'bg-green-100 text-green-700',
+    linked: 'bg-green-100 text-green-700',
     oikos_dup: 'bg-red-100 text-red-700',
     oikos_pending: 'bg-slate-100 text-slate-600',
     oikos_only: 'bg-orange-100 text-orange-700',
@@ -153,6 +155,7 @@ function StatusBadge({ status, reconciled }: { status: string; reconciled?: bool
     exists: '✅ Exists', matched: '✅ Matched', likely_dup: '⚠️ Likely Dup', possible_dup: '⚠️ Possible Dup',
     new: '🆕 New', ignored: '⏭️ Ignored',
     cent_diff: '≈ Cents off', wrong_date: '📅 Other date', split: '🧩 Split in Oikos',
+    combined: '🔗 One entry in Oikos', linked: '🔗 Matched by you',
     oikos_dup: '♊ Duplicate in Oikos', oikos_pending: '⏳ Not posted yet', oikos_only: '📒 Only in Oikos', oikos_later: '⏳ After this statement', in_oikos: '✅ In Oikos',
   }
   return (
@@ -301,11 +304,12 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
   const [stmtBalance, setStmtBalance] = useState<number | null>(null)
   const [stmtDate, setStmtDate] = useState<string | null>(null)
   const [emptyMsg, setEmptyMsg] = useState('')
+  const [linking, setLinking] = useState<{ idx: number; rows: number[] } | null>(null)   // a transaction being matched by hand, and the rows ticked
   const [autoNote, setAutoNote] = useState('')   // the note last filled in from a bank fetch
   // A new account starts over: rows fetched or parsed for the previous one must never be applied to it.
   const clearReview = () => {
     setStep(1); setParsedRows([]); setReviewRows([]); setPayeeAssign({}); setResult(null)
-    setStmtBalance(null); setStmtDate(null); setEmptyMsg(''); setReviewFilter(null); setManualBal('')
+    setStmtBalance(null); setStmtDate(null); setEmptyMsg(''); setReviewFilter(null); setManualBal(''); setLinking(null)
   }
   const changeAccount = (id: number) => {
     setAccountId(id || null)
@@ -396,6 +400,38 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
     return pays.length <= 1 ? `In Oikos: ${items}` : `Payments of this day ${pays.map(fmt2).join(' + ')} = ${total}; in Oikos: ${items} = ${total}`
   }
 
+  // Several statement rows that are one transaction in Oikos (status "combined"): what is done to one is done to all.
+  const groupOf = (r: Record<string, unknown>) => r.status === 'combined' ? reviewRows.filter(x => (r.split_of as number[]).includes(x._idx as number)) : [r]
+  const combinedNote = (r: Record<string, unknown>) =>
+    `In Oikos: ${r.match_date} · ${r.match_payee} ${fmt2(Number(r.match_amount))}; at the bank: ${(r.group_amounts as number[]).map(fmt2).join(' + ')} = ${fmt2(Number(r.group_total))}`
+  const combinedDiffers = (r: Record<string, unknown>) => !r.same_total || !r.same_splits || r.match_date !== r.group_date
+
+  const linkMut = useMutation({
+    mutationFn: (l: { idx: number; rows: number[] }) => {
+      const own = reviewRows.find(r => r._idx === l.idx)!
+      return matchRowsByHand({ account_id: accountId!, tx_id: Number(own.match_tx_id),
+        rows: reviewRows.filter(r => l.rows.includes(r._idx as number)).map(r => ({ _idx: r._idx, date: r.date, description: r.description, amount: r.amount })) })
+    },
+    onSuccess: (d, l) => {
+      const got = new Map(d.rows.map(r => [r._idx as number, r]))
+      setReviewRows(prev => {
+        const group = prev.filter(r => got.has(r._idx as number)).map(r => ({ ...r, ...got.get(r._idx as number) }))
+        return prev.flatMap(r => r._idx === l.idx ? [] : !got.has(r._idx as number) ? [r] : r._idx === group[0]._idx ? group : [])
+      })
+      setLinking(null); setReviewFilter(null)
+    },
+  })
+  const unlink = (r: Record<string, unknown>) => {
+    const ids = groupOf(r).map(g => g._idx), entry = r.entry as Record<string, unknown> | null
+    setReviewRows(prev => {
+      const next = Math.max(...prev.map(x => x._idx as number)) + 1
+      return prev.flatMap(x => {
+        const back = ids.includes(x._idx) ? { _idx: x._idx, date: x.date, description: x.description, amount: x.amount, payee: x.payee, status: 'new', action: 'Import', match_tx_id: null, already_reconciled: false } : x
+        return x._idx === ids[ids.length - 1] && entry ? [back, { ...entry, _idx: next }] : [back]
+      })
+    })
+  }
+
   const undoMut = useMutation({ mutationFn: (sid: number) => undoImportDeletes(sid),
     onSuccess: () => {
       qcReconcile.invalidateQueries({ queryKey: ['bank-accounts'] })
@@ -419,6 +455,11 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
           action: r.action,
           match_tx_id: r.match_tx_id,
           match_tx_ids: r.match_tx_ids ?? null,
+          // Several rows that are one transaction: its first row carries them all, with the whole's date and amount.
+          ...(r.status === 'combined' && !r.split_member && (r.action === 'Update' || r.action === 'Reconcile') ? {
+            date: r.group_date, amount: r.group_total,
+            combine: groupOf(r).map(g => ({ split_id: g.split_id ?? null, amount: g.amount, category_id: g.split_category_id ?? null })),
+          } : {}),
           already_reconciled: r.already_reconciled,
           payee_name: payeeAssign[r._idx as number]?.payee_name ?? '',
           category_id: payeeAssign[r._idx as number]?.category_id ?? null,
@@ -433,11 +474,14 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
   const locked = applied || applyMut.isPending
 
   const updateRow = (idx: number, field: string, value: unknown) => {
-    setReviewRows(prev => prev.map(r => r._idx === idx ? { ...r, [field]: value } : r))
+    const row = reviewRows.find(r => r._idx === idx)
+    const ids = field === 'action' && row ? groupOf(row).map(g => g._idx) : [idx]
+    setReviewRows(prev => prev.map(r => ids.includes(r._idx) ? { ...r, [field]: value } : r))
   }
 
-  const nMatched = reviewRows.filter(r => r.action === 'Reconcile').length
-  const nUpdate = reviewRows.filter(r => r.action === 'Update').length
+  const follows = (r: Record<string, unknown>) => r.status === 'combined' && !!r.split_member   // counted with the first row of its transaction
+  const nMatched = reviewRows.filter(r => r.action === 'Reconcile' && !follows(r)).length
+  const nUpdate = reviewRows.filter(r => r.action === 'Update' && !follows(r)).length
   // The matched app transaction has another date or amount than the statement row (Update would change it)
   const differs = (r: Record<string, unknown>) =>
     r.match_date !== r.date || Math.abs(Number(r.match_amount) - Number(r.amount)) >= 0.005
@@ -450,11 +494,12 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
     ['matched', '✅', 'matched', r => r.status === 'matched'],
     ['possible', '⚠️', 'possible dup / to update', r => ['possible_dup', 'cent_diff', 'wrong_date'].includes(String(r.status))],
     ['split', '🧩', 'split in Oikos', r => r.status === 'split'],
+    ...(reviewRows.some(r => r.status === 'combined' || r.status === 'linked') ? [['one', '🔗', 'matched to one entry', r => r.status === 'combined' || r.status === 'linked'] as [string, string, string, (r: Record<string, unknown>) => boolean]] : []),
     ['new', '🆕', 'new', r => r.status === 'new'],
     ['oikos', '📒', 'only in Oikos', r => isOikos(r) && !isLater(r)],
     ...(reviewRows.some(isLater) ? [['later', '⏳', 'after this statement', isLater] as [string, string, string, typeof isLater]] : []),
   ]
-  const groupColor: Record<string, string> = { matched: 'text-green-600', possible: 'text-yellow-600', split: 'text-green-700', new: 'text-blue-600', oikos: 'text-orange-600', later: 'text-slate-600' }
+  const groupColor: Record<string, string> = { matched: 'text-green-600', possible: 'text-yellow-600', split: 'text-green-700', one: 'text-green-700', new: 'text-blue-600', oikos: 'text-orange-600', later: 'text-slate-600' }
   const shownRows = reviewFilter ? reviewRows.filter(groups.find(g => g[0] === reviewFilter)![3]) : reviewRows
   const hovered = hoverIdx != null ? reviewRows.find(r => r._idx === hoverIdx) : undefined
   const relatedRow = (r: Record<string, unknown>) => hovered != null && r._idx !== hoverIdx && (r.twin_idx === hoverIdx
@@ -467,9 +512,10 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
   const effect = applied ? 0 : reviewRows.reduce((t, r) => {
     if (r.action === 'Import') return t + Number(r.amount)
     if (r.action === 'Delete') return t - Number(r.amount)
-    if (r.action === 'Update' && r.match_amount != null) {
-      const inNow = String(r.match_date) <= String(balDate), inAfter = String(r.date) <= String(balDate)
-      return t - (inNow ? Number(r.match_amount) : 0) + (inAfter ? Number(r.amount) : 0)
+    if (r.action === 'Update' && r.match_amount != null && !follows(r)) {
+      const whole = r.status === 'combined'
+      const inNow = String(r.match_date) <= String(balDate), inAfter = String(whole ? r.group_date : r.date) <= String(balDate)
+      return t - (inNow ? Number(r.match_amount) : 0) + (inAfter ? Number(whole ? r.group_total : r.amount) : 0)
     }
     return t
   }, 0)
@@ -477,6 +523,66 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
   const bankBal = stmtBalance ?? typedBal
   const afterBal = balAt.data ? Math.round((balAt.data.balance + effect) * 100) / 100 : null
   const balDiff = bankBal != null && afterBal != null ? Math.round((bankBal - afterBal) * 100) / 100 : null
+
+  // The category choice of a row: the payee's usual ones first
+  const categorySelect = (value: number | null, payee: string, onPick: (id: number | null) => void) => (
+    <select value={value ?? ''} onChange={e => onPick(e.target.value ? Number(e.target.value) : null)}
+      className="text-xs border border-slate-200 rounded px-1 py-0.5 w-40">
+        <option value="">(none)</option>
+        {(() => {
+          const cats = categories as Record<string, unknown>[]
+          const selectedPayee = payee
+          // Find top categories for the selected payee, then fall back to overall usage
+          const usageRows = (payeeCatUsage as Record<string, unknown>[])
+            .filter(u => String(u.payee_name ?? '') === selectedPayee)
+          const topIds = usageRows.map(u => Number(u.category_id))
+          const top = topIds.length > 0
+            ? topIds.slice(0, 8).map(id => cats.find(c => Number(c.id) === id)).filter(Boolean) as Record<string, unknown>[]
+            : cats.filter(c => Number(c.usage_count ?? 0) > 0).slice(0, 8)
+          const topIdSet = new Set(top.map(c => Number(c.id)))
+          const rest = cats.filter(c => !topIdSet.has(Number(c.id)))
+          const topLabel = topIds.length > 0 ? `── ${selectedPayee} ──` : '── Most used ──'
+          return <>
+            {top.length > 0 && <option disabled>{topLabel}</option>}
+            {top.map(c => <option key={`top-${c.id}`} value={c.id as number}>{c.name as string}</option>)}
+            {top.length > 0 && rest.length > 0 && <option disabled>── All ──</option>}
+            {rest.map(c => <option key={c.id as number} value={c.id as number}>{c.name as string}</option>)}
+          </>
+        })()}
+    </select>
+  )
+  // Match…: the statement rows still new, to tick the ones that are this transaction
+  const linkPanel = (own: Record<string, unknown>) => {
+    const open = reviewRows.filter(r => r.status === 'new'), picked = open.filter(r => linking!.rows.includes(r._idx as number))
+    const sum = picked.reduce((t, r) => t + Math.round(Number(r.amount) * 100), 0) / 100, off = Math.round((sum - Number(own.amount)) * 100) / 100
+    return (
+      <tr key={`link-${own._idx}`} className="border-b border-slate-100 bg-slate-50">
+        <td colSpan={7} className="py-2 px-3">
+          <div className="text-slate-600 mb-1">Which rows of the statement are this transaction ({fmt2(Number(own.amount))})? Tick one, or up to four that belong together, such as interest and its tax.</div>
+          <div className="max-h-48 overflow-y-auto space-y-0.5">
+            {open.map(r => {
+              const on = linking!.rows.includes(r._idx as number)
+              return (
+                <label key={r._idx as number} className="flex items-center gap-2">
+                  <input type="checkbox" className="rounded" checked={on} disabled={!on && picked.length >= 4}
+                    onChange={() => setLinking(l => l && { ...l, rows: on ? l.rows.filter(i => i !== r._idx) : [...l.rows, r._idx as number] })} />
+                  <span className="whitespace-nowrap">{r.date as string}</span>
+                  <span className="truncate max-w-[320px]">{r.description as string}</span>
+                  <span className={`font-mono ${Number(r.amount) < 0 ? 'text-red-600' : 'text-green-600'}`}>{fmt2(Number(r.amount))}</span>
+                </label>
+              )
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 mt-2">
+            <Button size="sm" disabled={!picked.length || linkMut.isPending} onClick={() => linkMut.mutate(linking!)}>Match</Button>
+            <Button size="sm" variant="secondary" onClick={() => setLinking(null)}>Cancel</Button>
+            {picked.length > 0 && <span className={off ? 'text-amber-700' : 'text-green-700'}>Ticked: {fmt2(sum)}{off ? `, ${fmt2(off)} from the one in Oikos. After Match, Update can correct it.` : ', the same amount'}</span>}
+            {linkMut.isError && <span className="text-red-600">{apiErrorMsg(linkMut.error)}</span>}
+          </div>
+        </td>
+      </tr>
+    )
+  }
 
   return (
     <div className="space-y-6">
@@ -612,7 +718,7 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
                   </tr>
                 </thead>
                 <tbody>
-                  {shownRows.map(r => (
+                  {shownRows.flatMap(r => [(
                     <tr key={r._idx as number} onMouseEnter={() => setHoverIdx(r._idx as number)} onMouseLeave={() => setHoverIdx(null)}
                       className={`border-b border-slate-100 ${relatedRow(r) ? 'bg-sky-100' : isOikos(r) && !isLater(r) ? 'bg-orange-50/60 hover:bg-orange-100/60' : 'hover:bg-slate-50'}`}>
                       <td className="py-1 px-2 whitespace-nowrap">
@@ -634,7 +740,20 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
                         {r.status === 'split' && (
                           <div className="text-[11px] text-slate-500 truncate" title={splitNote(r)}>{splitNote(r)}</div>
                         )}
-                        {!isOikos(r) && r.status !== 'split' && r.match_tx_id != null && differs(r) && (
+                        {r.status === 'combined' && !r.split_member && (
+                          <div className={`text-[11px] ${combinedDiffers(r) ? 'text-amber-700' : 'text-slate-500'}`}>
+                            {combinedNote(r)}
+                            {!r.same_total && !r.can_update && <> · Oikos cannot change it here: {r.update_why as string}.</>}
+                          </div>
+                        )}
+                        {r.status === 'combined' && !!r.can_update && (r.split_id == null
+                          ? <div className="text-[11px] text-amber-700">Not a split in Oikos yet{r.action === 'Update' ? ': Update adds it' : ''}</div>
+                          : Math.abs(Number(r.split_amount) - Number(r.amount)) >= 0.005 && (
+                            <div className="text-[11px] text-amber-700">Split in Oikos: {r.split_category as string} {fmt2(Number(r.split_amount))}{r.action === 'Update' ? ` → ${fmt2(Number(r.amount))}` : ''}</div>))}
+                        {(r.status === 'combined' || r.status === 'linked') && !r.split_member && !applied && (
+                          <button type="button" className="text-[11px] text-blue-600 hover:underline" onClick={() => unlink(r)}>Undo this match</button>
+                        )}
+                        {!isOikos(r) && r.status !== 'split' && r.status !== 'combined' && r.match_tx_id != null && differs(r) && (
                           <div className="text-[11px] text-slate-500 truncate" title="The transaction in Oikos it was matched to">
                             In Oikos:{' '}
                             <span className={r.match_date !== r.date ? 'text-amber-600 font-semibold' : ''}>{r.match_date as string}</span>{' · '}
@@ -650,14 +769,19 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
                       <td className="py-1 px-2"><StatusBadge status={r.status as string}
                         reconciled={r.status !== 'new' ? Boolean(r.already_reconciled) : undefined} /></td>
                       <td className="py-1 px-2">
-                        {isLater(r) ? <span className="text-slate-300">—</span> : <select
-                          value={r.action as string}
-                          onChange={e => updateRow(r._idx as number, 'action', e.target.value)}
+                        {isLater(r) ? <span className="text-slate-300">—</span> : follows(r) ? <span className="text-slate-500 whitespace-nowrap">with the row above</span> : <select
+                          value={linking?.idx === r._idx ? 'Match…' : r.action as string}
+                          onChange={e => {
+                            if (e.target.value === 'Match…') { linkMut.reset(); setLinking({ idx: r._idx as number, rows: [] }); return }
+                            if (linking?.idx === r._idx) setLinking(null)
+                            updateRow(r._idx as number, 'action', e.target.value)
+                          }}
                           className="text-xs border border-slate-200 rounded px-1 py-0.5"
-                          title={r.action === 'Update' ? 'Give the transaction in Oikos the date and amount of this statement row, then reconcile it'
+                          title={r.action === 'Update' ? r.status === 'combined' ? 'Give the transaction in Oikos and its splits the amounts of these statement rows, then reconcile it' : 'Give the transaction in Oikos the date and amount of this statement row, then reconcile it'
                             : r.action === 'Delete' ? 'Delete this transaction from Oikos (Undo is offered after Apply)' : undefined}
                         >
-                          {(isOikos(r) ? ['Keep', 'Delete']
+                          {(isOikos(r) ? ['Keep', ...(reviewRows.some(x => x.status === 'new') ? ['Match…'] : []), 'Delete']
+                            : r.status === 'combined' ? ['Reconcile', ...(r.can_update && combinedDiffers(r) ? ['Update'] : []), 'Import', 'Skip']
                             : r.status === 'split' ? ['Reconcile', 'Import', 'Skip']
                             : r.match_tx_id == null ? ['Import', 'Skip']
                             : differs(r) ? ['Reconcile', 'Update', 'Import', 'Skip'] : ['Reconcile', 'Import', 'Skip'])
@@ -682,39 +806,14 @@ function ImportReconcileTab({ startAccountId = null, startFromBank = false, star
                       </td>
                       <td className="py-1 px-2">
                         {r.action === 'Import' && (
-                          <select
-                            value={payeeAssign[r._idx as number]?.category_id ?? ''}
-                            onChange={e => setPayeeAssign(prev => ({
-                              ...prev, [r._idx as number]: { ...prev[r._idx as number], category_id: e.target.value ? Number(e.target.value) : null }
-                            }))}
-                            className="text-xs border border-slate-200 rounded px-1 py-0.5 w-40"
-                          >
-                            <option value="">(none)</option>
-                            {(() => {
-                              const cats = categories as Record<string, unknown>[]
-                              const selectedPayee = payeeAssign[r._idx as number]?.payee_name ?? ''
-                              // Find top categories for the selected payee, then fall back to overall usage
-                              const usageRows = (payeeCatUsage as Record<string, unknown>[])
-                                .filter(u => String(u.payee_name ?? '') === selectedPayee)
-                              const topIds = usageRows.map(u => Number(u.category_id))
-                              const top = topIds.length > 0
-                                ? topIds.slice(0, 8).map(id => cats.find(c => Number(c.id) === id)).filter(Boolean) as Record<string, unknown>[]
-                                : cats.filter(c => Number(c.usage_count ?? 0) > 0).slice(0, 8)
-                              const topIdSet = new Set(top.map(c => Number(c.id)))
-                              const rest = cats.filter(c => !topIdSet.has(Number(c.id)))
-                              const topLabel = topIds.length > 0 ? `── ${selectedPayee} ──` : '── Most used ──'
-                              return <>
-                                {top.length > 0 && <option disabled>{topLabel}</option>}
-                                {top.map(c => <option key={`top-${c.id}`} value={c.id as number}>{c.name as string}</option>)}
-                                {top.length > 0 && rest.length > 0 && <option disabled>── All ──</option>}
-                                {rest.map(c => <option key={c.id as number} value={c.id as number}>{c.name as string}</option>)}
-                              </>
-                            })()}
-                          </select>
+                          categorySelect(payeeAssign[r._idx as number]?.category_id ?? null, payeeAssign[r._idx as number]?.payee_name ?? '',
+                            id => setPayeeAssign(prev => ({ ...prev, [r._idx as number]: { ...prev[r._idx as number], category_id: id } })))
                         )}
+                        {r.status === 'combined' && r.action === 'Update' && (r.split_id != null ? <span className="text-slate-500">{r.split_category as string}</span>
+                          : categorySelect(r.split_category_id as number | null, String(r.match_payee ?? ''), id => updateRow(r._idx as number, 'split_category_id', id)))}
                       </td>
                     </tr>
-                  ))}
+                  ), ...(linking?.idx === r._idx && !locked ? [linkPanel(r)] : [])])}
                 </tbody>
               </table>
             </div>

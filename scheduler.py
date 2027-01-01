@@ -661,13 +661,13 @@ def _plan_reminders_job():
 
 
 def _credit_card_payments_job():
-    """Recalculate every credit-card payment template's amount from its card's latest statement."""
-    logging.info("Running credit-card payment amounts refresh…")
+    """Recalculate the amount of every credit-card payment template and of every interest payment template."""
+    logging.info("Running card payment and interest amounts refresh…")
     try:
-        from database.card_statements import refresh_card_payment_templates
-        res = refresh_card_payment_templates()
+        from database.interest_payments import refresh_calculated_templates
+        res = refresh_calculated_templates()
         for line in res["details"]:
-            logging.info(f"Card payment: {line}")
+            logging.info(f"Calculated amount: {line}")
         msg = f"{res['updated']} updated, {res['unchanged']} unchanged" + (f", {res['skipped']} skipped" if res["skipped"] else "")
         _record_job("credit_card_payments", "error" if res["skipped"] else "success", msg + (": " + "; ".join(res["details"][:3]) if res["skipped"] else ""))
     except Exception as e:

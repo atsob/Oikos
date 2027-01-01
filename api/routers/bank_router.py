@@ -291,6 +291,20 @@ def match_statement(data: dict):
                                   _date.fromisoformat(data["today"]) if data.get("today") else None, **known)
 
 
+@router.post("/match-rows")
+def match_rows(data: dict):
+    """Import & Reconcile, matched by hand: {account_id, tx_id, rows: [{_idx, date, description, amount}]} -> {rows: the same rows
+    with their match}. Nothing is changed: that is for Apply."""
+    from data import bank_match as bm
+    with get_db() as conn:
+        try:
+            return {"rows": bm.match_by_hand(conn.cursor(), int(data["account_id"]), int(data["tx_id"]), data.get("rows") or [])}
+        except (KeyError, TypeError):
+            raise HTTPException(400, "account_id, tx_id and rows are required")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+
 @router.post("/suggest-payees")
 def suggest_payees(data: dict):
     """Payee and category for the new rows of Import & Reconcile, from what the same or a similar bank text was given before.
@@ -812,6 +826,9 @@ def apply_import(data: dict):
           # Keep / Delete: a transaction in Oikos that is not in the statement (match_tx_id), left alone or deleted.
         match_tx_id: int | null,
         match_tx_ids: [int] | null,   # Reconcile of a split receipt: the Oikos transactions that add up to this row
+        combine: [{split_id, amount, category_id}] | null,
+          # Several statement rows that are the one transaction match_tx_id. Update gives each split the amount of its row
+          # (split_id null: a new split); date and amount are then those of the whole.
         already_reconciled: bool,
         payee_name: str | null,
         category_id: int | null,
@@ -850,7 +867,7 @@ def apply_import(data: dict):
                 ids = row.get("match_tx_ids") or ([row["match_tx_id"]] if row.get("match_tx_id") else [])
                 if ids and not row.get("already_reconciled"):
                     reconcile_ids.extend(int(i) for i in ids)
-                if len(ids) == 1:
+                if len(ids) == 1 and not row.get("combine"):      # the text of one part says nothing about the whole
                     taught.append({**row, "tx_id": int(ids[0])})
             elif action == "Delete":
                 tx_id = row.get("match_tx_id")
@@ -870,7 +887,8 @@ def apply_import(data: dict):
                     continue
                 cur.execute("SAVEPOINT upd")
                 try:
-                    msg = _update_from_statement(cur, int(tx_id), row["date"], float(row["amount"]))
+                    msg = (_update_combined(cur, int(tx_id), account_id, row["date"], row["combine"]) if row.get("combine")
+                           else _update_from_statement(cur, int(tx_id), row["date"], float(row["amount"])))
                     cur.execute("RELEASE SAVEPOINT upd")
                     updated_count += 1
                     if msg:
@@ -975,6 +993,36 @@ def apply_import(data: dict):
     return {"reconciled": len(reconcile_ids), "imported": imported_count, "updated": updated_count,
             "confirmed_drafts": confirmed_drafts,
             "deleted": len(deleted), "session_id": session_id, "errors": errors}
+
+
+def _update_combined(cur, tx_id: int, account_id: int, new_date: str, parts: list[dict]) -> str:
+    """Import & Reconcile's Update of a transaction the bank booked as several rows: every split takes the amount of its row, a row
+    without one becomes a new split, and the transaction takes their sum (and the bank's date). Payee, memos and labels stay."""
+    from database.margin import refuse_if_managed
+    cur.execute("""SELECT Date::text, Total_Amount, Transfers_Id, EXISTS (SELECT 1 FROM Investments i WHERE i.Transactions_Id = t.Transactions_Id)
+                   FROM Transactions t WHERE Transactions_Id = %s AND Accounts_Id = %s""", (tx_id, account_id))
+    r = cur.fetchone()
+    if r is None:
+        raise ValueError("the transaction is no longer in this account")
+    if r[2] or r[3]:
+        raise ValueError("not changed, it is a transfer or the cash side of an investment: edit it in the Cash Register")
+    cur.execute("SELECT Splits_Id FROM Splits WHERE Transactions_Id = %s AND COALESCE(Amount, 0) <> 0", (tx_id,))
+    if {s[0] for s in cur.fetchall()} != {int(p["split_id"]) for p in parts if p.get("split_id")}:
+        raise ValueError("not changed, its splits were edited in the meantime: fetch or upload the statement again")
+    amounts = [round(float(p["amount"]), 2) for p in parts]
+    total = round(sum(amounts), 2)
+    changes = {k: v for k, v, old in (("date", new_date, r[0]), ("total_amount", total, round(float(r[1] or 0), 2))) if v != old}
+    refuse_if_managed(cur, [tx_id], set(changes) | {"total_amount"})
+    if changes:
+        cur.execute(f"UPDATE Transactions SET {', '.join(f'{k} = %s' for k in changes)} WHERE Transactions_Id = %s",
+                    [*changes.values(), tx_id])
+    for p, amount in zip(parts, amounts):
+        if p.get("split_id"):
+            cur.execute("UPDATE Splits SET Amount = %s WHERE Splits_Id = %s AND Amount IS DISTINCT FROM %s", (amount, int(p["split_id"]), amount))
+        else:
+            cur.execute("INSERT INTO Splits (Transactions_Id, Categories_Id, Amount) VALUES (%s, %s, %s)",
+                        (tx_id, int(p["category_id"]) if p.get("category_id") else None, amount))
+    return ""
 
 
 def _update_from_statement(cur, tx_id: int, new_date: str, new_amount: float) -> str:

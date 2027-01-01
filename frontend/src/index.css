@@ -182,6 +182,8 @@ html.dark [class*="bg-red-50/"]   { background-color: #2d0a0a !important; }
 html.dark [class*="bg-blue-50/"]  { background-color: #191444 !important; }
 html.dark [class*="bg-green-50/"] { background-color: #052e16 !important; }
 html.dark [class*="bg-slate-50/"] { background-color: #1e293b !important; }
+html.dark .bg-orange-50\/60 { background-color: #2e1a10 !important; }
+html.dark .hover\:bg-orange-100\/60:hover { background-color: #43230f !important; }
 
 /* Badge/pill backgrounds (bg-COLOR-100 + text-COLOR-700) — the -100 tint never
    got a dark-mode pairing, so once the 700-weight text above was lightened for

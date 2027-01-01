@@ -94,7 +94,7 @@ def build_account_alerts(conn, today: _dt.date, cutoff: _dt.date, acct_ids, min_
                rt.Total_Occurrences AS total_occ, rt.Installment_Frequency AS inst_freq, rt.End_Date AS end_date,
                rt.Is_Card_Payment AS card_payment
         FROM Recurring_Templates rt LEFT JOIN Payees py ON py.Payees_Id = rt.Payees_Id
-        WHERE rt.Active = TRUE AND (rt.End_Date IS NULL OR rt.End_Date >= CURRENT_DATE)
+        WHERE rt.Active = TRUE AND NOT rt.Is_Interest AND (rt.End_Date IS NULL OR rt.End_Date >= CURRENT_DATE)
     """, conn)
     card_ids = sorted({int(t) for t, cp in zip(tmpl["target"], tmpl["card_payment"]) if cp and pd.notna(t)})
 
