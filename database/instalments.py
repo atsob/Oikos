@@ -191,6 +191,42 @@ def _overdue_pending(cur, today: date) -> list[dict]:
             for r in rows]
 
 
+# ── the whole plan, for the price of what was bought ─────────────────────────────────────────────
+
+def plan(tx_id: int) -> dict | None:
+    """The instalments `tx_id` is one of, paid and still to come, and what they add up to; None when it is not one.
+
+    Those not in Oikos (`missing`) are counted at the usual amount, so that one entry "01/24" already gives the price."""
+    with get_db() as conn, conn.cursor() as cur:
+        one = _read(cur, "WHERE t.Transactions_Id = %s", (tx_id,))
+        got = parse(one[0]["description"]) if one else None
+        if got is None or not one[0]["amount"]:
+            return None
+        one, (base, _n, total) = one[0], got
+        if one["payees_id"] is None and not base:
+            return None
+        rows = []
+        for r in _read(cur, """WHERE t.Payees_Id IS NOT DISTINCT FROM %s AND a.Currencies_Id IS NOT DISTINCT FROM (SELECT x.Currencies_Id FROM Accounts x WHERE x.Accounts_Id = %s)
+                                AND t.Total_Amount * %s > 0 ORDER BY t.Date, t.Transactions_Id""",
+                       (one["payees_id"], one["accounts_id"], 1 if one["amount"] > 0 else -1)):
+            p = parse(r["description"])
+            if p and p[0].lower() == base.lower() and p[2] == total:
+                r["n"], r["m"] = p[1], p[2]
+                rows.append(r)
+    run = next(x for x in _runs(rows) if any(r["id"] == tx_id for r in x))
+    first, last = run[0], run[-1]
+    if len(run) == 1:                                                 # "Dinner 03/12" booked on the 5th: a date
+        near = [date(y, total, first["n"]) for y in (first["date"].year - 1, first["date"].year) if total <= 12 and first["n"] <= 28]
+        if first["n"] != 1 or any(0 <= (first["date"] - d).days <= 15 for d in near):
+            return None
+    elif len({r["n"] for r in run}) < 2 or abs(last["n"] - first["n"]) > 1.5 * len(run) + 1:
+        return None
+    amounts = [round(abs(r["amount"]), 2) for r in run]
+    usual, missing = round(median(amounts), 2), max(0, total - len(run))
+    return {"count": max(total, len(run)), "missing": missing, "each": usual, "equal": len(set(amounts)) == 1, "total": round(sum(amounts) + missing * usual, 2),
+            "currency": one["currency"] or "EUR", "first_date": first["date"].isoformat() if first["n"] == 1 else None, "name": base}
+
+
 # ── what the user closed ─────────────────────────────────────────────────────────────────────────
 
 def _ensure_table(cur) -> None:

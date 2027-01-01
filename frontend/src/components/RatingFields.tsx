@@ -70,7 +70,7 @@ export function RatingFields({ kind, saved, form, set }: { kind: 'institution' |
             <tbody>
               {history.map((h, i) => (
                 <tr key={h.id} className="border-t border-slate-100">
-                  <td className="py-1">{h.valid_from ? fmtDate(h.valid_from) : 'Before'}</td>
+                  <td className="py-1">{h.valid_from ? fmtDate(h.valid_from) : 'Before'}{h.source && <a href={h.source} target="_blank" rel="noopener noreferrer" aria-label="Open the article" title="The article it came from" className="ml-1 inline-block align-middle text-blue-600 hover:text-blue-800"><ExternalLink size={11} /></a>}</td>
                   {AGENCIES.map(([k]) => <td key={k}>{h[k] ?? '—'}</td>)}
                   <td className="text-right">{i > 0 && isAdmin && <button type="button" aria-label="Remove this earlier rating" className="p-1 text-slate-400 hover:text-red-600" onClick={() => void remove(h.id)}><Trash2 size={12} /></button>}</td>
                 </tr>

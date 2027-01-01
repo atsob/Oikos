@@ -290,6 +290,9 @@ export const getInventory = (): Promise<{ items: InventoryItem[]; statuses: stri
 export const saveInventoryItem = (data: Record<string, unknown>, id?: number): Promise<{ id: number }> =>
   (id ? api.put(`/inventory/items/${id}`, data) : api.post('/inventory/items', data)).then(r => r.data)
 export const deleteInventoryItem = (id: number) => api.delete(`/inventory/items/${id}`).then(r => r.data)
+// A purchase paid in instalments: all of them, with those still to come. Null for any other transaction.
+export interface PurchasePlan { count: number; missing: number; each: number; equal: boolean; total: number; currency: string; first_date: string | null; name: string }
+export const getPurchasePlan = (txId: number): Promise<PurchasePlan | null> => api.get(`/inventory/purchase-plan/${txId}`).then(r => r.data.plan)
 export const readShopPrice = (id: number): Promise<{ result: string }> => api.post(`/inventory/items/${id}/price-check`).then(r => r.data)
 export const typeShopPrice = (id: number, price: string | null) => api.post(`/inventory/items/${id}/price`, { price }).then(r => r.data)
 export const reviewShopPrices = (ids: number[], use: boolean) => api.post('/inventory/prices/review', { ids, use }).then(r => r.data)
@@ -540,9 +543,12 @@ export const upsertCategory = (data: Record<string, unknown>) =>
 export const upsertInstitution = (data: Record<string, unknown>) =>
   api.post('/static-data/institutions', data).then(r => r.data)
 
-export interface RatingHistoryRow { id: number; moodys: string | null; sp: string | null; fitch: string | null; valid_from: string | null }
+export interface RatingHistoryRow { id: number; moodys: string | null; sp: string | null; fitch: string | null; valid_from: string | null; source: string | null }
 export const getRatingsHistory = (kind: 'institution' | 'issuer', id: number): Promise<RatingHistoryRow[]> =>
   api.get('/static-data/ratings-history', { params: { kind, id } }).then(r => r.data)
+// The new rating a headline gives, on a Rating news alert (database/rating_headlines.py)
+export interface RatingSuggestion { kind: 'institution' | 'issuer'; id: number; name: string; agency: 'moodys' | 'sp' | 'fitch'; label: string; old: string | null; new: string; steps: number; since: string; url: string | null }
+export const saveRatingFromNews = (s: RatingSuggestion, key: string) => api.post('/static-data/ratings-suggestion', { ...s, key }).then(r => r.data)
 export const deleteRatingsHistory = (id: number) =>
   api.delete(`/static-data/ratings-history/${id}`).then(r => r.data)
 

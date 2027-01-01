@@ -2,7 +2,7 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from api.routers.files import delete_file, send_file, take_file
-from database import attachments as A, inventory as I
+from database import attachments as A, instalments, inventory as I
 
 router = APIRouter()
 
@@ -35,6 +35,12 @@ def change(item_id: int, data: dict):
 def delete(item_id: int):
     _run(I.delete, item_id)
     return {"deleted": item_id}
+
+
+@router.get("/purchase-plan/{tx_id}")
+def purchase_plan(tx_id: int):
+    """What a purchase paid in instalments costs in all; `plan` is null for any other transaction."""
+    return {"plan": instalments.plan(tx_id)}
 
 
 @router.post("/items/{item_id}/price-check")

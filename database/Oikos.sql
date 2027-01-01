@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS Credit_Rating_History (
     Fitch             VARCHAR(4),
     Valid_From        DATE,
     Recorded_At       TIMESTAMPTZ DEFAULT NOW(),
+    Source            TEXT,         -- the article, when the rating came from a headline
     CHECK (num_nonnulls(Institutions_Id, Issuers_Id) = 1)
 );
 

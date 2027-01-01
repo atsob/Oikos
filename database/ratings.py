@@ -2,7 +2,8 @@
 
 No free source gives Moody's, S&P and Fitch ratings to a program, so they are typed in. This module keeps when each was last checked and where, what the
 ratings were before (Credit_Rating_History, which Net Worth → Credit Rating uses for a past date), and raises two alerts: ratings not checked for a while,
-and headlines in the News feed about an upgrade, a downgrade or a changed outlook.
+and headlines in the News feed about an upgrade, a downgrade or a changed outlook. Where a headline gives the new rating (database/rating_headlines.py) the alert
+suggests it, and `use` saves it when the user says so.
 
 History: nothing is stored until a rating changes. Then the old ratings get a row without a date ("from the start") and the new ones a row with the day they
 changed, so the newest row always equals the ratings on the institution or issuer itself.
@@ -54,26 +55,54 @@ def before_save(cur, kind: str, item_id, new: tuple, data: dict) -> dict:
     return {"Ratings_Checked": checked, "Ratings_Source": source}
 
 
-def _record(cur, pk: str, item_id, old: tuple, new: tuple, since: date):
+def _record(cur, pk: str, item_id, old: tuple, new: tuple, since: date, source: str | None = None):
     cur.execute(f"SELECT COUNT(*), MAX(Valid_From) FROM Credit_Rating_History WHERE {pk} = %s", (item_id,))
     count, last = cur.fetchone()
-    insert = f"INSERT INTO Credit_Rating_History ({pk}, Moodys, S_P, Fitch, Valid_From) VALUES (%s, %s, %s, %s, %s)"
+    insert = f"INSERT INTO Credit_Rating_History ({pk}, Moodys, S_P, Fitch, Valid_From, Source) VALUES (%s, %s, %s, %s, %s, %s)"
     if not count:
         if not any(old):
             return                          # rated for the first time in Oikos: there is no earlier rating to keep
-        cur.execute(insert, (item_id, *old, None))
+        cur.execute(insert, (item_id, *old, None, None))
     elif last and since < last:
         raise ValueError(f"The ratings already changed on {last.strftime('%d/%m/%Y')}: the new change cannot be earlier")
     cur.execute(f"DELETE FROM Credit_Rating_History WHERE {pk} = %s AND Valid_From = %s", (item_id, since))
-    cur.execute(insert, (item_id, *new, since))
+    cur.execute(insert, (item_id, *new, since, source))
+
+
+def use(kind: str, item_id: int, agency: str, old: str | None, new: str, since: str, url: str | None) -> None:
+    """Save a rating suggested by a headline, with its day and address. `Ratings_Checked` stays: one agency's news is not a check of all three."""
+    from database.rating_headlines import AGENCIES
+    if kind not in KINDS or agency not in AGENCIES:
+        raise ValueError("Unknown choice")
+    table, pk = KINDS[kind]
+    column = {"moodys": "Moodys", "sp": "S_P", "fitch": "Fitch"}[agency]
+    url = url if re.match(r"https?://\S+$", url or "") else None
+    day = _day(since, "The day the rating changed") or date.today()
+    with db.get_db() as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT 1 FROM Credit_Ratings_LT WHERE {column} = %s", (new,))
+        if not cur.fetchone():
+            raise ValueError("Unknown rating")
+        cur.execute(f"SELECT Moodys, S_P, Fitch, Ratings_Source FROM {table} WHERE {pk} = %s FOR UPDATE", (item_id,))
+        row = cur.fetchone()
+        if not row:
+            raise LookupError("It does not exist any more. Refresh the page.")
+        was, place = tuple(row[:3]), list(AGENCIES).index(agency)
+        if was[place] != (old or None):
+            raise ValueError("The rating was changed in the meantime. Refresh the page.")
+        now = was[:place] + (new,) + was[place + 1:]
+        cur.execute(f"SELECT MAX(Valid_From) FROM Credit_Rating_History WHERE {pk} = %s", (item_id,))
+        last = cur.fetchone()[0]
+        _record(cur, pk, item_id, was, now, max(day, last) if last else day, url)
+        source = row[3] or (url if url and len(url) <= 500 else None)
+        cur.execute(f"UPDATE {table} SET {column} = %s, Ratings_Source = %s WHERE {pk} = %s", (new, source, item_id))
 
 
 def history(kind: str, item_id: int) -> list[dict]:
     pk = KINDS[kind][1]
     with db.get_db() as conn, conn.cursor() as cur:
-        cur.execute(f"""SELECT Rating_History_Id, Moodys, S_P, Fitch, Valid_From::text FROM Credit_Rating_History
+        cur.execute(f"""SELECT Rating_History_Id, Moodys, S_P, Fitch, Valid_From::text, Source FROM Credit_Rating_History
                         WHERE {pk} = %s ORDER BY Valid_From DESC NULLS LAST""", (item_id,))
-        return [dict(zip(("id", "moodys", "sp", "fitch", "valid_from"), r)) for r in cur.fetchall()]
+        return [dict(zip(("id", "moodys", "sp", "fitch", "valid_from", "source"), r)) for r in cur.fetchall()]
 
 
 def delete_history(row_id: int):
@@ -118,6 +147,11 @@ _COMMON = set("""the and bank banks holding holdings group company corp corporat
     industry energy real estate water supply insurance invest investment investments securities markets motor data media network networks interactive brokers thessaloniki""".split())
 
 
+def telling_word(name: str) -> str | None:
+    words = [w for w in re.findall(r"[^\W\d_]+", name.lower()) if len(w) > 2]
+    return next((w for w in words if w not in _COMMON), words[0] if words else None)
+
+
 def about(title: str, name: str, ticker: str | None = None) -> bool:
     """Whether a headline names this company: a telling word of its name, all the words when none is telling, or its ticker."""
     words = [w for w in re.findall(r"[^\W\d_]+", name.lower()) if len(w) > 2]
@@ -139,7 +173,7 @@ def _subjects(cur) -> list[dict]:
     first = lambda n: next((w for w in re.findall(r"[^\W\d_]+", n.lower()) if len(w) > 2 and w not in _COMMON), n)  # noqa: E731
     rated = {first(n) for _, n, _, r in banks if r}
     banks = [b for b in banks if b[3] or first(b[1]) not in rated]
-    out = [{"id": f"institution:{i}", "source": ("Institution", i), "name": n, "ticker": None, "checked": c,
+    out = [{"id": f"institution:{i}", "source": ("Institution", i), "name": n, "ticker": None, "checked": c, "kept": ("institution", i),
             "target": {"link": f"/static-data?tab=Institutions&edit={i}"}} for i, n, c, _ in banks]
     cur.execute("""SELECT s.Securities_Id, s.Securities_Name, s.Ticker, s.Securities_Type::text, s.ISIN, s.Sector,
                           iss.Issuers_Id, iss.Issuers_Name, iss.Country, iss.Is_Government, iss.Ratings_Checked
@@ -154,14 +188,15 @@ def _subjects(cur) -> list[dict]:
             country = COUNTRIES.get(country or isin_country(isin) or "")
             if country and country not in seen:
                 seen.add(country)
-                out.append({"id": f"state:{country}", "source": None, "name": country, "ticker": None, "checked": checked,
+                out.append({"id": f"state:{country}", "source": None, "name": country, "ticker": None, "checked": checked, "kept": ("issuer", iss) if iss else None,
                             "target": {"link": f"/static-data?tab=Issuers&edit={iss}"} if iss else {"securities_id": sid}})
             continue
         # two listings of one company would give the alert twice
         who = f"issuer:{iss}" if iss else f"security:{name.split('(')[0].strip().lower()}"
         if who not in seen:
             seen.add(who)
-            out.append({"id": f"security:{sid}", "source": ("Security", sid), "name": iss_name or name, "ticker": ticker, "checked": checked, "target": {"securities_id": sid}})
+            out.append({"id": f"security:{sid}", "source": ("Security", sid), "name": iss_name or name, "ticker": ticker, "checked": checked,
+                        "kept": ("issuer", iss) if iss else None, "target": {"securities_id": sid}})
     return out
 
 
@@ -171,37 +206,56 @@ def _state_named(title: str, country: str) -> bool:
                           rf"|\b{re.escape(country)}['’]s\s+(?:\w+\s+){{0,2}}(?:credit|sovereign|rating|outlook)|\b{re.escape(country)}\s+(?:up-?graded|down-?graded)", title, re.I))
 
 
+def _kept(cur) -> tuple[dict, dict]:
+    """The ratings of every institution and issuer, and the place of each rating in its agency's scale (1 = best)."""
+    now = {}
+    for kind, (table, pk) in KINDS.items():
+        cur.execute(f"SELECT {pk}, Moodys, S_P, Fitch FROM {table}")
+        now.update({(kind, i): {"moodys": m, "sp": s, "fitch": f} for i, m, s, f in cur.fetchall()})
+    cur.execute("SELECT Credit_Ratings_LT_Id, Moodys, S_P, Fitch FROM Credit_Ratings_LT")
+    rows = cur.fetchall()
+    return now, {a: {r[n]: r[0] for r in rows} for n, a in enumerate(("moodys", "sp", "fitch"), 1)}
+
+
 def get_news_alerts() -> list[dict]:
-    """One alert for each rating event in the headlines of the last month. Headlines within a week of each other are one event. Entering the rating, or
-    marking it checked, on or after the day of the last headline clears it."""
+    """One alert for each rating event in the headlines of the last month. Headlines about the same agency within a week of each other are one event. Entering the
+    rating, or marking it checked, on or after the day of the last headline clears it."""
+    from database.rating_headlines import agencies, suggestion
     today = date.today()
     with db.get_db() as conn, conn.cursor() as cur:
-        cur.execute("""SELECT Source_Type, Source_Id, Title, Published_At::date FROM News_Items
+        cur.execute("""SELECT Source_Type, Source_Id, Title, Published_At::date, Url FROM News_Items
                        WHERE Published_At >= %s AND Published_At < NOW() + INTERVAL '1 day' AND Title ~* 'moody|fitch|s&p|standard (&|and) poor|dbrs'
                        ORDER BY Published_At""", (today - timedelta(days=2 * NEWS_DAYS),))
         news = [r for r in cur.fetchall() if _RATING_NEWS.search(r[2])]
         subjects = _subjects(cur) if news else []
+        now, scale = _kept(cur) if news else ({}, {})
     out = []
     for s in subjects:
         if s["source"]:
             # a bank is often named in the news of another one ("Fitch upgrades Eurobank and Alpha Bank")
-            mine = [(t, d) for kind, i, t, d in news if (s["source"][0] == "Institution" or (kind, i) == s["source"]) and about(t, s["name"], s["ticker"])]
+            mine = [(t, d, u) for kind, i, t, d, u in news if (s["source"][0] == "Institution" or (kind, i) == s["source"]) and about(t, s["name"], s["ticker"])]
         else:
-            mine = [(t, d) for _, _, t, d in news if _state_named(t, s["name"])]
-        events: list[list] = []
-        for t, d in mine:
-            if events and (d - events[-1][-1][1]).days <= 7:
-                events[-1].append((t, d))
+            mine = [(t, d, u) for _, _, t, d, u in news if _state_named(t, s["name"])]
+        events: list[tuple[str, list]] = []
+        for t, d, u in mine:
+            who = "+".join(agencies(t))
+            same = next((e for w, e in reversed(events) if w == who and (d - e[-1][1]).days <= 7), None)
+            if same:
+                same.append((t, d, u))
             else:
-                events.append([(t, d)])
-        for e in events:
-            title, last = e[-1]
+                events.append((who, [(t, d, u)]))
+        for who, e in events:
+            title, last, _ = e[-1]
             if (today - last).days > NEWS_DAYS or (s["checked"] and s["checked"] >= last):
                 continue
-            down, up = any(_DOWN.search(t) for t, _ in e), any(_UP.search(t) for t, _ in e)
-            more = len({t.lower() for t, _ in e}) - 1
-            out.append({"level": "warning" if down and not up else "info", "type": "rating_news", "key": f"rating_news:{s['id']}:{e[0][1].isoformat()}", **s["target"],
-                        "message": f"🏅 **Rating news** — {s['name']}: “{title.replace('*', '').strip()}” ({last.strftime('%d %b %Y')}{f', and {more} more' if more > 0 else ''})."})
+            down, up = any(_DOWN.search(t) for t, _, _ in e), any(_UP.search(t) for t, _, _ in e)
+            more = len({t.lower() for t, _, _ in e}) - 1
+            a = {"level": "warning" if down and not up else "info", "type": "rating_news", "key": f"rating_news:{s['id']}:{who}:{e[0][1].isoformat()}", **s["target"],
+                 "message": f"🏅 **Rating news** — {s['name']}: “{title.replace('*', '').strip()}” ({last.strftime('%d %b %Y')}{f', and {more} more' if more > 0 else ''})."}
+            found = s["kept"] and s["kept"] in now and suggestion(e, s["name"], s["ticker"], now[s["kept"]], scale)
+            if found:
+                a["rating"] = {"kind": s["kept"][0], "id": s["kept"][1], "name": s["name"], **found}
+            out.append(a)
     return out
 
 

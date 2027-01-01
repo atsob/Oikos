@@ -863,6 +863,7 @@ def _run_startup_migrations():
                Recorded_At       TIMESTAMPTZ DEFAULT NOW(),
                CHECK (num_nonnulls(Institutions_Id, Issuers_Id) = 1)
            )""",
+        "ALTER TABLE Credit_Rating_History ADD COLUMN IF NOT EXISTS Source TEXT",
         """CREATE TABLE IF NOT EXISTS Fund_Country_Exposure (
                Securities_Id INTEGER NOT NULL REFERENCES Securities(Securities_Id) ON DELETE CASCADE,
                Kind          VARCHAR(20) NOT NULL CHECK (Kind IN ('Stocks', 'Government Bonds', 'Corporate Bonds', 'Other')),

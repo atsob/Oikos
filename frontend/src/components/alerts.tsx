@@ -3,7 +3,8 @@ import { AlertCircle, AlertTriangle, Info } from 'lucide-react'
 import { useRole } from '@/lib/auth'
 import { alertTarget } from '@/lib/alerts'
 import { MissingActions } from '@/components/MissingEntries'
-import type { MissingRef } from '@/lib/api'
+import { RatingFromNews } from '@/components/RatingFromNews'
+import type { MissingRef, RatingSuggestion } from '@/lib/api'
 
 // What the Dashboard's alert panel and the Alerts page share: the groups, the way an alert row looks, and the
 // triggered-alerts query with its instant (optimistic) dismissals.
@@ -48,6 +49,7 @@ export function AlertItem({ a, onOpen, onDismiss }: { a: AlertRow; onOpen: (to: 
         <AlertText text={String(a.message ?? '')} />
       </p>
       {a.missing != null && <MissingActions m={a.missing as MissingRef} />}
+      {a.rating != null && <RatingFromNews s={a.rating as RatingSuggestion} alertKey={String(a.key)} onIgnore={() => onDismiss(a)} />}
       </div>
       {isAdmin && (
         <button

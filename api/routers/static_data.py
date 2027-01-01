@@ -564,6 +564,23 @@ def get_ratings_history(kind: str = Query(...), id: int = Query(...)):
     return ratings.history(kind, id)
 
 
+@router.post("/ratings-suggestion")
+def use_rating_suggestion(data: dict):
+    """Use on a Rating news alert: save the rating its headline gives, and dismiss the alert."""
+    from database import ratings
+    from database.alert_groups import dismiss_keys
+    try:
+        ratings.use(str(data.get("kind")), int(data.get("id") or 0), str(data.get("agency")), data.get("old"), str(data.get("new") or ""), str(data.get("since") or ""), data.get("url"))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    key = str(data.get("key") or "")
+    if key.startswith("rating_news:"):
+        dismiss_keys([(key, "rating_news")])
+    return {"saved": True}
+
+
 @router.delete("/ratings-history/{row_id}")
 def delete_ratings_history(row_id: int):
     from database import ratings

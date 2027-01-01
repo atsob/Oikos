@@ -1753,6 +1753,10 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           and one purchase can have several items. An <b>alert</b> on the Dashboard (Events group) says when a warranty ends within 30 days. When you no longer have an item, change its <b>status</b> (sold, given away, lost, discarded)
           instead of deleting it: it leaves the totals, and <b>Show items no longer owned</b> still lists it.
         </Note>
+        <P>
+          <b>Bought in instalments?</b> Link any one of them. When their descriptions are numbered, such as <i>Watch - 01/24</i>, Oikos fills in the price of them all, those still to come included, and shows the calculation under Price:
+          24 × €10.00 = €240.00. Instalments that are not in Oikos are counted at the usual amount. A price you already gave is not changed; <b>Use as price</b> takes the total instead. If the order had other products too, type the price of this one.
+        </P>
 
         <P>
           <b>Property</b> is the home, holiday house or storage unit an item is in, and <b>Room</b> the room there; both suggest the names you used before. Choose a property above the list to see only its items and its rooms.
@@ -1867,6 +1871,8 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
             looked. When you change a rating, <b>Changed on</b> is the day the agency changed it; the old one is kept under <b>History</b>. Two alerts help: a
             reminder when ratings were not checked for 90 days (change it in Tools → System → App Settings → <b>Credit Ratings</b>), and <b>Rating news</b> when a
             headline in News says Moody's, S&amp;P, Fitch or DBRS changed the rating or outlook of a bank you use, a share you hold or a state whose bonds you hold.
+            When the headline also gives the new rating, the alert shows the change, such as <i>BB → BB+</i>: <b>Use</b> saves it with its date and a link to the article, and <b>Ignore</b> leaves the rating as it is. Open the article
+            first if you are not sure: a bank and its parent company, for example, can have different ratings. DBRS is not suggested, since Oikos does not keep its ratings.
             News can miss some. Setting <b>Last checked</b> to the day of the headline or later clears the alert.</li>
           <li><b>Issuers</b> — name + Moody's/S&amp;P/Fitch credit ratings for a security's issuer (bond issuers, fund providers, etc.); link one from a security's Setup tab — for bonds, this resolves Portfolio Analysis's Bond Quality view instead of "Direct / Unrated"; for shares too, it is the rating shown in Net Worth → Credit Rating.</li>
           <li><b>Accounts</b> — the full account list with type, currency, institution, active status, and a free-form <b>Notes</b> field (account type, holders, etc.), hidden by default in the grid. A credit card also has a <b>Statement day</b> (the day of the month its balance to be paid is issued — used by credit-card payment templates), and any cash or credit-card account can be set to <b>Exclude from balance alerts</b>.</li>

@@ -9,7 +9,7 @@ import { Badge, Button, Card, CardBody, ColumnsMenu, CopyToExcelButton, Input, S
 import { Attachments } from '@/components/Attachments'
 import { ReadDocument } from '@/components/ReadDocument'
 import ShopPrices from '@/components/ShopPrices'
-import { addAttachment, deleteInventoryItem, getInventory, readShopPrice, saveInventoryItem, searchAllTransactions, type DocumentRead, type InventoryItem } from '@/lib/api'
+import { addAttachment, deleteInventoryItem, getInventory, getPurchasePlan, readShopPrice, saveInventoryItem, searchAllTransactions, type DocumentRead, type InventoryItem, type PurchasePlan } from '@/lib/api'
 import { useGridApi, useGridColumnState, useGridFilterState, useGridScrollState } from '@/lib/hooks'
 import { AG_GRID_COLUMN_TYPES, useEscapeKey } from '@/lib/uiHooks'
 import { usePhone } from '@/lib/useMedia'
@@ -36,6 +36,9 @@ function warranty(i: InventoryItem) {
   const d = i.warranty_days ?? 0
   return <span><span className="whitespace-nowrap">{fmtDate(i.warranty_until)}</span> {i.status === 'owned' && <Badge label={d < 0 ? 'Ended' : d <= 30 ? `${d} days left` : 'Covered'} variant={d < 0 ? 'gray' : d <= 30 ? 'yellow' : 'green'} />}</span>
 }
+
+const planQuery = (txId: number) => ({ queryKey: ['inventory-plan', txId], queryFn: () => getPurchasePlan(txId), staleTime: 30_000 })
+const planText = (p: PurchasePlan) => `${p.equal ? `${p.count} × ${fmtCur(p.each, p.currency)} =` : `${p.count} instalments,`} ${fmtCur(p.total, p.currency)}${p.equal ? '' : ' in all'}`
 
 function PurchaseSearch({ onPick }: { onPick: (r: Record<string, unknown>) => void }) {
   const [q, setQ] = useState('')
@@ -94,11 +97,17 @@ function ItemWindow({ item, items, statuses, onClose }: { item: InventoryItem | 
   const field = (k: keyof Form, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className="text-xs font-medium text-slate-500 block">{label}<Input className="mt-1 w-full font-normal" value={str(f[k])} onChange={e => set(k, e.target.value)} {...props} /></label>
   )
-  const pick = (r: Record<string, unknown>) => setF(o => ({
-    ...o, transactions_id: Number(r.id), linked: txLabel(r.date, r.payee || r.description, r.amount, r.currency, r.account_name),
-    name: o.name || str(r.description || r.payee), purchase_date: o.purchase_date || str(r.date).slice(0, 10),
-    ...(o.price ? {} : { price: String(Math.abs(Number(r.amount))), currency: str(r.currency) || 'EUR' }),
-  }))
+  const { data: plan } = useQuery({ ...planQuery(f.transactions_id ?? 0), enabled: f.transactions_id != null })
+  // Paid in instalments: the price of them all and the date of the first, not those of the one picked
+  const pick = async (r: Record<string, unknown>) => {
+    const id = Number(r.id)
+    setF(o => ({ ...o, transactions_id: id, linked: txLabel(r.date, r.payee || r.description, r.amount, r.currency, r.account_name) }))
+    const p = await qc.fetchQuery(planQuery(id)).catch(() => null)
+    setF(o => o.transactions_id !== id ? o : {
+      ...o, name: o.name || p?.name || str(r.description || r.payee), purchase_date: o.purchase_date || p?.first_date || str(r.date).slice(0, 10),
+      ...(o.price ? {} : { price: String(p?.total ?? Math.abs(Number(r.amount))), currency: p?.currency ?? (str(r.currency) || 'EUR') }),
+    })
+  }
   const save = async () => {
     setSaving(true); setError(null)
     try {
@@ -153,7 +162,7 @@ function ItemWindow({ item, items, statuses, onClose }: { item: InventoryItem | 
               {item?.transactions_id === f.transactions_id && <button type="button" className="text-xs text-blue-600 hover:underline ml-auto" onClick={() => navigate(`/register?transactionId=${f.transactions_id}&from=report`)}>Open</button>}
               <button type="button" className={`text-xs text-slate-500 hover:underline ${item?.transactions_id === f.transactions_id ? '' : 'ml-auto'}`} onClick={() => setF(o => ({ ...o, transactions_id: null, linked: null }))}>Unlink</button>
             </div>
-          ) : <PurchaseSearch onPick={pick} />}
+          ) : <PurchaseSearch onPick={r => void pick(r)} />}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="sm:col-span-2">{field('name', 'Name *', { placeholder: 'e.g. Washing machine' })}</div>
@@ -161,7 +170,14 @@ function ItemWindow({ item, items, statuses, onClose }: { item: InventoryItem | 
           {field('room', 'Room', { list: 'inv-rooms', placeholder: 'e.g. Kitchen' })}
           {field('item_type', 'Kind', { list: 'inv-types', placeholder: 'e.g. Appliances' })}
           {field('purchase_date', 'Bought on', { type: 'date' })}
-          <div className="grid grid-cols-3 gap-2"><div className="col-span-2">{field('price', 'Price', { type: 'number', step: '0.01', min: 0 })}</div>{field('currency', 'Currency', { maxLength: 3 })}</div>
+          <div>
+            <div className="grid grid-cols-3 gap-2"><div className="col-span-2">{field('price', 'Price', { type: 'number', step: '0.01', min: 0 })}</div>{field('currency', 'Currency', { maxLength: 3 })}</div>
+            {plan && f.transactions_id != null && (
+              <p className="mt-1 text-xs text-slate-500">
+                Paid in instalments: {planText(plan)}{plan.missing > 0 && `. ${plan.missing} of them ${plan.missing === 1 ? 'is' : 'are'} not in Oikos, counted at ${fmtCur(plan.each, plan.currency)}`}
+                {' '}{(Number(f.price) !== plan.total || f.currency !== plan.currency) && <button type="button" className="whitespace-nowrap text-blue-600 hover:underline" onClick={() => setF(o => ({ ...o, price: String(plan.total), currency: plan.currency }))}>Use as price</button>}
+              </p>)}
+          </div>
           {field('replacement_value', 'Cost to replace today', { type: 'number', step: '0.01', min: 0 })}
           {field('warranty_until', 'Warranty until', { type: 'date' })}
           {field('serial_number', 'Serial number')}
@@ -338,7 +354,8 @@ export default function HomeInventory() {
         )}
         <p className="text-xs text-slate-400 mt-2">A record for insurance and repairs. It is not counted in your net worth.</p>
       </CardBody></Card>
-      {open && <ItemWindow item={open === 'new' ? null : open} items={items} statuses={data?.statuses ?? ['owned']} onClose={() => setOpen(null)} />}
+      {/* the item as last read: a cell whose own text did not change still hands over its row from before the last save */}
+      {open && <ItemWindow item={open === 'new' ? null : items.find(i => i.id === open.id) ?? open} items={items} statuses={data?.statuses ?? ['owned']} onClose={() => setOpen(null)} />}
     </div>
   )
 }

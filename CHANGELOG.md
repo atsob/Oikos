@@ -2,6 +2,15 @@
 
 All notable changes to Oikos are recorded here, most recent first. Also viewable in-app under **Release Notes**.
 
+## 2027-01-02
+
+### Added
+- **Home Inventory: the full price of something bought in instalments.** Link one instalment, and Oikos fills in the total of them all, those still to come included, instead of that one amount. It shows the calculation under Price. On items you already have, it shows the total next to your price, and changes it only if you choose *Use as price*.
+- **Credit ratings suggested from the news.** When a headline says an agency changed a rating and gives the new one, the *Rating news* alert now shows the change, such as *BB → BB+*. *Use* saves it with its date and a link to the article, and keeps the old rating in the history; *Ignore* leaves it as it is. Nothing changes without your click. Headlines that can be read in two ways, or that are about bonds or deposits, get no suggestion.
+
+### Fixed
+- **Home Inventory: old values after saving.** Opening an item again by its name, right after saving it, showed the values from before, and saving once more would have put them back.
+
 ## 2027-01-01
 
 ### Added
