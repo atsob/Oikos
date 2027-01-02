@@ -69,7 +69,7 @@ the `all-in-one` image, asks a few questions and opens Oikos at `https://localho
 irm https://raw.githubusercontent.com/atsob/Oikos/main/install-windows.ps1 -OutFile "$env:TEMP\install-oikos.ps1"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-oikos.ps1"
 ```
 
-**NAS** (OpenMediaVault, Unraid, Synology, QNAP, Portainer): [NAS guide](https://github.com/atsob/Oikos/blob/main/docs/install-nas.md)
+**NAS**: on Unraid, install *Oikos* from the Apps tab; for OpenMediaVault, Synology, QNAP and Portainer, see the [NAS guide](https://github.com/atsob/Oikos/blob/main/docs/install-nas.md)
 
 **By hand**, on Linux:
 

@@ -211,8 +211,8 @@ Prices, alerts and backups run only while the PC is on and you are signed in to 
 
 ### NAS
 
-OpenMediaVault, Unraid, Portainer, Synology and QNAP users can paste a ready compose file or add the
-Unraid template instead, with HTTPS built in: see [docs/install-nas.md](docs/install-nas.md).
+On **Unraid**, install **Oikos** from the **Apps** tab. On OpenMediaVault, Portainer, Synology and QNAP, paste a ready compose file.
+HTTPS and the database are built in: see [docs/install-nas.md](docs/install-nas.md).
 
 ### By hand
 

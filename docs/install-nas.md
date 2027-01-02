@@ -9,7 +9,7 @@ command line beyond pasting:
 | Your system | Use |
 |---|---|
 | OpenMediaVault (compose plugin), Portainer, Dockge, Synology / QNAP Container Manager | [`docker/nas/compose.yaml`](../docker/nas/compose.yaml) |
-| Unraid | the template [`docker/unraid/oikos-all-in-one.xml`](../docker/unraid/oikos-all-in-one.xml) |
+| Unraid | **Oikos** in the **Apps** tab (Community Applications) |
 
 The compose file runs three containers (on Unraid they are one):
 
@@ -59,23 +59,27 @@ literally named `CHANGE_TO_COMPOSE_DATA_PATH`. Updating: pull the images and red
 
 ## Unraid
 
-On Unraid, Oikos is **one container** with its own database inside (`atsob/oikos:all-in-one`). It isn't in Community Applications
-yet. Add the template by hand once, from the Unraid terminal:
+On Unraid, Oikos is **one container** with its own database inside (`atsob/oikos:all-in-one`), and it is in Community Applications.
+
+1. Open **Apps**, search for **Oikos** and press **Install**.
+2. Set **First admin password** and press **Apply**.
+3. Open Oikos from its WebUI link (`https://<server>:8443`). The browser warns once about the certificate. The first sign-in sets up
+   two-factor sign-in, so have an authenticator app ready. Afterwards you can empty **First admin password** in the container's settings.
+
+Without the Apps tab, add the [template](../docker/unraid/oikos-all-in-one.xml) from the Unraid terminal, then choose it under
+**Docker → Add Container → Template**:
 
 ```bash
 wget -O /boot/config/plugins/dockerMan/templates-user/my-Oikos.xml https://raw.githubusercontent.com/atsob/Oikos/main/docker/unraid/oikos-all-in-one.xml
 ```
-
-Then **Docker → Add Container**, choose **Oikos** under **Template**, set **First admin password** and press **Apply**.
-Open Oikos from its WebUI link (`https://<server>:8443`). The browser warns once about the certificate. After signing in,
-you can empty **First admin password** in the container's settings.
 
 - **Your data** is in `/mnt/user/appdata/oikos/`: `postgres/` (the database), `backups/`, `logs/` and `secrets/`. Keep the appdata
   share on an SSD pool if you have one. Copy `backups/` and `secrets/` to another place as well.
 - **Don't copy `postgres/` while Oikos runs**: such a copy may not work. An appdata backup plugin that stops the container first is
   fine, and Oikos's own backups are always safe to copy.
 - **Time zone:** Oikos uses the server's.
-- **Updating:** Docker → **Check for Updates**. Settings and data stay.
+- **Updating:** Docker → **Check for Updates**. Settings and data stay. Installed before v2027-01-02.4? Update: older versions did not ask
+  admins for two-factor sign-in.
 
 ---
 
