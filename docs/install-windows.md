@@ -10,6 +10,9 @@ database inside (`atsob/oikos:all-in-one`), so there is nothing else to set up.
 or for using it now and then. To have it work all day, a [NAS](install-nas.md) or a small [Linux server](../INSTALL.md) is better, and
 you can move there later with a backup.
 
+**Several people on this PC?** One install is enough for everyone: see [Several people on one PC](#several-people-on-one-pc). To have Oikos
+start with Windows, before anyone signs in, see [Start with Windows](#start-with-windows-for-everyone-on-the-pc).
+
 ## Install
 
 1. **Install Docker Desktop** on 64-bit Windows 10 or 11 and start it. If it asks for WSL 2, accept, and restart the PC when told to.
@@ -43,6 +46,70 @@ what it did. You find it in Task Scheduler as *Oikos update (oikos)*. `OIKOS_AUT
 
 **By hand:** paste the install line again. It makes the same backup, fetches the newest Oikos and restarts it. Your data and settings stay.
 
+## Several people on one PC
+
+One person installs Oikos. The others don't need Docker Desktop or the install line:
+
+1. In Oikos, the person who installed it adds a user for each of the others: Admin, Limited (only certain accounts) or Read-only.
+2. The others sign in to Windows as themselves, open `https://localhost:8443` and use their own Oikos login. The browser warns about the
+   certificate once for each Windows user.
+
+Good to know:
+
+- **The person who installed it has to stay signed in to Windows**, because Docker Desktop runs in their account. *Lock* and *Switch user*
+  should keep it running (not yet tested); *Sign out* stops Oikos for everyone. After a restart, that person signs in first.
+- **Nobody else should run the install line.** Docker Desktop normally keeps the containers of each Windows user apart, so a second person
+  would get a second, empty Oikos, or the message that the port is already in use.
+- **The settings and backups** are in the folder of the person who installed it.
+
+If nobody can stay signed in, use the next section, or a [NAS](install-nas.md) or a small [Linux server](../INSTALL.md).
+
+## Start with Windows, for everyone on the PC
+
+Docker Desktop starts only after someone signs in. To have Oikos start with the PC and run whoever is signed in, put it in a small Linux
+virtual machine with Hyper-V, which is part of Windows **Pro, Enterprise and Education** (not Home). Docker Desktop is not needed for this.
+
+> **Not yet tested from start to end.** It uses the normal [Linux installer](../README.md#linux). If a step doesn't work, please open an
+> [issue](https://github.com/atsob/Oikos/issues).
+
+It keeps about 4 GB of memory in use, so the PC should have 16 GB, and about 40 GB of disk space.
+
+1. **Turn on Hyper-V.** In PowerShell **as administrator**, then restart the PC when it asks:
+
+   ```powershell
+   Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All
+   ```
+2. **Download** [Ubuntu Server](https://ubuntu.com/download/server), the LTS version (an `.iso` file).
+3. **Give it a way to your network.** In *Hyper-V Manager → Virtual Switch Manager*, make an **External** switch on the PC's network card.
+   The network may drop for a moment. A cable is more reliable than Wi-Fi here.
+4. **Make the virtual machine.** *New → Virtual Machine*: name `Oikos`, **Generation 2**, 4096 MB of memory, the external switch, a disk of
+   40 GB and the Ubuntu file. Before the first start, open its *Settings → Security* and choose the Secure Boot template
+   **Microsoft UEFI Certificate Authority**; otherwise Ubuntu does not start.
+5. **Install Ubuntu** in its window. The suggested answers are fine; don't choose Docker from its list of extra programs.
+6. **Install Docker** in Ubuntu as [Docker describes](https://docs.docker.com/engine/install/ubuntu/#install-using-the-repository), then
+   **Oikos**:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/atsob/Oikos/main/install.sh -o install.sh && sudo bash install.sh
+   ```
+
+   At the end it prints the address to open, such as `https://192.168.1.50:8443`. It works for every user of the PC and for other devices at
+   home. In your router, reserve that address for the virtual machine, so it stays the same.
+7. **Let it start with Windows.** In PowerShell **as administrator**:
+
+   ```powershell
+   Set-VM -Name Oikos -AutomaticStartAction Start -AutomaticStopAction ShutDown -AutomaticCheckpointsEnabled $false
+   ```
+
+   It then starts with the PC and shuts down properly with it. Restart the PC once, wait a few minutes, and open the address from a phone
+   before anyone signs in to Windows.
+
+- **Sleep:** Oikos stops while the PC sleeps. In *Settings → System → Power*, set sleep to *Never* if it should work all day.
+- **Updates:** run `sudo bash install.sh --upgrade` in the virtual machine for Oikos, and `sudo apt update && sudo apt upgrade` for Ubuntu.
+- **Backups** are inside the virtual machine, in `/opt/oikos/database_backups`, and the two-factor key in `/opt/oikos/secrets`. Copy both to
+  another disk or a cloud drive.
+- **Checkpoints** of Hyper-V are no replacement for backups: going back to one also takes your data back to that moment.
+
 ## Where things are
 
 | What | Where |
@@ -66,11 +133,12 @@ Open `oikos.env` with Notepad, change it, save, and paste the install line again
   Windows Firewall asks. Do this only in a network you trust, and don't forward the port on your router.
 - **Local AI assistant:** install [Ollama](https://ollama.com) on the PC, and remove the `#` before `AI_PROVIDER=ollama` and `OLLAMA_IP`.
 - **Market data keys, Telegram, Claude:** remove the `#` and add your key.
-
 - **Automatic updates:** `OIKOS_AUTO_UPDATE`, `yes` or `no`.
 
 ## If something goes wrong
 
+- **"Port 8443 is already in use":** another Windows user of this PC may already run Oikos. Then open `https://localhost:8443` instead of
+  installing it again. If it is another program, choose another port (see above).
 - **"Docker is installed but not running":** start Docker Desktop and wait until it says it is running.
 - **Docker Desktop doesn't start and mentions virtualization:** it has to be turned on in the PC's BIOS or UEFI settings.
 - **Oikos doesn't open after a restart of the PC:** Docker Desktop has to be running; Oikos then starts by itself.

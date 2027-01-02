@@ -61,6 +61,9 @@ function Test-PortBusy([int]$P) {
     $c = New-Object System.Net.Sockets.TcpClient
     try { $c.Connect('127.0.0.1', $P); return $true } catch { return $false } finally { $c.Close() }
 }
+function Get-OtherUserHint([int]$P) {              # Docker Desktop keeps each Windows user's containers apart, so this is all we can tell
+    return "Does another Windows user of this PC already run Oikos? Then don't install it again: open https://localhost:$P and sign in with your own Oikos user."
+}
 function Read-NewPassword([string]$User) {
     while ($true) {
         $plain = @()
@@ -99,12 +102,14 @@ $image = "atsob/oikos:$tag"
 
 # -- 1. Docker ---------------------------------------------------------------------------------------------------------------
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    if (Test-PortBusy $Port) { Warn (Get-OtherUserHint $Port) }
     Die "Docker Desktop is needed. Install it from https://www.docker.com/products/docker-desktop/ , start it, and run this again."
 }
 $os = Get-Quiet @('info', '--format', '{{.OSType}}')
 if ($Auto) {                                       # just after signing in, Docker Desktop is still starting
     for ($i = 0; $i -lt 40 -and -not $os; $i++) { Start-Sleep -Seconds 15; $os = Get-Quiet @('info', '--format', '{{.OSType}}') }
 }
+if (-not $os -and -not $Auto -and (Test-PortBusy $Port)) { Warn (Get-OtherUserHint $Port) }
 if (-not $os) { Die 'Docker is installed but not running. Start Docker Desktop, wait until it says it is running, and run this again.' }
 if ($os -ne 'linux') { Die 'Docker Desktop is set to Windows containers. Right-click its icon near the clock, choose "Switch to Linux containers", and run this again.' }
 
@@ -199,7 +204,8 @@ if (-not $webPort -or $webPort -lt 1 -or $webPort -gt 65535) { Die "OIKOS_PORT i
 $bind = '127.0.0.1'
 if ($set['OIKOS_BIND']) { $bind = $set['OIKOS_BIND'] }
 if ((Get-Quiet @('port', $Name, '8443')) -notmatch ":$webPort(\s|$)" -and (Test-PortBusy $webPort)) {      # before anything is stopped
-    Die "Port $webPort is used by another program. Change OIKOS_PORT in $envFile (for example to 8444) and run this again."
+    if (-not $hasContainer) { Warn (Get-OtherUserHint $webPort) }
+    Die "Port $webPort is already in use. If it is another program, change OIKOS_PORT in $envFile (for example to 8444) and run this again."
 }
 
 $admin = ''
@@ -277,7 +283,8 @@ if ($hasContainer) {
 }
 for ($i = 0; $i -lt 10 -and (Test-PortBusy $webPort); $i++) { Start-Sleep -Seconds 1 }     # Docker may need a moment to let go of it
 if (Test-PortBusy $webPort) {
-    Die "Port $webPort is used by another program. Change OIKOS_PORT in $envFile (for example to 8444) and run this again."
+    if (-not $hasContainer) { Warn (Get-OtherUserHint $webPort) }
+    Die "Port $webPort is already in use. If it is another program, change OIKOS_PORT in $envFile (for example to 8444) and run this again."
 }
 Say 'Starting Oikos'
 if (-not $hasData) { [System.IO.File]::WriteAllText($unfinished, 'The first start of Oikos has not finished. Run the install script again.') }

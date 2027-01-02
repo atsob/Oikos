@@ -1,4 +1,4 @@
-# Oikos by A360 — self-hosted personal finance
+# Oikos by A²360C – self hosted personal finance
 
 *A development of [ALL ABOUT 360 CONSULTING](https://github.com/atsob).*
 
@@ -150,6 +150,14 @@ real household's finances.)*
 
 ## Prerequisites
 
+| Where | What you need |
+|---|---|
+| **Linux**, with the installer | Docker and Docker Compose; the installer brings PostgreSQL |
+| **Windows 10 or 11** (64-bit) | [Docker Desktop](https://www.docker.com/products/docker-desktop/); the database is included |
+| **A NAS** | its Docker or Compose app; the database is included |
+
+The rest of this section is for setting it up [by hand](#by-hand) on Linux:
+
 - **PostgreSQL** (with the [pgvector](https://github.com/pgvector/pgvector)
   extension installed and available) — reachable from wherever the app
   containers run. Install it on the host yourself (see
@@ -161,11 +169,14 @@ real household's finances.)*
   Postgres (and optionally [Ollama](https://ollama.com), if you use the
   Ollama-backed AI features — see [INSTALL.md §
   1b](./INSTALL.md#1b-ollama-setup-optional)) are assumed reachable at
-  `localhost`. Docker Desktop on Mac/Windows doesn't support host networking
-  the same way; see the comment at the top of `docker-compose.yml` for the
-  bridge-network alternative if that's your setup.
+  `localhost`. On Windows, use the [Windows installer](#windows) instead.
+  Docker Desktop on a Mac doesn't support host networking the same way; see
+  the comment at the top of `docker-compose.yml` for the bridge-network
+  alternative.
 
 ## Quick start
+
+### Linux
 
 On a Linux machine with Docker, one command installs everything: Postgres, Oikos, its scheduler and the HTTPS proxy.
 
@@ -179,10 +190,29 @@ makes the HTTPS certificate, starts Oikos and prints the address to open. It ins
 `--yes` for an install without questions. Read the script before running it if you like: it's short, and changes
 nothing outside its own folder.
 
-**On a NAS?** OpenMediaVault, Unraid, Portainer, Synology and QNAP users can paste a ready compose file or add the
-Unraid template instead, with HTTPS built in: see [docs/install-nas.md](docs/install-nas.md).
+### Windows
 
-**On Windows?** With Docker Desktop installed, one line in PowerShell sets it up (new, not yet widely tested): see [docs/install-windows.md](docs/install-windows.md).
+Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) on 64-bit Windows 10 or 11 and start it. Then paste this
+line into PowerShell (not as administrator):
+
+```powershell
+irm https://raw.githubusercontent.com/atsob/Oikos/main/install-windows.ps1 -OutFile "$env:TEMP\install-oikos.ps1"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-oikos.ps1"
+```
+
+It asks for your time zone, whether other devices at home may open Oikos, whether to update it automatically, and your first admin
+username and password. Then it starts Oikos and opens it at `https://localhost:8443`. To update by hand, paste the same line again.
+Prices, alerts and backups run only while the PC is on and you are signed in to Windows. One install is enough for
+[everyone who uses the PC](docs/install-windows.md#several-people-on-one-pc), and it can also
+[start with Windows](docs/install-windows.md#start-with-windows-for-everyone-on-the-pc). Settings, updates, backups and removal:
+[docs/install-windows.md](docs/install-windows.md).
+
+*The Windows install is new and not yet widely tested: if something doesn't work, please open an
+[issue](https://github.com/atsob/Oikos/issues).*
+
+### NAS
+
+OpenMediaVault, Unraid, Portainer, Synology and QNAP users can paste a ready compose file or add the
+Unraid template instead, with HTTPS built in: see [docs/install-nas.md](docs/install-nas.md).
 
 ### By hand
 
@@ -221,6 +251,11 @@ them; unset ones just show up empty or need entering manually in the relevant
 import tab.
 
 ## Updating
+
+- **Linux installer:** `bash install.sh --upgrade`
+- **Windows:** paste the install line again, or let it [update by itself](docs/install-windows.md#update)
+- **NAS:** see [docs/install-nas.md](docs/install-nas.md)
+- **Set up by hand:**
 
 ```bash
 git pull

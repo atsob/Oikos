@@ -10,6 +10,10 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Currency Detail → FX Effect: 10Y and From–To.** Next to the other periods you can now choose ten years, or *From–To* between two dates, as in the P&L report: today, one to three working days back, or dates of your own.
 - **Credit ratings suggested from the news.** When a headline says an agency changed a rating and gives the new one, the *Rating news* alert now shows the change, such as *BB → BB+*. *Use* saves it with its date and a link to the article, and keeps the old rating in the history; *Ignore* leaves it as it is. Nothing changes without your click. Headlines that can be read in two ways, or that are about bonds or deposits, get no suggestion.
 
+### Changed
+- **Installing on Windows: several people, and starting with Windows.** The Windows guide now explains how everyone who uses a PC can share one Oikos, and how to have it start with the PC before anyone signs in, in a small virtual machine (Windows Pro; not yet tested from start to end). The installer now says so when another Windows user may already run Oikos.
+- **Window title.** The title of the app window and browser tab is now *Oikos by A²360C – self hosted personal finance*.
+
 ### Fixed
 - **Year in Review: the notice opens the right year.** *Your Year in Review is ready* on the Dashboard opened the year you had last looked at; it now opens the year it is about. The scheduler also writes the AI summary for each Account Preset that had one the year before. Until now it only wrote the one for all accounts, so with a preset chosen the year looked unfinished.
 - **Inv. Performance: Market / FX split for every period.** *Show Market / FX Split* only worked for D and YTD; for the other periods nothing changed. The Market and FX columns now show for all other periods and From–To too, as do the two figures in the P&L card.

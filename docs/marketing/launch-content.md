@@ -134,7 +134,7 @@ company's cloud, and there's no subscription.
 There's a demo with a made-up household if you want a look: https://demo.allabout360c.com
 (It's read-only; the Retirement planner is under Reports → Financial Planning.)
 
-Setting it up needs a Linux machine with Docker. If that's new to you, tell me, it helps me decide how to
+Setting it up needs Docker, on a Linux machine, a NAS or a Windows PC. If that's new to you, tell me, it helps me decide how to
 make it easier.
 
 ---
@@ -237,7 +237,7 @@ runs a thousand simulated markets to show how likely your plan is to last.
 bank login, no data sent to anyone. Open source, so you can check.
 
 ### Two kinds of people use it (section with two columns)
-**If you self-host:** one command on Linux with Docker, Postgres included, its own HTTPS certificate, nightly
+**If you self-host:** one command on Linux or Windows with Docker, Postgres included, its own HTTPS certificate, nightly
 backups, roles and two-factor sign-in. [link: install guide]
 **If you have accounts everywhere:** brokers, crypto, pensions and banks in several currencies, finally in one
 view, with the tax and performance reports a spreadsheet can't give you. [link: demo]
@@ -249,7 +249,7 @@ view, with the tax and performance reports a spreadsheet can't give you. [link: 
 - **Is it really free?** Yes. Oikos is open source under the AGPL-3.0 licence. [If you plan paid support or a
   hosted option, say so here.]
 - **Where is my data?** In a PostgreSQL database on your own machine. Oikos doesn't send it anywhere.
-- **Do I need to be technical?** Today you need a Linux machine with Docker; the installer does the rest.
+- **Do I need to be technical?** A little. You need Docker on a Linux machine or a NAS, or Docker Desktop on a Windows PC; the installer does the rest.
   [Future: a hosted option?]
 - **Which banks and brokers work?** CSV/Excel and QIF from anywhere, open banking for most European banks via
   Enable Banking, and direct imports from Interactive Brokers, Saxo, Revolut, Coinbase, Crypto.com,
@@ -288,7 +288,7 @@ machine.
 "[Quote from you: why you built it, in your own words, e.g. the problem with apps that hold your bank login.]"
 said [Your name], [title], All About 360 Consulting.
 
-Oikos installs with a single command on any Linux machine with Docker, which sets up the database, an HTTPS
+Oikos installs with a single command on a Linux machine or a Windows PC with Docker, which sets up the database, an HTTPS
 certificate and the application. A public demo with a made-up household is available at
 https://demo.allabout360c.com, and the source code is at https://github.com/atsob/Oikos under the AGPL-3.0
 licence.

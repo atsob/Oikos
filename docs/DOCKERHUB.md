@@ -10,7 +10,7 @@ Self-hosted personal finance: accounts, investments, credit cards, forecasts and
 
 ---
 
-# Oikos by A360 — self-hosted personal finance
+# Oikos by A²360C – self hosted personal finance
 
 **A self-hosted personal finance manager** — bank and cash accounts, credit cards, loans, real assets, pensions and multi-currency
 investments (stocks, ETFs, bonds, crypto) in one place, converted to a single reporting currency, with cash-flow forecasting, tax
@@ -55,6 +55,24 @@ Postgres and Ollama in containers too (`--profile full`). The image contains `pg
 
 ## Quick start
 
+**Linux**, everything in one command (PostgreSQL included):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/atsob/Oikos/main/install.sh -o install.sh && bash install.sh
+```
+
+**Windows 10 or 11**, with [Docker Desktop](https://www.docker.com/products/docker-desktop/) running: paste this into PowerShell. It uses
+the `all-in-one` image, asks a few questions and opens Oikos at `https://localhost:8443`. New, and not yet widely tested.
+[Windows guide](https://github.com/atsob/Oikos/blob/main/docs/install-windows.md)
+
+```powershell
+irm https://raw.githubusercontent.com/atsob/Oikos/main/install-windows.ps1 -OutFile "$env:TEMP\install-oikos.ps1"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-oikos.ps1"
+```
+
+**NAS** (OpenMediaVault, Unraid, Synology, QNAP, Portainer): [NAS guide](https://github.com/atsob/Oikos/blob/main/docs/install-nas.md)
+
+**By hand**, on Linux:
+
 ```bash
 git clone https://github.com/atsob/Oikos.git
 cd Oikos
@@ -91,7 +109,7 @@ Every integration is optional: leave a key empty and that feature simply stays e
 ## Ports and volumes
 
 - **8080** — the app (behind nginx it is served on **8443** over HTTPS; **8444** serves the CA certificate). The Compose file uses
-  `network_mode: host`, so these are host ports; on Docker Desktop (Mac / Windows) switch to a bridge network with explicit `ports:`.
+  `network_mode: host`, so these are host ports; on Windows use the `all-in-one` image (above), and on a Mac switch to a bridge network with explicit `ports:`.
 - **`/app/database_backups`** — mount a host folder here to keep the `pg_dump` backups outside the container.
 - Health check: `GET /api/health` on the app container.
 
@@ -99,7 +117,7 @@ Every integration is optional: leave a key empty and that feature simply stays e
 
 - `vYYYY-MM-DD.HF` — one tag per release: the date of the release and its hot-fix number, `0` for the first release of a day, then `1`, `2` … (for example `v2026-10-26.0`). The version is shown in the app's sidebar footer, next to the release date, and reported by `/api/health`.
 - `latest` — the most recent release.
-- `all-in-one` and `vYYYY-MM-DD.HF-all-in-one` — the same release with its own PostgreSQL inside, for systems where one app is one container, such as Unraid, and for Windows with Docker Desktop (docs/install-windows.md in the repository). Mount one folder at `/data`, publish **8443** (HTTPS) and set `ADMIN_PASSWORD` for the first start. Set nothing else to get going.
+- `all-in-one` and `vYYYY-MM-DD.HF-all-in-one` — the same release with its own PostgreSQL inside, for systems where one app is one container, such as Unraid, and for Windows with Docker Desktop ([guide](https://github.com/atsob/Oikos/blob/main/docs/install-windows.md)). Mount one folder at `/data`, publish **8443** (HTTPS) and set `ADMIN_PASSWORD` for the first start. Set nothing else to get going.
 - Set `IMAGE_NAME` in `.env` to pin a version (for example `atsob/oikos:v2026-10-26.0`) or to use your own build; to roll back, point it at an older tag.
 
 ## Data and privacy

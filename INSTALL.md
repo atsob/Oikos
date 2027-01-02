@@ -1,13 +1,17 @@
 # Installing Oikos
 
-This is the detailed install/config reference. If you just want the fastest
-path to a running instance, run the installer on a Linux machine with Docker:
+| Your system | Start here |
+|---|---|
+| Linux with Docker | the installer below |
+| Windows 10 or 11 with Docker Desktop | [docs/install-windows.md](docs/install-windows.md): one line in PowerShell |
+| A NAS (OpenMediaVault, Unraid, Synology, QNAP, Portainer) | [docs/install-nas.md](docs/install-nas.md) |
+
+This page is the detailed install/config reference for **Linux**. If you just want the fastest
+path to a running instance there, run the installer:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/atsob/Oikos/main/install.sh -o install.sh && bash install.sh
 ```
-
-On a Windows PC, see [docs/install-windows.md](docs/install-windows.md); on a NAS, [docs/install-nas.md](docs/install-nas.md).
 
 The Linux installer does steps 1-alt to 5 below for you: the bundled Postgres, `.env` with a random database password, the
 certificate, and the first start. See the [README](./README.md#quick-start) for what it asks —
@@ -43,8 +47,10 @@ Three containers (`oikos`, `oikos_https`, `oikos_scheduler`) all run with
 `network_mode: host`, so Postgres — and Ollama, if you use the AI features —
 are expected at `localhost` rather than as their own containers. That's a
 deliberate, Linux-only choice matching "everything on one server"; see the
-comment at the top of `docker-compose.yml` if you're on Docker Desktop
-(Mac/Windows) and need the bridge-network alternative instead.
+comment at the top of `docker-compose.yml` if you're on a
+Mac with Docker Desktop and need the bridge-network alternative instead. On
+Windows, use the [Windows installer](docs/install-windows.md): it runs one
+container with its own database, and none of the steps below are needed.
 
 You've got two ways to get Postgres (required) and Ollama (optional) in
 place: install them on the host yourself ([step 1](#1-postgresql-setup) /
@@ -55,7 +61,8 @@ port 5432.
 
 ## Prerequisites
 
-- A **Linux host** (see the `network_mode: host` note above).
+- A **Linux host** (see the `network_mode: host` note above; for Windows, see
+  [docs/install-windows.md](docs/install-windows.md)).
 - **Docker** + **Docker Compose plugin** (`docker compose version` should work).
 - **PostgreSQL 14+** with the [pgvector](https://github.com/pgvector/pgvector)
   extension installed, reachable at `localhost` (or wherever `DB_HOST` points)

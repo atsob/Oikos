@@ -1,5 +1,7 @@
 # Oikos on a NAS: OpenMediaVault, Unraid, Portainer and other compose tools
 
+On a Windows PC, see [install-windows.md](install-windows.md) instead.
+
 The main install (`install.sh`, [INSTALL.md](../INSTALL.md)) runs Oikos on the host network with an nginx proxy for HTTPS.
 On a NAS it is usually easier to use one of these instead. They need no files beside them, no host networking and no
 command line beyond pasting:
