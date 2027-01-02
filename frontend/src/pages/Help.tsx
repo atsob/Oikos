@@ -874,7 +874,7 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <b>Which accounts.</b> With <i>Full Portfolio</i> every account counts, open or closed: net worth over all of them (debts subtracted),
           income and spending from the cash, checking, savings, credit-card, loan and other accounts (transfers between your own accounts left out),
           and the investment result and dividends from every account that holds securities. The <b>Account Preset</b> picker above the tab — the same
-          presets as Net Worth, with a choice of its own — limits every figure to the preset's accounts; each preset has its own AI summary, and the
+          presets as Net Worth, with a choice of its own — limits every figure to the preset's accounts; each preset has its own AI summary (in January the scheduler also writes those of the presets that had one the year before), and the
           Plan, which belongs to no account, is shown with Full Portfolio only. When you add an account to a preset or take one out, the summaries of the years in which
           that account has nothing stay as they are; for the other years the tab names the account and suggests <b>Re-run AI</b>. Private funds are not included.
         </P>

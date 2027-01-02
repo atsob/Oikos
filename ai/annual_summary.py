@@ -715,21 +715,61 @@ def finish_run(year: int, error: str | None, key: str = "") -> None:
         conn.close()
 
 
-def run_claimed(year: int | None = None) -> bool:
-    """run() for every account (the scheduler's), unless that run is already going (started from the tab, say). False when skipped."""
-    year = year or date.today().year - 1
-    if claim_run(year) is None:
-        log.info("Annual AI summary for %s is already being written — skipped.", year)
+def _used_presets(year: int) -> list[tuple[str, list[int]]]:
+    """(name, accounts) of the household's Account Presets that have a summary of *year* or of the year before: those the tab is read with.
+    The accounts are completed as the tab does it: a Margin account with its cash account brings its financing account."""
+    conn = get_connection()
+    try:
+        ensure_table(conn)
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('portfolio_presets') IS NOT NULL")
+            if not cur.fetchone()[0]:
+                return []
+            cur.execute("""SELECT p.Preset_Name, p.Account_Ids FROM Portfolio_Presets p
+                           WHERE p.Report_Scope = 'net_worth' AND p.Owner_Users_Id IS NULL AND cardinality(p.Account_Ids) > 0
+                             AND EXISTS (SELECT 1 FROM AI_Annual_Summaries s WHERE s.Year IN (%s, %s) AND s.Accounts_Key <> ''
+                                         AND (s.Preset_Id = p.Preset_Id OR (s.Preset_Name = p.Preset_Name
+                                              AND NOT EXISTS (SELECT 1 FROM Portfolio_Presets q WHERE q.Preset_Id = s.Preset_Id))))
+                           ORDER BY p.Preset_Name""", (year, year - 1))
+            presets = cur.fetchall()
+            cur.execute("""SELECT mo.Accounts_Id, a.Accounts_Id_Linked, mo.Offset_Accounts_Id FROM Margin_Offset_Accounts mo
+                           JOIN Accounts a ON a.Accounts_Id = mo.Accounts_Id WHERE a.Accounts_Id_Linked IS NOT NULL""")
+            financing = cur.fetchall()
+    finally:
+        conn.close()
+    return [(name, sorted(set(ids) | {off for acct, cash, off in financing if acct in ids and cash in ids})) for name, ids in presets]
+
+
+def _run_one(year: int, ids: list[int] | None = None, name: str | None = None) -> bool:
+    key = accounts_key(ids)
+    if claim_run(year, key) is None:
+        log.info("Annual AI summary for %s (%s) is already being written — skipped.", year, name or "every account")
         return False
     err = None
     try:
-        run(year)
+        run(year, ids, name)
     except Exception as e:
         err = str(e) or type(e).__name__
         raise
     finally:
-        finish_run(year, err)
+        finish_run(year, err, key)
     return True
+
+
+def run_claimed(year: int | None = None) -> bool:
+    """The scheduler's run: the summary of every account, then those of the Account Presets in use (_used_presets). A run already going
+    (started from the tab, say) is skipped, and one that fails does not stop the others. False when nothing was written."""
+    year = year or date.today().year - 1
+    wrote, failed = False, []
+    for name, ids in [(None, None), *_used_presets(year)]:
+        try:
+            wrote = _run_one(year, ids, name) or wrote
+        except Exception as e:
+            log.exception("Annual AI summary for %s (%s) failed", year, name or "every account")
+            failed.append(f"{name or 'every account'}: {e}")
+    if failed:
+        raise RuntimeError("; ".join(failed))
+    return wrote
 
 
 def get_alerts() -> list[dict]:
@@ -748,7 +788,7 @@ def get_alerts() -> list[dict]:
                 return []
     finally:
         conn.close()
-    return [{"level": "info", "type": "year_review", "group": "system", "key": f"year_review:{year}", "link": "/reports?tab=year-review",
+    return [{"level": "info", "type": "year_review", "group": "system", "key": f"year_review:{year}", "link": f"/reports?tab=year-review&year={year}",
              "message": f"📅 **Your {year} Year in Review is ready** — Reports → Year in Review. "
                         f"Statements and dividends that arrive later in January are picked up when you re-run the AI there."}]
 

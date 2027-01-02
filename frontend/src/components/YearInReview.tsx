@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import Plot from '@/components/Plot'
 import Notice from '@/components/Notice'
@@ -137,7 +137,7 @@ function AiSummary({ data, onRun, starting, scopeLabel }: { data: YearReview; on
             No AI summary of {year} yet. {figures.partial
               ? `${year} is still running — a summary written now covers it to date, and you can re-run it once the year is over.`
               : scopeLabel
-                ? 'Write one now. Each Account Preset keeps its own summary; the scheduler writes only the one for every account.'
+                ? 'Write one now. Each Account Preset keeps its own summary; in January the scheduler writes the one for every account, and those of the presets that had one the year before.'
                 : 'Write one now, or let the scheduler do it in January (Tools → Scheduled Tasks → Annual AI Summary).'}
           </p>
         )}
@@ -389,11 +389,19 @@ export default function YearInReview({ accountIds, presetName }: { accountIds?: 
   const qc = useQueryClient()
   // The year last looked at comes back next time (also after a reload)
   const [savedYear, setSavedYear] = usePersist<number | null>('year_review_year', null)
-  const [year, setYearState] = useState<number | undefined>(savedYear ?? undefined)
-  const setYear = (y: number | undefined) => { setYearState(y); if (y !== undefined) setSavedYear(y) }
+  const [chosenYear, setYearState] = useState<number | undefined>(savedYear ?? undefined)
   const [refreshing, setRefreshing] = useState(false)
   // The figure whose details are open is in the address, so Back from an entry opened from them returns to them
   const [params, setParams] = useSearchParams()
+  // A link to a year (?year=2026, from the January notice) goes before the remembered one, until another is chosen here
+  const linkedYear = /^\d{4}$/.test(params.get('year') ?? '') ? Number(params.get('year')) : undefined
+  const year = linkedYear ?? chosenYear
+  useEffect(() => { if (linkedYear !== undefined) setSavedYear(linkedYear) }, [linkedYear])   // eslint-disable-line react-hooks/exhaustive-deps
+  const setYear = (y: number | undefined) => {
+    setYearState(y)
+    setSavedYear(y ?? null)
+    if (linkedYear !== undefined) setParams(prev => { const n = new URLSearchParams(prev); n.delete('year'); return n }, { replace: true })
+  }
   const asked = params.get('figure') as YearReviewPart | null
   const part = asked && asked in PART_TITLE ? asked : null
   const openPart = (p: YearReviewPart | null) => setParams(prev => { const n = new URLSearchParams(prev); if (p) n.set('figure', p); else n.delete('figure'); return n }, { replace: true })
@@ -408,7 +416,7 @@ export default function YearInReview({ accountIds, presetName }: { accountIds?: 
         return await getYearReview(year, false, accountIds, presetName)
       } catch (e) {
         // A remembered year Oikos no longer offers (data removed, say): back to the default year
-        if (year !== undefined && savedYear === year) { setSavedYear(null); setYearState(undefined) }
+        if (year !== undefined && (savedYear === year || linkedYear === year)) setYear(undefined)
         throw e
       }
     },

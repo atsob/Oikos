@@ -273,7 +273,7 @@ JOB_TIMEOUT_MIN = {                   # job_id -> minutes a single run may take
     "market_data": 35, "signal_notifications": 15, "news_fetch": 15, "interest_rates": 10,
     "recurring_drafts": 10, "plan_reminders": 5, "credit_card_payments": 10, "bank_balances": 10, "saxo_token_refresh": 5, "import_checks": 25, "data_checks": 5, "market_watch": 10, "market_watch_backtest": 15, "local_watch": 10, "local_watch_backtest": 15, "shiller_cape": 15, "daily_backup": 45,
     "securities_info": 90, "dividend_history": 120, "stock_splits": 90, "fund_composition": 120, "fund_countries": 60, "morningstar": 30,
-    "fundamentals": 180, "morning_maintenance": 180, "weekly_summary": 90, "monthly_summary": 90, "annual_summary": 90, "asset_values": 45,
+    "fundamentals": 180, "morning_maintenance": 180, "weekly_summary": 90, "monthly_summary": 90, "annual_summary": 240, "asset_values": 45,
 }
 # Market-data sub-steps are also limited one by one, so a stuck Yahoo call does not cost the
 # TradingView, bond and FX updates behind it.
