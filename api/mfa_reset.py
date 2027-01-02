@@ -3,12 +3,18 @@ their phone and recovery codes, or the key in the secrets folder was lost):
 
     docker exec oikos python -m api.mfa_reset <username>
 
+(with the name of your container: on Unraid it is Oikos)
+
 Turns two-factor off for that user, forgets their trusted devices and signs them out; an admin sets it up again at the next
 sign-in.
 """
 import sys
 
-from database.queries import clear_user_mfa, get_user_by_username
+from all_in_one import use_own_database
+
+use_own_database()          # before the database modules, which read the settings when they are loaded
+
+from database.queries import clear_user_mfa, get_user_by_username  # noqa: E402
 
 
 def main() -> int:

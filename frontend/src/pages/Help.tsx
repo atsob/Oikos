@@ -2894,9 +2894,10 @@ const SECTIONS: { id: string; label: string; body: React.ReactNode }[] = [
           <li><b>Turning it on signs you out elsewhere</b> — your other sessions, opened without the code, end; this one carries on.</li>
         </ul>
         <Note>
-          The authenticator secrets are stored encrypted, with a key kept in a folder of its own on the server (the one mounted at <code>/app/secrets</code>, see docker-compose.yml), outside the
+          The authenticator secrets are stored encrypted, with a key kept in a folder of its own on the server (the one mounted at <code>/app/secrets</code>, see docker-compose.yml; in the all-in-one image, for Unraid and Windows, <code>secrets</code> in the folder or volume mounted at <code>/data</code>), outside the
           database and its backups. Keep a copy of that folder somewhere safe: without it every user's two-factor has to be reset. If no admin can sign in
-          (every admin lost their phone and recovery codes), reset one from the server: <code>docker exec oikos python -m api.mfa_reset &lt;username&gt;</code>.
+          (every admin lost their phone and recovery codes), reset one from the server: <code>docker exec oikos python -m api.mfa_reset &lt;username&gt;</code>, with the name of your container (on Unraid <code>Oikos</code>).
+          If that folder is not mounted, two-factor cannot be used: an admin then signs in with the password alone, and the sign-in page says so and why.
           A program that signs in with a username and password (the Claude MCP connector, say) cannot type a code: give it a Read-only user, which does not need two-factor.
         </Note>
         <H3>Sidebar</H3>

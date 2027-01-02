@@ -5,6 +5,8 @@ api/main.py) — you can't require a session to create one — except GET /me,
 which is how the frontend checks whether a valid session already exists on
 page load (see frontend/src/components/RequireAuth.tsx).
 """
+import logging
+
 import bcrypt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
@@ -17,6 +19,7 @@ from database.queries import (
     record_login_failure, set_user_access, set_shares_household, set_user_mfa, update_password, use_trusted_device,
 )
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -85,10 +88,16 @@ def login(body: dict, request: Request, response: Response):
             clear_login_failures(username)
             return _open_session(response, user, mfa_done=True)
         return _pending(response, user, "code")
-    if _required(user) and mfa.available()[0]:
+    ok, why = mfa.available() if _required(user) else (True, "")
+    if _required(user) and ok:
         return _pending(response, user, "setup")
     clear_login_failures(username)
-    return _open_session(response, user, mfa_done=False)
+    out = _open_session(response, user, mfa_done=False)
+    if not ok:
+        # Refusing would lock the household out of its own Oikos, so the admin gets in, but is told at every sign-in.
+        log.warning("An admin signed in with a password only: %s", why)
+        out["mfa_unavailable"] = why
+    return out
 
 
 def _demo_lock(path: str) -> None:

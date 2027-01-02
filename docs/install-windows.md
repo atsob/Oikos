@@ -142,6 +142,8 @@ Open `oikos.env` with Notepad, change it, save, and paste the install line again
 - **"Docker is installed but not running":** start Docker Desktop and wait until it says it is running.
 - **Docker Desktop doesn't start and mentions virtualization:** it has to be turned on in the PC's BIOS or UEFI settings.
 - **Oikos doesn't open after a restart of the PC:** Docker Desktop has to be running; Oikos then starts by itself.
+- **No admin can sign in** (phone and recovery codes lost): `docker exec oikos python -m api.mfa_reset <username>` turns two-factor sign-in off
+  for that user; the next sign-in sets it up again.
 - **See what Oikos says:** `docker logs --tail 50 oikos`
 
 ## Remove

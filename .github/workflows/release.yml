@@ -104,6 +104,9 @@ jobs:
             sleep 1
           done
           if [ -z "${ok:-}" ]; then echo "::error::the all-in-one image did not start"; docker logs aio 2>&1 | tail -40; exit 1; fi
+          # Two-factor sign-in must be offered with /data mounted, or admins get in with a password alone (issue 11)
+          docker exec aio python -c 'import sys; from api import mfa; ok, why = mfa.available(); print("two-factor:", ok, why); sys.exit(0 if ok else 1)' \
+            || { echo "::error::two-factor sign-in is not available in the all-in-one image"; exit 1; }
           docker stop -t 60 aio >/dev/null
           code=$(docker inspect -f '{{.State.ExitCode}}' aio)
           docker rm -v aio >/dev/null

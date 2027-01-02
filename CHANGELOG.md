@@ -15,6 +15,9 @@ All notable changes to Oikos are recorded here, most recent first. Also viewable
 - **Window title.** The title of the app window and browser tab is now *Oikos by A²360C – self hosted personal finance*.
 
 ### Fixed
+- **Security: two-factor sign-in was never asked for in the all-in-one image** (Unraid, and Windows with Docker Desktop). Admins got in with the password alone, without a warning. If you use that image, **update**: you are signed out once, and the next sign-in asks you to set up two-factor, so have an authenticator app ready. Installs with Docker Compose were not affected. Thanks to joshmans for the report.
+- **A warning when two-factor sign-in cannot be used.** If Oikos has nowhere lasting to keep the two-factor key, an admin is now told so at every sign-in, with what to do about it. Until now only the Account page said so.
+- **Emergency reset of two-factor sign-in in the all-in-one image.** The command for when no admin can sign in did not reach the database there.
 - **Year in Review: the notice opens the right year.** *Your Year in Review is ready* on the Dashboard opened the year you had last looked at; it now opens the year it is about. The scheduler also writes the AI summary for each Account Preset that had one the year before. Until now it only wrote the one for all accounts, so with a preset chosen the year looked unfinished.
 - **Inv. Performance: Market / FX split for every period.** *Show Market / FX Split* only worked for D and YTD; for the other periods nothing changed. The Market and FX columns now show for all other periods and From–To too, as do the two figures in the P&L card.
 - **Inv. Performance: 1Y, 3Y, 5Y and From–To left out some securities.** One without a stored price at the start of the period, such as a Treasury bill issued later, counted as no profit or loss at all. Its result is now included, so the P&L for these periods can change.

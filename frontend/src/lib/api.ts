@@ -62,7 +62,7 @@ api.interceptors.response.use(
 // ── Auth ─────────────────────────────────────────────────────────────────────
 // With two-factor sign-in the password alone opens no session: `mfa` says what comes next — 'code' (the authenticator's
 // code) or 'setup' (an admin without two-factor sets it up now).
-export type LoginResult = { username: string; role?: string; mfa?: 'code' | 'setup'; recovery_left?: number; recovery_codes?: string[] }
+export type LoginResult = { username: string; role?: string; mfa?: 'code' | 'setup'; recovery_left?: number; recovery_codes?: string[]; mfa_unavailable?: string }
 export type MfaSetup = { secret: string; uri: string; qr_svg: string }
 export type MfaStatus = {
   available: boolean; unavailable_reason: string; enabled: boolean; enabled_at: string | null; required: boolean; recovery_left: number

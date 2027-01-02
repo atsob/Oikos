@@ -1,8 +1,8 @@
 """Two-factor sign-in: authenticator-app codes (TOTP, RFC 6238), one-time recovery codes and trusted devices.
 
 The authenticator secret is stored encrypted (Fernet) with a key kept in a file outside the database — in OIKOS_SECRETS_DIR
-(/app/secrets, a mounted folder of its own) — so a copy of the database or of its backups alone does not give the secrets
-away. The key file is created on first use. Two-factor is only offered while that folder is a real mount (or
+(/app/secrets, a mounted folder of its own; in the all-in-one image a part of the mounted /data) — so a copy of the database or of its backups alone does not give the secrets
+away. The key file is created on first use. Two-factor is only offered while that folder is, or is inside, a real mount (or
 OIKOS_SECRET_KEY is set): a key written inside the container would be lost with the next image, and every set-up with it.
 
 Recovery codes are stored as SHA-256 hashes (random, 50 bits each — not guessable, so no slow hash is needed) and work
@@ -34,11 +34,28 @@ RECOVERY_COUNT = 10
 _fernet = None
 
 
+def _outlives_container(folder: str) -> bool:
+    """True when `folder` is on a mount: itself, or a folder above it. The all-in-one image keeps it in /data/secrets, a part of the
+    mounted /data, and /app/secrets is a link to it there; ismount() is False both for a link and for a folder inside a mount, so links
+    are followed first and the folders above are checked too. "/" does not count: it is the container's own, lost with the next image."""
+    path = os.path.realpath(folder)
+    if not os.path.isdir(path):
+        return False
+    while path != os.path.dirname(path):
+        if os.path.ismount(path):
+            return True
+        path = os.path.dirname(path)
+    return False
+
+
 def available() -> tuple[bool, str]:
     """(two-factor can be used, why not). The key must survive a new image."""
     if os.getenv("OIKOS_SECRET_KEY"):
         return True, ""
-    if not os.path.isdir(SECRETS_DIR) or not os.path.ismount(SECRETS_DIR):
+    if not _outlives_container(SECRETS_DIR):
+        if os.path.realpath(SECRETS_DIR).startswith("/data/"):        # the all-in-one image
+            return False, ("Two-factor sign-in needs a place for its key that outlives the container: map a folder or a volume to "
+                           "/data, or set OIKOS_SECRET_KEY. Without it, all of Oikos's data is lost with the container too.")
         return False, (f"Two-factor sign-in needs a folder of its own for its key: mount one at {SECRETS_DIR} "
                        "(see docker-compose.yml) or set OIKOS_SECRET_KEY.")
     return True, ""

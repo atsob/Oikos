@@ -64,6 +64,19 @@ def database_password() -> tuple[str, bool]:
         return f.read().strip(), made
 
 
+def database_env(password: str) -> dict[str, str]:
+    """How the parts of Oikos in this container reach its database."""
+    return {"DB_HOST": "127.0.0.1", "DB_PORT": os.getenv("DB_PORT") or "5432", "DB_NAME": DB_NAME, "DB_USER": DB_USER, "DB_PASSWORD": password}
+
+
+def use_own_database() -> None:
+    """For a command started beside the running app (docker exec): the password is only in its file, so read it from there.
+    Does nothing in the other images."""
+    if not os.getenv("DB_PASSWORD") and os.path.isfile(PASSWORD_FILE):
+        with open(PASSWORD_FILE) as f:
+            os.environ.update(database_env(f.read().strip()))
+
+
 def reset_password(password: str) -> None:
     """The database is there but its password file was lost: give it the new one, with PostgreSQL's single-user mode."""
     say(f"{PASSWORD_FILE} was missing, giving the database a new password")
@@ -167,7 +180,7 @@ def main() -> None:
     db_port = os.getenv("DB_PORT") or "5432"
     web_port = os.getenv("OIKOS_HTTPS_PORT") or "8443"
     zone = os.getenv("DB_TIMEZONE") or os.getenv("TZ") or "UTC"
-    env = {**os.environ, "DB_HOST": "127.0.0.1", "DB_PORT": db_port, "DB_NAME": DB_NAME, "DB_USER": DB_USER, "DB_PASSWORD": password,
+    env = {**os.environ, **database_env(password),
            "DB_TIMEZONE": zone, "TZ": zone, "APP_DATA_DIR": "/app", "PERSIST_DIR": f"{DATA}/rag",
            "OIKOS_WORKERS": os.getenv("OIKOS_WORKERS") or "2"}
 

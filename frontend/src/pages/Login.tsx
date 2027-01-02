@@ -8,8 +8,9 @@ import { MfaSetupPanel, RecoveryCodes } from '@/components/MfaSetup'
 import { errMsg } from '@/lib/errMsg'
 
 // Sign-in: the password, then — with two-factor sign-in — the authenticator's code (or a recovery code), or for an admin who has
-// not set it up yet, the set-up itself and the recovery codes.
-type Step = 'password' | 'code' | 'setup' | 'codes'
+// not set it up yet, the set-up itself and the recovery codes. 'unprotected': an admin is in with the password alone, because the
+// server has nowhere safe to keep the two-factor key; they are told why before going on.
+type Step = 'password' | 'code' | 'setup' | 'codes' | 'unprotected'
 
 export default function Login() {
   const navigate = useNavigate()
@@ -21,13 +22,14 @@ export default function Login() {
   const [useRecovery, setUseRecovery] = useState(false)
   const [trust, setTrust] = useState(false)
   const [codes, setCodes] = useState<string[]>([])
+  const [whyUnprotected, setWhyUnprotected] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   // Already logged in (e.g. navigated here directly with a live session) — skip the form.
   const { data: me } = useQuery({ queryKey: ['auth-me'], queryFn: getMe, retry: false })
-  useEffect(() => { if (me && step !== 'codes') navigate('/', { replace: true }) }, [me, navigate, step])
+  useEffect(() => { if (me && step !== 'codes' && step !== 'unprotected') navigate('/', { replace: true }) }, [me, navigate, step])
 
   // The public demo: no password form, one button signs the visitor in as the read-only demo user.
   // Local state, not the query cache: a 401 elsewhere on this page clears that cache (lib/api.ts), and the button would vanish with it.
@@ -54,6 +56,7 @@ export default function Login() {
         ? `Signed in with a recovery code. ${r.recovery_left} left — make new ones in Account if you are running low.`
         : 'Signed in with your last recovery code. Make new ones in Account now.')
     }
+    if (r.mfa_unavailable) { setWhyUnprotected(r.mfa_unavailable); setStep('unprotected'); return }
     await enter()
   }
 
@@ -172,6 +175,17 @@ export default function Login() {
               <MfaSetupPanel trustOption start={loginSetup}
                 confirm={async (c, t) => { await signedIn(await loginSetupConfirm(c, t)) }} />
               <button type="button" className="text-xs text-slate-400 hover:text-slate-600" onClick={restart}>Back</button>
+            </div>
+          )}
+
+          {step === 'unprotected' && (
+            <div className="space-y-3">
+              <p className="text-sm font-semibold text-amber-700">Your password is the only protection</p>
+              <p className="text-xs text-slate-600">
+                Admins should sign in with a code from their phone as well, but this server cannot offer it yet.
+              </p>
+              <p className="text-xs text-amber-700 bg-amber-50 rounded px-3 py-2">{whyUnprotected}</p>
+              <Button className="w-full justify-center" onClick={enter}>Continue without it</Button>
             </div>
           )}
 
