@@ -14,8 +14,8 @@ It helps to include:
 
 Please leave out your own financial data, passwords and keys.
 
-Oikos is maintained by one person in their spare time, so there is no promised response time. Once a fix is released, the release notes say
-what was wrong and who should update. You are thanked there by your GitHub name, unless you prefer not to be.
+Reports are handled on a best-effort basis: security problems come first, but there is no guaranteed response time. Once a fix is released,
+the release notes say what was wrong and who should update. You are thanked there by your GitHub name, unless you prefer not to be.
 
 ## Which versions get fixes
 
